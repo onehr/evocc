@@ -1,0 +1,37 @@
+version regfile.v1
+target x86_64
+sha256 3b03eee0db04644a252633f32f023fb488368916589ac50e22ef483b6a4014d1
+bank gpr 0 16
+bank simd 64 16
+view-names gpr8 gpr 8 al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b
+view-names gpr16 gpr 16 ax cx dx bx sp bp si di r8w r9w r10w r11w r12w r13w r14w r15w
+view-names gpr32 gpr 32 eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d
+view-names gpr64 gpr 64 rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+view-names simd32 simd 32 xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
+view-names simd64 simd 64 xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
+view-names simd128 simd 128 xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
+alias gpr8 gpr16
+alias gpr16 gpr32
+alias gpr32 gpr64
+alias simd32 simd64
+alias simd64 simd128
+virtual flags eflags 0
+set CALLER_SAVED 6 7 8 9 0 2 1
+set CALLEE_SAVED 3 12 13 14 15
+set SIMD_CALLER_SAVED 64 65 66 67 68 69 70 71 72 73 74 75 76 77
+set GPR_CALL_CLOBBERS 0 1 2 6 7 8 9 10 11
+set SIMD_CALL_CLOBBERS 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79
+set SIMD_ACROSS_CALL none
+set SIMD_LOW64_PRESERVED none
+set RESERVED 4 5 10 11 78 79
+set FIXED_ASM_GPR @CALLER_SAVED @CALLEE_SAVED
+set FIXED_ASM_SIMD @SIMD_CALLER_SAVED
+set FIXED_ASM @FIXED_ASM_GPR @FIXED_ASM_SIMD
+role SCRATCH gpr 11
+role SCRATCH_UNIT gpr 10
+role SIMD_SCRATCH simd 79
+role SIMD_SCRATCH_UNIT simd 78
+role FRAME_POINTER gpr 5
+role LINK_REGISTER none
+role PLATFORM_REGISTER none
+special STACK_POINTER rsp

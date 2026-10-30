@@ -978,6 +978,14 @@ def render_costs(description: tuple[str, dict[str, int]]) -> str:
     )
 
 
+def x86_tables():
+    spec = importlib.util.spec_from_file_location(
+        'evocc_x86_tables', Path(__file__).with_name('x86_64') / 'tables.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def target_outputs(directory: Path, args) -> dict[Path, bytes]:
     root, target = directory.parent.parent, identifier(directory.name)
     machine = root / "crates/evocc-mir/src/isa" / target
@@ -1001,6 +1009,10 @@ def target_outputs(directory: Path, args) -> dict[Path, bytes]:
     }
     if abis or profiles or args.abi_output:
         outputs[path("abi_output", machine / "abi_tables.rs")] = render_abi(description, abis, profiles).encode()
+    if target == 'x86_64':
+        tables = x86_tables()
+        expansions = tables.parse_expansions((directory / 'expansions').read_bytes(), description)
+        outputs[machine / 'expansions.rs'] = tables.render_expansions(expansions).encode()
     instructions = path("insts_input", directory / "insts")
     if instructions.is_file():
         decoded = parse_instructions(instructions.read_bytes(), target)

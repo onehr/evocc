@@ -67,7 +67,7 @@ class TargetGenerationWritesTest(unittest.TestCase):
                        for path in self.outputs.values()}
 
     def generate(self):
-        argv = [sys.executable, str(GENERATOR)]
+        argv = [sys.executable, str(GENERATOR), '--target-dir', str(DESCRIPTION.parent)]
         for option, path in self.outputs.items():
             argv.extend([option, str(path)])
         result = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=30)

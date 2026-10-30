@@ -1,0 +1,29 @@
+version abi.v1
+target x86_64
+sha256 c65c0afbd2809bd51b6ad7c4bab01b76f05cfa87e469462f24edb005a19556ff
+abi linux
+regfile 3b03eee0db04644a252633f32f023fb488368916589ac50e22ef483b6a4014d1
+arguments gpr list 7 6 2 1 8 9
+arguments simd list 64 65 66 67 68 69 70 71
+results gpr list 0 2
+results simd list 64 65
+indirect-result gpr 7
+result-overflow none
+stack-slot-bytes 8
+stack-alignment-bytes 16
+stack-arguments admitted
+callee-saved @CALLEE_SAVED
+call-clobbers @GPR_CALL_CLOBBERS @SIMD_CALL_CLOBBERS
+partially-preserved @SIMD_LOW64_PRESERVED 0
+frame-record-bytes 16
+save-slot-bytes 8
+variadic-save gpr 8
+variadic-save simd 16
+variadic-save-alignment 16
+va-list general-offset 0
+va-list vector-offset 4
+va-list overflow-arg-area 8
+va-list reg-save-area 16
+record-register-bytes 16
+aligned-record-pair-rounding false
+trap-status 132

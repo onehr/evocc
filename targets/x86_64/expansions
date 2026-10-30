@@ -1,0 +1,11 @@
+version expansions.v1
+target x86_64
+sha256 03785010103c81a7f22dfdc2afea2391d75908d983cb7da5af6412b370c4368a
+clobbers register_shift 1
+clobbers division 0 2
+clobbers high_multiply 0 2
+clobbers atomic_loop 0
+clobbers string_copy 1 6 7
+clobbers wide_bit_permutation 0
+clobbers unsigned_conversion 0
+string-copy-min-bytes 65
