@@ -1,34 +1,45 @@
 #!/bin/sh
 # Export only the C header directories of the pinned sealed image, and the
 # license texts of the Debian packages that own those headers.
-# Usage: tools/export-sysroot.sh [DESTINATION]
+# Usage: tools/export-sysroot.sh [--target TRIPLE] [DESTINATION]
 # The default is sysroot/aarch64-unknown-linux-gnu, on any host volume. The
 # license texts go to licenses/aarch64-unknown-linux-gnu/ beside DESTINATION,
 # outside the header tree.
 # The default image is evo-nexlab:sealed-20260810, the image of the contract.
 # Its digest must be the pinned digest. EVOCC_SYSROOT_IMAGE names another
 # image, and its export changes the contract.
-# The export leaves out the directories that a C compiler for AArch64 Linux
+# The export leaves out the directories that a C compiler for the target
 # does not read: the C++ headers, the Clang headers and the multiarch
 # directories of other architectures. The contract lists them.
 set -eu
 exec python3 - "$0" "$@" <<'PY'
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 script = Path(sys.argv[1]).resolve()
 repo = script.parent.parent
-target = "aarch64-unknown-linux-gnu"
-multiarch = "aarch64-linux-gnu"
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--target", default="aarch64-unknown-linux-gnu")
+parser.add_argument("--inside", nargs=4)
+parser.add_argument("--help", "-h", action="store_true")
+parser.add_argument("destination", nargs="?")
+options = parser.parse_args(sys.argv[2:])
+target = options.target
 # The image of contracts/sysroot-aarch64-unknown-linux-gnu.json. Apple container
 # cannot run a local image by its digest, so the export checks the digest.
 pinned_image = "evo-nexlab:sealed-20260810"
 pinned_digest = "sha256:2c23684c9cc5ef5899073b59844fa47cc3c1d894f2316e21f25d5d85be5a10e2"
-image = os.environ.get("EVOCC_SYSROOT_IMAGE", pinned_image)
-args = sys.argv[2:]
 
 def fail(message):
     raise SystemExit("export-sysroot: " + message)
+
+targets = {"aarch64-unknown-linux-gnu": ("aarch64-linux-gnu", "linux/arm64"),
+           "x86_64-unknown-linux-gnu": ("x86_64-linux-gnu", "linux/amd64")}
+if target not in targets:
+    fail("unsupported target: " + target)
+multiarch, platform = targets[target]
+if target == "x86_64-unknown-linux-gnu":
+    pinned_image = "evo-nexlab-amd64:sealed"
 
 def query(*argv):
     return subprocess.check_output(argv, text=True).strip()
@@ -42,7 +53,7 @@ def keep(output, data):
         fail("existing file differs; keep it intact: " + str(output))
 
 def unread(path):
-    # A directory that C code for AArch64 Linux does not include from: C++,
+    # A directory that C code for this target does not include from: C++,
     # Clang, or the multiarch directory of another architecture.
     parts = path.split("/")
     if parts[:2] != ["usr", "include"] or len(parts) not in (3, 4):
@@ -52,13 +63,14 @@ def unread(path):
     return parts[2] in ("c++", "clang") or (
         parts[2] != multiarch and re.fullmatch(r"[a-z0-9_]+-linux-gnu[a-z0-9]*", parts[2]) is not None)
 
-if args[:1] == ["--inside"]:
-    destination, licenses, digest, image = Path(args[1]), Path(args[2]), args[3], args[4]
+if options.inside:
+    destination, licenses = map(Path, options.inside[:2])
+    digest, image = options.inside[2:]
     # Copy inside Linux first; a host volume can merge case-distinct names.
     staged = tempfile.TemporaryDirectory(prefix="evocc-sysroot-")
     staging = Path(staged.name)
-    if query("gcc", "-dumpmachine") != "aarch64-linux-gnu":
-        fail("the image does not contain the sealed AArch64 GCC")
+    if query("gcc", "-dumpmachine") != multiarch:
+        fail("the image GCC target differs from " + multiarch)
     includes = [Path("/usr/include")]
     absent = []
     for name in ("include", "include-fixed"):
@@ -152,19 +164,21 @@ if args[:1] == ["--inside"]:
         "files": dict(sorted(files.items()))}, indent=2) + "\n", end="")
     sys.exit(0)
 
-if args in (["--help"], ["-h"]):
-    print("usage: tools/export-sysroot.sh [DESTINATION]\n"
-          "Export the C headers of " + pinned_image + ", which must have the digest\n"
-          + pinned_digest + ".\n"
+if options.help:
+    print("usage: tools/export-sysroot.sh [--target TRIPLE] [DESTINATION]\n"
+          "Export the C headers of " + pinned_image + ".\n"
+          "Targets: " + ", ".join(targets) + ".\n"
           "Leave out the C++ and Clang headers, the headers of other architectures\n"
           "and uppercase case collisions.\n"
           "Export the license texts of their Debian packages to\n"
           "licenses/" + target + "/ beside DESTINATION.\n"
           "EVOCC_SYSROOT_IMAGE names another image; its export changes the contract.")
     sys.exit(0)
-if len(args) > 1 or (args and args[0].startswith("-")):
-    fail("use --help or one destination directory")
-destination = Path(args[0] if args else repo / "sysroot" / target).resolve()
+if target == "x86_64-unknown-linux-gnu":
+    build = json.loads((repo / "contracts/build-environment.json").read_text())["buildImageX86_64"]
+    pinned_image, pinned_digest = build["sealedImageTag"], build["sealedImageId"]
+image = os.environ.get("EVOCC_SYSROOT_IMAGE", pinned_image)
+destination = Path(options.destination or repo / "sysroot" / target).resolve()
 licenses = destination.parent / "licenses" / target
 destination.mkdir(parents=True, exist_ok=True)
 licenses.mkdir(parents=True, exist_ok=True)
@@ -180,7 +194,7 @@ digest = (metadata["configuration"]["descriptor"]["digest"]
 if image == pinned_image and digest != pinned_digest:
     fail(f"{image} has digest {digest}, not the pinned {pinned_digest}; "
          "load the pinned image, or set EVOCC_SYSROOT_IMAGE to another image")
-argv = [runtime, "run", "--rm", "--platform", "linux/arm64", "--network", "none",
+argv = [runtime, "run", "--rm", "--platform", platform, "--network", "none",
         "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{script.parent}:/export-tools:ro",
         "-v", f"{destination}:/headers", "-v", f"{licenses}:/licenses"]
 if runtime == "docker":
@@ -188,7 +202,7 @@ if runtime == "docker":
 else:
     argv.extend(["--progress", "none"])
 argv.extend([image if runtime == "container" else digest, "sh", "/export-tools/export-sysroot.sh",
-             "--inside", "/headers", "/licenses", digest, image])
+             "--target", target, "--inside", "/headers", "/licenses", digest, image])
 result = subprocess.run(argv, stdout=subprocess.PIPE, check=True)
 if json.loads(query(runtime, "image", "inspect", image))[0] != metadata:
     fail("image metadata changed during export; no contract was written")
