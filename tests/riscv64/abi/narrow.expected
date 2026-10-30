@@ -1,0 +1,7 @@
+narrow.regs ok
+narrow.stack ok
+narrow.results ok
+narrow.forward ok
+narrow.back.regs ok
+narrow.back.stack ok
+narrow.back.results ok

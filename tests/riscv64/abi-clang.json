@@ -1,0 +1,134 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Integer ABI cross-calls. Clang 19 compiles one unit and GCC 14 the other.",
+  "cases": [
+    {
+      "name": "args-clang-callee",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "compiler": "clang"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "args-clang-driver",
+      "units": [
+        "abi/args_callee.c",
+        {
+          "path": "abi/args_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "narrow-clang-callee",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "compiler": "clang"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "narrow-clang-driver",
+      "units": [
+        "abi/narrow_callee.c",
+        {
+          "path": "abi/narrow_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "wide-clang-callee",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "compiler": "clang"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "wide-clang-driver",
+      "units": [
+        "abi/wide_callee.c",
+        {
+          "path": "abi/wide_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "saved-clang-callee",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "compiler": "clang"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "saved-clang-driver",
+      "units": [
+        "abi/saved_callee.c",
+        {
+          "path": "abi/saved_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    }
+  ]
+}

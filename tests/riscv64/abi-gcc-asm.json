@@ -1,0 +1,134 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Integer ABI cross-calls. GCC 14 emits the callee assembly with -S; GNU as or the LLVM assembler assembles it.",
+  "cases": [
+    {
+      "name": "args-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "args-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "narrow-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "narrow-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "wide-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "wide-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "saved-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "saved-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    }
+  ]
+}

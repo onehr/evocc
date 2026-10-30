@@ -1,0 +1,62 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Checks of the lane itself: a trap, a normal exit with the same status, an expected assembler refusal and audit offenses.",
+  "cases": [
+    {
+      "name": "trap-ebreak-gnu",
+      "units": [
+        "lane/ebreak.s"
+      ],
+      "expect": {
+        "signal": "SIGTRAP",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "trap-ebreak-llvm",
+      "units": [
+        "lane/ebreak.s"
+      ],
+      "assembler": "llvm",
+      "expect": {
+        "signal": "SIGTRAP",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "exit-133",
+      "units": [
+        "lane/main133.c"
+      ],
+      "expect": {
+        "exit": 133,
+        "stdout": ""
+      }
+    },
+    {
+      "name": "gnu-rejects-slash-comment",
+      "units": [
+        "lane/slash-comment.s"
+      ],
+      "expect": {
+        "failing_step": "assemble:slash-comment.s",
+        "exit": 1,
+        "stderr_contains": "Error: junk at end of line"
+      }
+    },
+    {
+      "name": "audit-offenses",
+      "units": [
+        "lane/offenses.s"
+      ],
+      "link": false,
+      "expect": {
+        "offenses": [
+          ".insn",
+          "clz",
+          "vsetvli"
+        ]
+      }
+    }
+  ]
+}
