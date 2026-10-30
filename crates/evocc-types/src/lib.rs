@@ -21,7 +21,7 @@ use std::{collections::HashMap, sync::Arc};
 
 pub mod floating;
 mod target;
-pub use target::{Isa, ObjectFormat, OperatingSystem, TargetPlatform};
+pub use target::{Isa, ObjectFormat, OperatingSystem, TargetPlatform, VaListKind};
 
 /// The requested ELF TLS addressing contract. It is independent of C linkage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -141,9 +141,21 @@ pub enum FloatKind {
     F32,
     F64,
     F128,
+    X87,
 }
 
 impl FloatKind {
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::F16 => "f16",
+            Self::BF16 => "bf16",
+            Self::F32 => "f32",
+            Self::F64 => "f64",
+            Self::F128 => "f128",
+            Self::X87 => "x87",
+        }
+    }
+
     /// Whether this is a half storage format. EvoIR performs no arithmetic
     /// in it: an operation converts a half operand to binary32 first.
     #[must_use]
@@ -159,6 +171,7 @@ pub enum ComplexBase {
     CF32,
     CF64,
     CF128,
+    CX87,
     /// GCC's `_FloatN _Complex` and `_FloatNx _Complex`: a complex type over
     /// one of the nominal `_FloatN` and `_FloatNx` types, with GCC's layout.
     /// It is distinct from the complex type of the standard type of the same
@@ -177,7 +190,7 @@ impl ComplexBase {
             Self::CF32 => Some(FloatKind::F32),
             Self::CF64 => Some(FloatKind::F64),
             Self::CF128 => Some(FloatKind::F128),
-            Self::Integer(_) | Self::CF16 | Self::Interchange(_) => None,
+            Self::Integer(_) | Self::CF16 | Self::CX87 | Self::Interchange(_) => None,
         }
     }
 
@@ -1972,9 +1985,9 @@ pub struct TargetDataLayout {
     short_wchar: bool,
     int_wchar: bool,
     signed_char: bool,
-    pointer_va_list: bool,
+    va_list_kind: VaListKind,
     anonymous_on_stack: bool,
-    binary64_long_double: bool,
+    long_double_format: FloatKind,
     narrow_call_extension: bool,
     sixteen_byte_lock_free: bool,
     power_of_two_atomics: bool,
@@ -1984,338 +1997,6 @@ pub struct TargetDataLayout {
     bfloat16_constants: bool,
     mixed_half_composites: bool,
     clang_extensions: bool,
-}
-
-impl TargetDataLayout {
-    #[must_use]
-    pub const fn aarch64_unknown_linux_gnu() -> Self {
-        Self {
-            platform: TargetPlatform::Aarch64UnknownLinuxGnu,
-            short_wchar: false,
-            int_wchar: false,
-            signed_char: false,
-            pointer_va_list: false,
-            anonymous_on_stack: false,
-            binary64_long_double: false,
-            narrow_call_extension: false,
-            sixteen_byte_lock_free: false,
-            power_of_two_atomics: false,
-            clang_atomic_builtins: false,
-            compiler_rt_complex: false,
-            long_long_masks: false,
-            bfloat16_constants: true,
-            mixed_half_composites: true,
-            clang_extensions: false,
-        }
-    }
-
-    #[must_use]
-    pub const fn aarch64_apple_darwin() -> Self {
-        Self {
-            platform: TargetPlatform::Aarch64AppleDarwin,
-            short_wchar: false,
-            int_wchar: true,
-            signed_char: false,
-            pointer_va_list: true,
-            anonymous_on_stack: true,
-            binary64_long_double: true,
-            narrow_call_extension: true,
-            sixteen_byte_lock_free: true,
-            power_of_two_atomics: true,
-            clang_atomic_builtins: true,
-            compiler_rt_complex: true,
-            long_long_masks: true,
-            bfloat16_constants: false,
-            mixed_half_composites: false,
-            clang_extensions: true,
-        }
-    }
-
-    /// Whether the target's headers are written for Clang, so the front end
-    /// refuses Clang's extensions by name: Blocks, `overloadable`,
-    /// `__builtin_os_log_format` and the ACLE builtins (EvoIR 10.1.9 and
-    /// 10.1.14). GCC 14 on Linux has none of them.
-    #[must_use]
-    pub const fn names_clang_extensions(&self) -> bool {
-        self.clang_extensions
-    }
-
-    /// Whether complex multiplication and division call compiler-rt's
-    /// helpers, as on Darwin, rather than libgcc's. Only the qualified
-    /// libgcc helpers have an execution model ([`floating::libgcc_complex`]);
-    /// the interpreters and constant folding refuse the others.
-    #[must_use]
-    pub const fn compiler_rt_complex(&self) -> bool {
-        self.compiler_rt_complex
-    }
-
-    /// Whether a comparison of `double` vector lanes gives `long long` mask
-    /// lanes, as Apple clang does. GCC 14 gives `long`. Both have the same
-    /// representation and ABI.
-    #[must_use]
-    pub const fn long_long_vector_masks(&self) -> bool {
-        self.long_long_masks
-    }
-
-    /// Whether `__atomic_always_lock_free(16, 0)` is true. Apple clang
-    /// answers 1; GCC 14 on Linux answers 0. EvoCC admits no 16-byte atomic
-    /// operation either way (EvoIR 10.1.14).
-    #[must_use]
-    pub const fn sixteen_byte_atomics_are_lock_free(&self) -> bool {
-        self.sixteen_byte_lock_free
-    }
-
-    /// Whether the target's `<stdatomic.h>` is Clang's, so the front end
-    /// provides the `__c11_atomic_*` builtins that it uses (EvoIR 10.1.21).
-    /// Apple clang has them; GCC 14 on Linux has none.
-    #[must_use]
-    pub const fn provides_clang_atomic_builtins(&self) -> bool {
-        self.clang_atomic_builtins
-    }
-
-    /// The layout of an `_Atomic` type whose non-atomic type has layout
-    /// `natural` (EvoIR 10.1.21). GCC 14 on Linux keeps the size and raises
-    /// the alignment of a 1-, 2-, 4-, 8- or 16-byte type to its size. Apple
-    /// clang rounds a size of at most 16 bytes up to a power of two and uses
-    /// that size as the alignment; the extra bytes are padding. A larger type
-    /// keeps its layout on both targets.
-    #[must_use]
-    pub const fn atomic_layout(&self, natural: TypeLayout) -> TypeLayout {
-        let size = natural.size_bytes;
-        if size == 0 || size > 16 {
-            return natural;
-        }
-        if self.power_of_two_atomics {
-            let rounded = size.next_power_of_two();
-            let align = if natural.align_bytes as u64 > rounded {
-                natural.align_bytes
-            } else {
-                rounded as u32
-            };
-            return TypeLayout::new(rounded, align);
-        }
-        if size.is_power_of_two() && natural.align_bytes < size as u32 {
-            return TypeLayout::new(size, size as u32);
-        }
-        natural
-    }
-
-    /// Whether a call extends an integer argument or result narrower than 32
-    /// bits to 32 bits by its C signedness: the caller extends an argument
-    /// and the callee a result. The Apple arm64 convention requires it.
-    #[must_use]
-    pub const fn extends_narrow_call_integers(&self) -> bool {
-        self.narrow_call_extension
-    }
-
-    /// Whether an anonymous `_Float16` or `__bf16` argument has an admitted
-    /// convention. AAPCS64 passes it unpromoted, as GCC 14 and Clang 19 do
-    /// on Linux; Apple clang has no stable convention for it on Darwin
-    /// (EvoIR 3.13.6).
-    #[must_use]
-    pub const fn passes_half_anonymous_arguments(&self) -> bool {
-        !self.anonymous_on_stack
-    }
-
-    /// Whether a floating constant can have the `bf16` or `BF16` suffix.
-    /// GCC 14 accepts it on Linux; Apple clang rejects it (EvoIR 3.13.6).
-    #[must_use]
-    pub const fn accepts_bfloat16_constants(&self) -> bool {
-        self.bfloat16_constants
-    }
-
-    /// Whether a record of binary16 and bfloat16 members that is an HFA by
-    /// member size passes as an ordinary composite. AAPCS64 gives the two
-    /// formats two fundamental types, so the record is no HFA, and GCC 14
-    /// passes it in general registers on Linux. Apple clang passes it in
-    /// vector registers, so it has no admitted convention on Darwin (EvoIR
-    /// 3.13.6).
-    #[must_use]
-    pub const fn passes_mixed_half_records(&self) -> bool {
-        self.mixed_half_composites
-    }
-
-    /// Whether `long double` has the binary64 format of `double`. It stays a
-    /// distinct C type in either case.
-    #[must_use]
-    pub const fn long_double_is_binary64(&self) -> bool {
-        self.binary64_long_double
-    }
-
-    /// The value format of the C floating type of `kind`. `FloatKind::F128`
-    /// names `long double`, whose format the target chooses.
-    #[must_use]
-    pub const fn float_format(&self, kind: FloatKind) -> FloatKind {
-        match kind {
-            FloatKind::F128 if self.binary64_long_double => FloatKind::F64,
-            kind => kind,
-        }
-    }
-
-    /// The value format of the parts of a complex floating type.
-    #[must_use]
-    pub const fn complex_format(&self, base: ComplexBase) -> ComplexBase {
-        match base {
-            ComplexBase::CF128 if self.binary64_long_double => ComplexBase::CF64,
-            base => base,
-        }
-    }
-
-    #[must_use]
-    pub const fn with_signed_char(mut self, enabled: bool) -> Self {
-        self.signed_char = enabled;
-        self
-    }
-
-    #[must_use]
-    pub const fn plain_char_is_signed(&self) -> bool {
-        self.signed_char
-    }
-
-    /// Select the target ABI's optional 16-bit wide-character representation.
-    #[must_use]
-    pub const fn with_short_wchar(mut self, enabled: bool) -> Self {
-        self.short_wchar = enabled;
-        self
-    }
-
-    /// Canonical integer rank of `wchar_t` and an `L` literal's elements:
-    /// `unsigned short` under the short option, otherwise `int` on Darwin, as
-    /// Apple clang defines it, and `unsigned int` on Linux, as GCC 14 does.
-    #[must_use]
-    pub const fn wide_character_rank(&self) -> IntRank {
-        if self.short_wchar {
-            IntRank::UShort
-        } else if self.int_wchar {
-            IntRank::Int
-        } else {
-            IntRank::UInt
-        }
-    }
-
-    /// Size and alignment of `__builtin_va_list`: the 32-byte AAPCS64 record
-    /// on Linux, one pointer on Darwin.
-    #[must_use]
-    pub const fn va_list_layout(&self) -> TypeLayout {
-        if self.pointer_va_list {
-            TypeLayout::new(8, 8)
-        } else {
-            TypeLayout::new(32, 8)
-        }
-    }
-
-    /// Byte order of scalar and pointer object representations.
-    #[must_use]
-    pub const fn byte_order(&self) -> ByteOrder {
-        ByteOrder::Little
-    }
-
-    /// Layout of an object pointer in the target ABI.
-    #[must_use]
-    pub const fn pointer_layout(&self) -> TypeLayout {
-        TypeLayout::new(8, 8)
-    }
-
-    /// Compute the layout of a complete canonical object type.
-    pub fn layout_of(&self, types: &TypeInterner, ty: TypeId) -> Result<TypeLayout, LayoutError> {
-        LayoutContext::new(self, types).layout_type(ty)
-    }
-
-    /// Extent and natural alignment known for a separately defined symbol.
-    /// An incomplete declaration can name an address without making its type
-    /// allocatable. Object-level alignment is combined by the caller.
-    pub fn external_object_layout(
-        &self,
-        types: &TypeInterner,
-        ty: TypeId,
-    ) -> Result<(Option<u64>, u32), LayoutError> {
-        match self.layout_of(types, ty) {
-            Ok(layout) => Ok((Some(layout.size_bytes), layout.align_bytes)),
-            Err(LayoutError::IncompleteTag(tag)) => {
-                let declaration = types.tag(tag).ok_or(LayoutError::UnknownTag(tag))?;
-                Ok((None, declaration.layout.aligned.unwrap_or(1)))
-            }
-            Err(LayoutError::IncompleteArray(_)) => Ok((None, self.alignof_type(types, ty)?)),
-            Err(LayoutError::NonObjectType(_))
-                if types
-                    .get(ty)
-                    .is_some_and(|ty| matches!(ty.kind, TypeKind::Void)) =>
-            {
-                Ok((None, self.alignof_type(types, ty)?))
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Compute the GNU C `sizeof` value for a canonical type.
-    ///
-    /// `void` and function types are not object types and deliberately remain
-    /// invalid inputs to [`Self::layout_of`]. GNU C nevertheless defines
-    /// `sizeof` of either as one byte, so that extension lives at this narrow
-    /// query boundary instead of making either type allocatable.
-    pub fn sizeof_type(&self, types: &TypeInterner, ty: TypeId) -> Result<u64, LayoutError> {
-        let canonical = types.get(ty).ok_or(LayoutError::UnknownType(ty))?;
-        match &canonical.kind {
-            TypeKind::Void | TypeKind::Function { .. } => Ok(1),
-            _ => self.layout_of(types, ty).map(|layout| layout.size_bytes),
-        }
-    }
-
-    /// Factor an array's runtime byte size into a constant and captured
-    /// bounds. This does not manufacture a static layout for a variable type.
-    pub fn array_size_factors(
-        &self,
-        types: &TypeInterner,
-        mut ty: TypeId,
-    ) -> Result<(u64, Vec<u32>), LayoutError> {
-        let mut fixed = 1_u64;
-        let mut captures = Vec::new();
-        while let TypeKind::Array { element, bound } =
-            &types.get(ty).ok_or(LayoutError::UnknownType(ty))?.kind
-        {
-            match bound {
-                ArrayBound::Fixed(count) => {
-                    fixed = fixed
-                        .checked_mul(*count)
-                        .ok_or(LayoutError::ArithmeticOverflow)?;
-                }
-                ArrayBound::Captured(symbol) => captures.push(*symbol),
-                ArrayBound::Variable => return Err(LayoutError::VariableLengthArray(ty)),
-                ArrayBound::Unbounded => return Err(LayoutError::IncompleteArray(ty)),
-            }
-            ty = *element;
-        }
-        let bytes = fixed
-            .checked_mul(self.sizeof_type(types, ty)?)
-            .ok_or(LayoutError::ArithmeticOverflow)?;
-        Ok((bytes, captures))
-    }
-
-    /// GNU alignment queries do not make non-object types allocatable.
-    pub fn alignof_type(&self, types: &TypeInterner, ty: TypeId) -> Result<u32, LayoutError> {
-        let canonical = types.get(ty).ok_or(LayoutError::UnknownType(ty))?;
-        match &canonical.kind {
-            TypeKind::Void => Ok(1),
-            // A designator query carries its declaration's alignment on the
-            // query type, while the canonical function type remains unaligned.
-            TypeKind::Function { .. } => Ok(canonical.qualifiers.aligned.unwrap_or(4).max(4)),
-            // Alignment is defined by the element even when no array bound is
-            // known. This query must not manufacture an allocatable layout.
-            TypeKind::Array { element, .. } => self
-                .alignof_type(types, *element)
-                .map(|alignment| alignment.max(canonical.qualifiers.aligned.unwrap_or(1))),
-            _ => self.layout_of(types, ty).map(|layout| layout.align_bytes),
-        }
-    }
-
-    /// Compute source-order field placement and padding for a struct or union.
-    pub fn record_layout(
-        &self,
-        types: &TypeInterner,
-        tag: TagId,
-    ) -> Result<RecordLayout, LayoutError> {
-        LayoutContext::new(self, types).layout_record(tag)
-    }
 }
 
 struct LayoutContext<'a> {
@@ -2782,7 +2463,7 @@ fn float_layout(kind: FloatKind) -> TypeLayout {
         FloatKind::F16 | FloatKind::BF16 => TypeLayout::new(2, 2),
         FloatKind::F32 => TypeLayout::new(4, 4),
         FloatKind::F64 => TypeLayout::new(8, 8),
-        FloatKind::F128 => TypeLayout::new(16, 16),
+        FloatKind::F128 | FloatKind::X87 => TypeLayout::new(16, 16),
     }
 }
 
@@ -2804,7 +2485,7 @@ fn complex_layout(base: ComplexBase) -> TypeLayout {
         ComplexBase::CF16 => TypeLayout::new(4, 2),
         ComplexBase::CF32 => TypeLayout::new(8, 4),
         ComplexBase::CF64 => TypeLayout::new(16, 8),
-        ComplexBase::CF128 => TypeLayout::new(32, 16),
+        ComplexBase::CF128 | ComplexBase::CX87 => TypeLayout::new(32, 16),
         ComplexBase::Interchange(kind) => {
             let part = kind
                 .layout()

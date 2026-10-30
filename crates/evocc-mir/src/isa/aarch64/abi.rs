@@ -126,8 +126,8 @@ impl Target {
     }
 
     pub const fn abi_facts(self) -> &'static AbiFacts {
-        match self.isa() {
-            crate::Isa::Aarch64 => &self.aarch64_abi().facts,
+        match self {
+            Self::Darwin | Self::Linux => &self.aarch64_abi().facts,
         }
     }
 

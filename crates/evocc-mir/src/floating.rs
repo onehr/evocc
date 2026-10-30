@@ -160,6 +160,7 @@ pub(crate) fn class(kind: FloatKind) -> RegClass {
         FloatKind::F32 => RegClass::Simd32,
         FloatKind::F128 => RegClass::Simd128,
         FloatKind::F64 => RegClass::Simd64,
+        FloatKind::X87 => unreachable!("EvoIR has no x87 scalar type"),
     }
 }
 fn ty(kind: FloatKind) -> EvoIRType {
@@ -169,6 +170,7 @@ fn ty(kind: FloatKind) -> EvoIRType {
         FloatKind::F32 => EvoIRType::F32,
         FloatKind::F128 => EvoIRType::F128,
         FloatKind::F64 => EvoIRType::F64,
+        FloatKind::X87 => unreachable!("EvoIR has no x87 scalar type"),
     }
 }
 

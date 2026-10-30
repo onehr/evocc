@@ -28,6 +28,9 @@ impl Number {
     }
 
     fn real(self, kind: FloatKind) -> Option<FloatBits> {
+        if kind == FloatKind::X87 {
+            return None;
+        }
         let value = match (self, kind) {
             (Self::Integer(value), _) if value.ty().is_signed() => {
                 FloatBits::from_signed(kind, value.mathematical_value())
@@ -726,6 +729,7 @@ pub(super) fn representation(
             FloatKind::F32 => (32, 23, 0xff, CIntegerType::UINT),
             FloatKind::F64 => (64, 52, 0x7ff, CIntegerType::ULONG),
             FloatKind::F128 => (128, 112, 0x7fff, CIntegerType::UINT128),
+            FloatKind::X87 => return None,
         };
         let bits = (u128::from(negative) << (width - 1))
             | ((exponent as u128) << fraction)
@@ -743,6 +747,6 @@ fn representation_type(kind: FloatKind) -> CIntegerType {
         FloatKind::F16 | FloatKind::BF16 => CIntegerType::USHORT,
         FloatKind::F32 => CIntegerType::UINT,
         FloatKind::F64 => CIntegerType::ULONG,
-        FloatKind::F128 => CIntegerType::UINT128,
+        FloatKind::F128 | FloatKind::X87 => CIntegerType::UINT128,
     }
 }

@@ -588,6 +588,7 @@ fn format_rank(kind: FloatKind) -> u8 {
         FloatKind::F32 => 1,
         FloatKind::F64 => 2,
         FloatKind::F128 => 3,
+        FloatKind::X87 => 4,
     }
 }
 

@@ -134,6 +134,7 @@ impl FloatBits {
                 // The qualified AArch64 hosted TFmode runtime uses all-one
                 // fraction bits for an invalid operation without NaN inputs.
                 FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
+                FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
             },
             ..self
         }
@@ -182,6 +183,7 @@ impl FloatBits {
                 1u128 << 112,
                 0x7ffeffffffffffffffffffffffffffff,
             ),
+            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
         };
         if status.contains(FpStatus::INEXACT)
             && !status.contains(FpStatus::UNDERFLOW)
@@ -319,7 +321,7 @@ impl FloatBits {
             FloatKind::F16 => 16,
             FloatKind::F32 | FloatKind::BF16 => 128,
             FloatKind::F64 => 1024,
-            FloatKind::F128 => 16384,
+            FloatKind::F128 | FloatKind::X87 => 16384,
         };
         value.abs() >= RangeQuad::from_u128(1).value.scalbn(threshold)
     }
@@ -354,6 +356,9 @@ impl FloatBits {
         kind: FloatKind,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
+        if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
+            return None;
+        }
         if self.kind == kind {
             return Some(FpResult {
                 value: self,
@@ -376,7 +381,8 @@ impl FloatBits {
                 + FloatConvert<BFloat>
                 + FloatConvert<Single>
                 + FloatConvert<Double>
-                + FloatConvert<Quad>,
+                + FloatConvert<Quad>
+                + FloatConvert<X87DoubleExtended>,
         >(
             value: F,
             kind: FloatKind,

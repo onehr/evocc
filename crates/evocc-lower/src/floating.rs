@@ -11,6 +11,7 @@ pub(super) fn ir_type(kind: FloatKind) -> Option<EvoIRType> {
         FloatKind::F32 => Some(EvoIRType::F32),
         FloatKind::F64 => Some(EvoIRType::F64),
         FloatKind::F128 => Some(EvoIRType::F128),
+        FloatKind::X87 => None,
     }
 }
 

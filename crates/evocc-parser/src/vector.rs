@@ -196,6 +196,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 FloatKind::F32 => 24,
                 FloatKind::F64 => 53,
                 FloatKind::F128 => 113,
+                FloatKind::X87 => 64,
             };
             let source = self.operand_type_class(inferred.ty);
             let type_fits = match source {
@@ -256,6 +257,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                         FloatKind::F64 => value.is_finite(),
                         // Retain the existing declarable-only type boundary.
                         FloatKind::F16 | FloatKind::BF16 | FloatKind::F128 => value.is_zero(),
+                        FloatKind::X87 => false,
                     }
                 })
             };

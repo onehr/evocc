@@ -218,8 +218,8 @@ fn lower_module_with_guard_control(
         scan_function(
             (
                 target,
-                match target.isa() {
-                    crate::Isa::Aarch64 => target.aarch64_abi(),
+                match target {
+                    Target::Darwin | Target::Linux => target.aarch64_abi(),
                 },
             ),
             module,
@@ -1832,8 +1832,8 @@ fn lower_function(
     let _ = entry;
 
     let mut lowerer = Lowerer {
-        abi: match target.isa() {
-            crate::Isa::Aarch64 => target.aarch64_abi(),
+        abi: match target {
+            Target::Darwin | Target::Linux => target.aarch64_abi(),
         },
         ub_checks,
         diagnostic_true_predicates,
