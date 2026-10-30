@@ -1,5 +1,9 @@
 use super::*;
 
+const X86_64_LINUX_PREDEFINED: &str = include_str!("../predefined/x86_64-unknown-linux-gnu.h");
+const X86_64_LINUX_BUILTINS: &str =
+    include_str!("../predefined/x86_64-unknown-linux-gnu-has-builtin.txt");
+
 impl Preprocessor {
     pub fn for_target(target: &str) -> Result<Self, String> {
         let (profile, builtins) = match target {
@@ -7,6 +11,7 @@ impl Preprocessor {
                 (AARCH64_UNKNOWN_LINUX_GNU_PREDEFINED, AARCH64_LINUX_BUILTINS)
             }
             "aarch64-apple-darwin" => (AARCH64_DARWIN_PREDEFINED, AARCH64_DARWIN_BUILTINS),
+            "x86_64-unknown-linux-gnu" => (X86_64_LINUX_PREDEFINED, X86_64_LINUX_BUILTINS),
             _ => return Err(format!("unsupported preprocessor target profile: {target}")),
         };
         let mut preprocessor = Self {
@@ -26,9 +31,9 @@ impl Preprocessor {
             errors: Vec::new(),
             warnings: Vec::new(),
             standard_includes: true,
-            signed_char: false,
+            signed_char: target == "x86_64-unknown-linux-gnu",
             wide_character_bits: 32,
-            wide_character_unsigned: true,
+            wide_character_unsigned: target != "x86_64-unknown-linux-gnu",
             wide_character_refuses_out_of_range_hex: false,
             target_follows_apple_clang: false,
             conditional_depth: 0,
