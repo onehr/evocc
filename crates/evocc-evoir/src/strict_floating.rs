@@ -1,6 +1,6 @@
 //! Strict arithmetic is a world transformation, not a memory operation.
 use crate::*;
-use evocc_types::floating::{FiniteOp, FloatBits, FpResult, FpRounding};
+use evocc_types::floating::{FiniteOp, FloatBits, FpModel, FpResult, FpRounding};
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,16 @@ impl FloatingInst {
     /// quiet equality from signaling ordered comparison; raw C conversion
     /// guards remain separate pure operations and preserve E3063.
     pub fn evaluate_strict(&self, inputs: &[u128], rounding: FpRounding) -> FpResult<u128> {
+        self.evaluate_strict_in(FpModel::Aarch64, inputs, rounding)
+    }
+
+    /// The same, for the NaN and tininess rules of `model`.
+    pub fn evaluate_strict_in(
+        &self,
+        model: FpModel,
+        inputs: &[u128],
+        rounding: FpRounding,
+    ) -> FpResult<u128> {
         use FloatingOp::*;
         let float = |i: usize| {
             FloatBits::from_bits(floating_kind(&self.arguments[i].ty).unwrap(), inputs[i]).unwrap()
@@ -74,7 +84,8 @@ impl FloatingInst {
         match self.op {
             Add | Sub | Mul | Div => pack(
                 float(0)
-                    .target_binary_round(
+                    .target_binary_round_in(
+                        model,
                         float(1),
                         match self.op {
                             Add => FiniteOp::Add,
@@ -88,11 +99,15 @@ impl FloatingInst {
             ),
             Fma => pack(
                 float(0)
-                    .target_fma_round(float(1), float(2), rounding)
+                    .target_fma_round_in(model, float(1), float(2), rounding)
                     .unwrap(),
             ),
             ComplexMul { .. } | ComplexDiv { .. } => self.evaluate_complex(inputs, rounding),
-            Convert => pack(float(0).target_convert_round(target(), rounding).unwrap()),
+            Convert => pack(
+                float(0)
+                    .target_convert_round_in(model, target(), rounding)
+                    .unwrap(),
+            ),
             FromSigned => {
                 let EvoIRType::Bits(width) = self.arguments[0].ty else {
                     unreachable!()

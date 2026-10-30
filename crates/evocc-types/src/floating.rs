@@ -55,7 +55,7 @@ macro_rules! with_format {
 mod complex;
 mod environment;
 pub use complex::{libgcc_complex, ComplexArithmetic};
-pub use environment::{FpEnvironment, FpResult, FpRounding, FpStatus};
+pub use environment::{FpEnvironment, FpModel, FpResult, FpRounding, FpStatus};
 
 impl FloatBits {
     pub fn from_bits(kind: FloatKind, bits: u128) -> Option<Self> {
@@ -123,15 +123,32 @@ impl FloatBits {
     /// Operand order is semantic: signaling NaNs first, then the first quiet
     /// NaN. Invalid non-NaN arithmetic produces the positive default NaN.
     pub fn target_binary(self, other: Self, op: FiniteOp) -> Option<Self> {
-        self.target_binary_round(other, op, FpRounding::NearestEven)
+        self.target_binary_in(FpModel::Aarch64, other, op)
+    }
+
+    pub fn target_binary_in(self, model: FpModel, other: Self, op: FiniteOp) -> Option<Self> {
+        self.target_binary_round_in(model, other, op, FpRounding::NearestEven)
             .map(|result| result.value)
     }
 
     /// Numerical format conversion (not object copying). Widening/narrowing a
     /// NaN preserves sign and the most significant payload bits and quiets it.
     pub fn target_convert(self, kind: FloatKind) -> Option<Self> {
+        self.target_convert_in(FpModel::Aarch64, kind)
+    }
+
+    pub fn target_convert_in(self, model: FpModel, kind: FloatKind) -> Option<Self> {
         if kind == self.kind || self.is_finite() {
             return self.convert(kind);
+        }
+        // The F and D conversions return the canonical NaN. The libgcc helpers
+        // of binary128 keep the sign and the leading payload bits.
+        if model == FpModel::Riscv64
+            && self.is_nan()
+            && self.kind != FloatKind::F128
+            && kind != FloatKind::F128
+        {
+            return Some(Self { kind, bits: 0 }.default_nan(model));
         }
         let layout = |kind| match kind {
             FloatKind::F16 => (15, 10, 0x7c00),
