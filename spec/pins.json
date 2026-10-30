@@ -14,8 +14,8 @@
       "sha256": "e8820d942778e737769e1f34c74335aff048b10872312b515519972541e5fdac"
     },
     "spec/target.md": {
-      "revision": "2.0.0",
-      "sha256": "539ead715f4821895626dc31e1fcf961b4ddea91ae0abfc5960ed613536e9262"
+      "revision": "2.1.0",
+      "sha256": "b64c4a804a0f4592f835ef2d1e452997f17dcb9bb5584aecefc89a334bd11031"
     },
     "spec/verification.md": {
       "revision": "2.0.0",

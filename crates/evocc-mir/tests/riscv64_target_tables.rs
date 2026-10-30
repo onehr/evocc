@@ -1,0 +1,563 @@
+//! The RISC-V64 target tables bind their generated modules, and those modules
+//! state the register, ABI, expansion and encoding facts of the RISC-V design
+//! (`docs/design/riscv64-linux.md`, Sections 3.3, 4.3 and 4.8).
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use evocc_mir::generic::abi::ArgumentCursor;
+use evocc_mir::isa::aarch64::insts::{INST_FAMILIES, TERM_FAMILIES};
+use evocc_mir::isa::riscv64::expansions::{
+    self, inst_expansion, term_expansion, Admission, Exit, FlagsEffect,
+};
+use evocc_mir::isa::riscv64::{abi, encodings, regfile};
+use evocc_mir::{
+    inst_uses, writes_flags, BinOp, CarryOp, Cond, FlagOp, MInst, MTerm, RegClass, VReg, Width,
+};
+use evocc_proof::sha256_hex;
+
+const REGFILE: &str = include_str!("../../../targets/riscv64/regfile");
+const ABI: &str = include_str!("../../../targets/riscv64/abi-linux");
+const EXPANSIONS: &str = include_str!("../../../targets/riscv64/expansions");
+const ENCODINGS: &str = include_str!("../../../targets/riscv64/encodings");
+
+/// The design's b cells: the forms M1 expands.
+const B_INSTRUCTIONS: [&str; 26] = [
+    "Mov",
+    "MovImm",
+    "Binary",
+    "BinaryImm",
+    "FlagBinary",
+    "WideMultiply",
+    "Msub",
+    "Madd",
+    "CarryBinary",
+    "AddCarryFlags",
+    "SubCarryFlags",
+    "TstImm",
+    "Unary",
+    "Extend",
+    "Bfx",
+    "Cmp",
+    "CmpImm",
+    "Cset",
+    "Csel",
+    "Bl",
+    "Blr",
+    "SpillStore",
+    "SpillReload",
+    "IncomingArg",
+    "OutgoingArg",
+    "FrameSlot",
+];
+const B_TERMINATORS: [&str; 6] = ["B", "BCond", "Cb", "Tb", "Ret", "Brk"];
+
+fn stated_digest(description: &str, version: &str) -> String {
+    assert!(description.starts_with(&format!("version {version}\ntarget riscv64\nsha256 ")));
+    assert!(description.ends_with('\n') && !description.contains('\r'));
+    let digests: Vec<_> = description
+        .lines()
+        .filter_map(|line| line.strip_prefix("sha256 "))
+        .collect();
+    assert_eq!(digests.len(), 1);
+    let payload: String = description
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("sha256 "))
+        .collect();
+    assert_eq!(digests[0], sha256_hex(payload.as_bytes()));
+    digests[0].to_owned()
+}
+
+fn names(numbers: &[u8]) -> Vec<String> {
+    numbers
+        .iter()
+        .map(|&number| {
+            if regfile::GPR_BANK.contains(number) {
+                regfile::GPR64_VIEW.spell(number)
+            } else {
+                regfile::SIMD64_VIEW.spell(number)
+            }
+        })
+        .collect()
+}
+
+fn spelled(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+#[test]
+fn the_tables_bind_their_generated_modules() {
+    assert_eq!(
+        stated_digest(REGFILE, "regfile.v1"),
+        regfile::DESCRIPTION_DIGEST
+    );
+    assert_eq!(stated_digest(ABI, "abi.v1"), abi::LINUX_DIGEST);
+    assert_eq!(
+        stated_digest(EXPANSIONS, "expansions.v1"),
+        expansions::DIGEST
+    );
+    assert_eq!(stated_digest(ENCODINGS, "encodings.v1"), encodings::DIGEST);
+    assert!(ABI
+        .lines()
+        .any(|line| line == format!("regfile {}", regfile::DESCRIPTION_DIGEST)));
+}
+
+#[test]
+fn the_register_file_reserves_the_registers_of_design_section_4_3() {
+    assert_eq!(
+        names(&regfile::GPR_ALLOCATABLE),
+        spelled(&[
+            "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6", "s1", "s2", "s3",
+            "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"
+        ])
+    );
+    assert_eq!(
+        names(&regfile::CALLEE_SAVED),
+        spelled(&["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"])
+    );
+    assert_eq!(
+        names(&regfile::RESERVED),
+        spelled(&["zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "t3", "ft10", "ft11"])
+    );
+    for (role, name) in [
+        (regfile::SCRATCH, "t3"),
+        (regfile::SCRATCH_UNIT, "t0"),
+        (regfile::SCRATCH_WORK, "t1"),
+        (regfile::FLAGS_REGISTER, "t2"),
+        (regfile::TRAP_REASON, "t0"),
+        (regfile::FRAME_POINTER, "s0"),
+        (regfile::LINK_REGISTER, "ra"),
+        (regfile::STACK_POINTER, "sp"),
+        (regfile::GLOBAL_POINTER, "gp"),
+        (regfile::THREAD_POINTER, "tp"),
+        (regfile::ZERO, "zero"),
+        (regfile::SIMD_SCRATCH, "ft11"),
+        (regfile::SIMD_SCRATCH_UNIT, "ft10"),
+    ] {
+        assert!(regfile::RESERVED.contains(&role), "{name} is allocatable");
+        assert_eq!(names(&[role]), [name]);
+    }
+    // One register file spells both widths; FLEN=64 admits no 128-bit view.
+    assert_eq!(regfile::GPR32_VIEW.spell(10), "a0");
+    assert_eq!(regfile::GPR64_VIEW.spell(31), "t6");
+    assert_eq!(regfile::SIMD32_VIEW.spell(74), "fa0");
+    assert_eq!(regfile::SIMD64_VIEW.spell(95), "ft11");
+    assert_eq!(
+        names(&regfile::SIMD_CALLEE_SAVED),
+        spelled(&[
+            "fs0", "fs1", "fs2", "fs3", "fs4", "fs5", "fs6", "fs7", "fs8", "fs9", "fs10", "fs11"
+        ])
+    );
+    assert!(regfile::SIMD_ACROSS_CALL.is_empty());
+    assert!(regfile::SIMD_LOW64_PRESERVED.is_empty());
+    assert!(regfile::FIXED_ASM.is_empty());
+}
+
+#[test]
+fn the_lp64d_abi_places_integer_pieces_as_design_section_3_3_measures() {
+    let facts = abi::LINUX;
+    assert_eq!(facts.name, "linux");
+    assert_eq!(
+        names(facts.argument_banks[0].0),
+        spelled(&["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"])
+    );
+    assert_eq!(
+        names(facts.argument_banks[1].0),
+        spelled(&["fa0", "fa1", "fa2", "fa3", "fa4", "fa5", "fa6", "fa7"])
+    );
+    assert_eq!(names(facts.result_banks[0].0), spelled(&["a0", "a1"]));
+    assert_eq!(names(facts.result_banks[1].0), spelled(&["fa0", "fa1"]));
+    // The hidden result pointer consumes a0, so no register is dedicated to
+    // it, and no result goes beyond a0/a1 or fa0/fa1.
+    assert_eq!(facts.indirect_result, None);
+    assert_eq!(facts.result_overflow, None);
+    assert!(facts.stack_arguments);
+    assert_eq!(
+        (facts.stack_slot_bytes, facts.stack_alignment_bytes),
+        (8, 16)
+    );
+    let callee_saved: Vec<u8> = regfile::CALLEE_SAVED
+        .iter()
+        .chain(&regfile::SIMD_CALLEE_SAVED)
+        .copied()
+        .collect();
+    assert_eq!(facts.callee_saved, callee_saved);
+    assert_eq!(facts.call_clobbers, regfile::CALL_CLOBBERS);
+    assert!(facts.partially_preserved.is_empty());
+    // s0 is the canonical frame address: incoming slot i is at s0 + 8 * i.
+    assert_eq!(facts.incoming_argument_offset(0), 0);
+    assert_eq!(facts.incoming_argument_offset(3), 24);
+    assert_eq!(facts.outgoing_area_bytes(1), 16);
+    // A variadic callee saves integer registers only.
+    assert_eq!(facts.variadic_save_bytes, [8, 0]);
+    // Seven integer arguments, then a two-word value: its first word goes in
+    // a7, its second and the next argument in stack slots 0 and 1.
+    let mut cursor = ArgumentCursor::new(facts.argument_banks);
+    for register in 10..17 {
+        assert_eq!(cursor.place(0, 1), Ok(register));
+    }
+    assert_eq!(cursor.place(0, 1), Ok(17));
+    assert_eq!(cursor.place(0, 1), Err(0));
+    assert_eq!(cursor.place(0, 1), Err(1));
+}
+
+fn gpr(id: u32) -> VReg {
+    VReg::new(id, RegClass::Gpr64)
+}
+
+fn flags(id: u32) -> VReg {
+    VReg::new(id, RegClass::Flags)
+}
+
+/// One instance of each flag producer and consumer, and of forms beside them.
+fn samples() -> Vec<MInst> {
+    vec![
+        MInst::Mov {
+            dst: gpr(1),
+            src: gpr(2),
+        },
+        MInst::Binary {
+            op: BinOp::SDiv,
+            dst: gpr(1),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::X,
+        },
+        MInst::FlagBinary {
+            op: FlagOp::Subs,
+            dst: gpr(1),
+            flags: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::W,
+        },
+        MInst::CarryBinary {
+            op: CarryOp::Sbc,
+            dst: gpr(1),
+            flags: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::X,
+        },
+        MInst::AddCarryFlags {
+            dst: flags(5),
+            flags_in: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::X,
+        },
+        MInst::SubCarryFlags {
+            dst: flags(5),
+            flags_in: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::W,
+        },
+        MInst::TstImm {
+            dst: flags(4),
+            lhs: gpr(2),
+            imm: 64,
+            width: Width::X,
+        },
+        MInst::Cmp {
+            dst: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            width: Width::X,
+        },
+        MInst::CmpImm {
+            dst: flags(4),
+            lhs: gpr(2),
+            imm: 4095,
+            width: Width::W,
+        },
+        MInst::Cset {
+            dst: gpr(1),
+            flags: flags(4),
+            cond: Cond::Hi,
+        },
+        MInst::Csel {
+            dst: gpr(1),
+            flags: flags(4),
+            lhs: gpr(2),
+            rhs: gpr(3),
+            cond: Cond::Le,
+            width: Width::X,
+        },
+        MInst::Bl {
+            symbol: "callee".into(),
+            args: vec![gpr(2)],
+            results: vec![gpr(1)],
+            fp_mode: None,
+            returns_twice: false,
+        },
+        MInst::SpillStore {
+            src: gpr(2),
+            slot: 3,
+        },
+        MInst::SpillReload {
+            dst: gpr(1),
+            slot: 3,
+        },
+        MInst::FrameSlot {
+            dst: gpr(1),
+            origin: 0,
+            size: 8,
+            align: 8,
+        },
+        MInst::IndirectResult,
+    ]
+}
+
+#[test]
+fn every_machine_form_has_one_expansion_row_in_shared_order() {
+    let families =
+        |rows: &[expansions::Expansion]| rows.iter().map(|row| row.family).collect::<Vec<_>>();
+    assert_eq!(families(expansions::INST_EXPANSIONS), INST_FAMILIES);
+    assert_eq!(families(expansions::TERM_EXPANSIONS), TERM_FAMILIES);
+    for (inst, family) in samples().iter().zip([
+        "Mov",
+        "Binary",
+        "FlagBinary",
+        "CarryBinary",
+        "AddCarryFlags",
+        "SubCarryFlags",
+        "TstImm",
+        "Cmp",
+        "CmpImm",
+        "Cset",
+        "Csel",
+        "Bl",
+        "SpillStore",
+        "SpillReload",
+        "FrameSlot",
+        "IndirectResult",
+    ]) {
+        assert_eq!(inst_expansion(inst).family, family);
+    }
+    let edge = |target| (target, Vec::new());
+    for (term, family) in [
+        (
+            MTerm::B {
+                target: 1,
+                args: Vec::new(),
+            },
+            "B",
+        ),
+        (
+            MTerm::BCond {
+                flags: flags(4),
+                cond: Cond::Ge,
+                taken: 1,
+                taken_args: Vec::new(),
+                untaken: 2,
+                untaken_args: Vec::new(),
+            },
+            "BCond",
+        ),
+        (
+            MTerm::Ret {
+                values: vec![gpr(1)],
+            },
+            "Ret",
+        ),
+        (MTerm::Brk { imm: 3004 }, "Brk"),
+        (
+            MTerm::Indirect {
+                target: gpr(1),
+                edges: vec![edge(1)],
+            },
+            "Indirect",
+        ),
+    ] {
+        assert_eq!(term_expansion(&term).family, family);
+    }
+}
+
+#[test]
+fn m1_admits_exactly_the_b_cells_of_design_section_4_8() {
+    for (rows, expected) in [
+        (expansions::INST_EXPANSIONS, &B_INSTRUCTIONS[..]),
+        (expansions::TERM_EXPANSIONS, &B_TERMINATORS[..]),
+    ] {
+        let expected: BTreeSet<&str> = expected.iter().copied().collect();
+        let admitted: BTreeSet<&str> = rows
+            .iter()
+            .filter(|row| row.admission == Admission::General)
+            .map(|row| row.family)
+            .collect();
+        let planned: BTreeSet<&str> = rows
+            .iter()
+            .filter(|row| row.exits.contains(&Exit::M1))
+            .map(|row| row.family)
+            .collect();
+        assert_eq!(admitted, expected);
+        assert_eq!(planned, expected);
+    }
+    let outside: BTreeSet<&str> = expansions::INST_EXPANSIONS
+        .iter()
+        .chain(expansions::TERM_EXPANSIONS)
+        .filter(|row| row.exits == [Exit::Outside])
+        .map(|row| {
+            assert_eq!(row.admission, Admission::Refused);
+            row.family
+        })
+        .collect();
+    assert_eq!(outside, BTreeSet::from(["Aes", "AsmGoto", "Vector"]));
+    assert_eq!((expansions::MARCH, expansions::MABI), ("rv64gc", "lp64d"));
+    assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m"]);
+}
+
+#[test]
+fn no_expansion_writes_the_cycle_scratch_the_flags_register_or_an_allocatable_register() {
+    for row in expansions::INST_EXPANSIONS
+        .iter()
+        .chain(expansions::TERM_EXPANSIONS)
+    {
+        for register in row.scratch {
+            assert!(regfile::RESERVED.contains(register), "{}", row.family);
+            assert!(
+                ![
+                    regfile::SCRATCH,
+                    regfile::SIMD_SCRATCH,
+                    regfile::FLAGS_REGISTER
+                ]
+                .contains(register),
+                "{} writes {}",
+                row.family,
+                names(&[*register])[0]
+            );
+        }
+        if row.admission == Admission::Refused {
+            assert!(row.scratch.is_empty(), "{}", row.family);
+        }
+    }
+    // Spill and stack-argument accesses can sit between a flags producer and
+    // its consumer, so they leave the software flags alone.
+    for family in ["SpillStore", "SpillReload", "IncomingArg", "OutgoingArg"] {
+        let row = expansions::INST_EXPANSIONS
+            .iter()
+            .find(|row| row.family == family)
+            .unwrap();
+        assert_eq!(row.flags, FlagsEffect::None);
+    }
+}
+
+#[test]
+fn flag_effects_agree_with_the_shared_instruction_facts() {
+    for inst in samples() {
+        let row = inst_expansion(&inst);
+        assert_eq!(
+            writes_flags(&inst),
+            matches!(row.flags, FlagsEffect::Define | FlagsEffect::Update),
+            "{}",
+            row.family
+        );
+        assert_eq!(
+            inst_uses(&inst)
+                .iter()
+                .any(|reg| reg.class == RegClass::Flags),
+            matches!(row.flags, FlagsEffect::Use | FlagsEffect::Update),
+            "{}",
+            row.family
+        );
+    }
+    let branch = MTerm::BCond {
+        flags: flags(4),
+        cond: Cond::Vs,
+        taken: 1,
+        taken_args: Vec::new(),
+        untaken: 2,
+        untaken_args: Vec::new(),
+    };
+    assert_eq!(term_expansion(&branch).flags, FlagsEffect::Use);
+}
+
+#[test]
+fn encodings_have_the_rv64_immediate_and_displacement_ranges() {
+    assert!(encodings::immediate(-2048) && encodings::immediate(2047));
+    assert!(!encodings::immediate(-2049) && !encodings::immediate(2048));
+    // Conditional branches reach -4096..=4094 bytes and JAL one MiB.
+    for (offset, branch, jump) in [
+        (-4096, true, true),
+        (4094, true, true),
+        (4096, false, true),
+        (3, false, false),
+        (-(1 << 20), false, true),
+        ((1 << 20) - 2, false, true),
+        (1 << 20, false, false),
+    ] {
+        assert_eq!(encodings::branch_offset(offset), branch, "{offset}");
+        assert_eq!(encodings::jump_offset(offset), jump, "{offset}");
+    }
+    assert!(encodings::shift_amount(31, Width::W) && !encodings::shift_amount(32, Width::W));
+    assert!(encodings::shift_amount(63, Width::X) && !encodings::shift_amount(64, Width::X));
+    assert_eq!(encodings::INSTRUCTION_SIZE, 4);
+    // An auipc/lui upper part with a 12-bit signed low part reaches
+    // -2^31-2048..=2^31-2049.
+    for value in [
+        0_i64,
+        2047,
+        2048,
+        -2048,
+        -2049,
+        0x7fff_f7ff,
+        -0x8000_0800,
+        0x1234_5678,
+    ] {
+        let (upper, low) = encodings::split_upper(value).expect("in reach");
+        assert!(upper <= encodings::UPPER_MAX && encodings::immediate(low));
+        let high = i64::from(((upper << encodings::UPPER_SHIFT) as u32) as i32);
+        assert_eq!(high + low, value);
+    }
+    assert_eq!(encodings::split_upper(0x7fff_f800), None);
+    assert_eq!(encodings::split_upper(-0x8000_0801), None);
+}
+
+fn sources(directory: &Path) -> Vec<(PathBuf, String)> {
+    let mut pending = vec![directory.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(path) = pending.pop() {
+        if path.is_dir() {
+            pending.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push((path.clone(), std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    found
+}
+
+fn constants(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let rest = line
+                .strip_prefix("pub const ")
+                .or_else(|| line.strip_prefix("const "))?;
+            let (name, _) = rest.split_once(':')?;
+            let name = name.trim();
+            (name != "DIGEST" && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                .then(|| name.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn the_riscv64_encoding_and_expansion_tables_have_one_owner() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let all = sources(&root);
+    for file in ["encodings.rs", "expansions.rs"] {
+        let owner = root.join("isa/riscv64").join(file);
+        let text = std::fs::read_to_string(&owner).unwrap();
+        assert!(text.starts_with("// Generated by tools/generate-target.py from targets/riscv64/"));
+        let names = constants(&text);
+        assert!(!names.is_empty());
+        for (path, contents) in &all {
+            if path != &owner {
+                let declared = constants(contents);
+                let copies: Vec<_> = names.intersection(&declared).collect();
+                assert!(copies.is_empty(), "{} copies {copies:?}", path.display());
+            }
+        }
+    }
+}

@@ -1,11 +1,11 @@
 # EvoCC Target Description
 
-**Revision 2.0.0** | **Pinned ground truth** | Corrections on 2026-10-30
+**Revision 2.1.0** | **Pinned ground truth** | Additions on 2026-10-30
 
 ## Status and scope
 
 This document is the contract of the internal target description: the table
-files in `targets/<isa>/` (today `targets/aarch64/`), their form, the rules
+files in `targets/<isa>/` (today `targets/aarch64/` and `targets/riscv64/`), their form, the rules
 that bind the backend to them, and what "this backend operation is correct"
 means (obligations B1 to B7).
 
@@ -52,6 +52,7 @@ of being right. The components are separate files and are never merged.
 | `abi-<os>` | Argument and result registers per bank, indirect-result and overflow locations, stack slot and alignment, stack-argument admission, callee-saved, clobbered and partially preserved sets, frame record and save slots, variadic save areas and `va_list` offsets, record register limit and pair rounding | AAPCS64, Apple's arm64 ABI notes, the psABI, transcribed by hand | `target_abi.rs`; differential runs against GCC-14 and Clang-19 on call shapes; ABI probes | Argument placement (`generic/abi.rs`), frame layout (`generic/frame.rs`), lowering classifier, allocator boundary, verifier |
 | `profile-<name>` | Project choices: the host ABI and its digest, features admitted only on the host ABI, the stack-protector slot size | EvoCC decisions | Tests | Driver and emitter admission |
 | `patterns` | Selection rules: name, root form and widths, machine sequence, guard, written state, flags and memory effect, claim | Engineers | Obligations B1 and B6 (Section 5) | Instruction selection |
+| `expansions` | Per EvoMIR form: the design exits, the admission, the reserved registers that the expansion writes and its effect on the software flags register; the `-march` and `-mabi` strings and the emitted extensions | The RISC-V design, `docs/design/riscv64-linux.md` Section 4.8 | `tools/tests/test_generate_riscv64_target.py`; `riscv64_target_tables.rs` | Admission refusals, emission scratch, toolchain options |
 | `costs` | Bytes per instruction kind | Vendor guides, measurement | None: **policy, never correctness** | Size comparison of selection candidates |
 | `isa-semantics` | The state transformer of each instruction form, sliced to the integer user-level subset in use | Vendor machine-readable model (Arm ASL via Sail), pinned by upstream commit | The model's emulator against the native run, QEMU and the interpreters | Obligations B1 and B6; emulator lane |
 
@@ -64,6 +65,8 @@ targets/
     abi-darwin   abi-linux  profile-kernel
     patterns
     isa/         (isa-semantics: the pinned model slice, its license and provenance.json)
+  riscv64/
+    regfile      abi-linux  expansions    encodings
 ```
 
 - **Form.** A table is canonical ASCII with LF line ends, no tab and no
@@ -72,7 +75,7 @@ targets/
   `version <kind>.v1`, where `<kind>` is the component name without its
   `-<os>` or `-<name>` suffix: `regfile.v1`, `insts.v1`, `encodings.v1`,
   `patterns.v1` and `costs.v1`, `abi.v1` for each `abi-<os>`, and
-  `profile.v1` for each `profile-<name>`. Line 2 is `target aarch64`, and
+  `profile.v1` for each `profile-<name>`, and `expansions.v1`. Line 2 is `target <isa>`, and
   line 3 is `sha256 <hex>`: the SHA-256 of the file without that line. A
   table that depends on another names that table's digest: `abi-<os>` names
   the `regfile` digest, and `profile-<name>` names its host ABI and that
@@ -83,7 +86,9 @@ targets/
   mismatches. It never infers a repair.
 - **No runtime parser.** The generator writes checked-in sources: the Rust
   tables under `crates/evocc-mir/src/isa/aarch64/` (`regfile.rs`, `insts.rs`,
-  `abi_tables.rs`, `encodings.rs`, `patterns.rs`, `costs.rs`), the register
+  `abi_tables.rs`, `encodings.rs`, `patterns.rs`, `costs.rs`) and under
+  `crates/evocc-mir/src/isa/riscv64/` (`regfile.rs`, `abi_tables.rs`,
+  `expansions.rs`, `encodings.rs`), the register
   primitives `crates/evocc-evoir/src/assembly_registers.rs`, and the pattern
   and encoding tables of `spec/evomir.md`. Each generated file says so in its
   first line. `python3 tools/generate-target.py --check` regenerates every
@@ -94,6 +99,28 @@ targets/
   (`isa/provenance.json`); `tools/isa_model_slice.py` produces it and checks
   it with `--check`. A change to a table is a reviewed change with a new
   digest.
+
+**Target schemas.** The tables of the two targets differ in these facts.
+An unknown `targets/<isa>/` directory takes the `aarch64` schema without its
+two last roles.
+
+| Fact | `aarch64` | `riscv64` |
+| --- | --- | --- |
+| Register views | `gpr32`, `gpr64`, `simd32`, `simd64`, `simd128` | No `simd128`: FLEN is 64 |
+| Required roles | `SCRATCH`, `SCRATCH_UNIT`, `SIMD_SCRATCH`, `SIMD_SCRATCH_UNIT`, `FRAME_POINTER`, `LINK_REGISTER`, `PLATFORM_REGISTER` | The first five, `SCRATCH_WORK`, `FLAGS_REGISTER`, `TRAP_REASON`, `LINK_REGISTER`, `STACK_POINTER`, `GLOBAL_POINTER`, `THREAD_POINTER`, `ZERO` |
+| `va-list` facts | Five field offsets | None: `va_list` is a pointer |
+| `variadic-save` width | Positive in each bank | Can be 0: a variadic callee saves integer registers only |
+| `frame-record-bytes` | Positive | Can be 0: `s0` is the canonical frame address |
+| `encodings` fields | `add_sub`, `memory_unscaled`, `memory_scaled`, `pair`, `mov_wide`, `tbz`, `adr` | `immediate`, `upper`, `branch`, `jump`, `shift_x`, `shift_w` |
+| `expansions` | None | One row per EvoMIR form, in the order of `targets/aarch64/insts` |
+| EvoIR register primitives | Generated | None: `FIXED_ASM` is empty |
+
+In every `abi-<os>`, `partially-preserved none` states that a callee
+preserves no register in part. In `expansions`, a scratch role must not name
+`SCRATCH`, `SIMD_SCRATCH` or `FLAGS_REGISTER`: a copy cycle holds a live
+value in the first two, and the software flags pass from a producer to its
+adjacent consumer in the third. A refused row has no scratch and no flags
+effect.
 
 The field inventory of `encodings` was checked against the automatically
 translated Arm 2023-03 ASL in
@@ -142,6 +169,9 @@ derived from encoding facts and are not widened to the architectural maximum.
    instances assemble (`target_encodings.rs`); moving `isa-semantics`, that the
    emulator agrees with the native run and the interpreters on the corpus
    (`tools/isa_model_diff.py`).
+7. **A role names a reserved register.** Emission and copy sequences write
+   role registers without an allocation, so `RESERVED` holds the register of
+   every role. The generator refuses a role outside it.
 
 ## 5. What "this backend operation is correct" means
 
@@ -200,8 +230,8 @@ a B1 or B6 proof, and the selection variants that use the rows stay optional
 - A generic opcode space, a lowering DSL or a TableGen-like system.
 - Deriving the ABI from the ISA model. They are different documents with
   different oracles.
-- Tables for another ISA. The layout is per ISA, so that a new ISA adds a
-  directory, not a redesign.
+- One schema for every ISA. A new ISA adds a directory, and Section 3 states
+  where its schema differs.
 
 ## Appendix A. Where the facts live
 
@@ -218,6 +248,7 @@ constant names are the anchors.
 | `abi-darwin`, `abi-linux`, `profile-kernel` | `isa/aarch64/abi_tables.rs` (`DARWIN`, `LINUX`, `KERNEL` and their digests) | `isa/aarch64/abi.rs` (`Aarch64Abi`, `Target::abi`, `Profile::admits`), `generic/abi.rs` (`AbiFacts`, `ArgumentCursor`), `generic/frame.rs` (`layout`), `generic/allocation.rs` (`pin_boundaries`), `generic/allocation/calls.rs` (`pin_call`), `generic/allocverify.rs` |
 | `patterns` | `isa/aarch64/patterns.rs` (`CONSTANT_`, `LOCAL_`, `EXTENSION_`, `CONTROL_PATTERNS`); the pattern table of EvoMIR Section 5.6 | `isa/aarch64/constants.rs`, `local.rs`, `extensions.rs`, `controls.rs` |
 | `costs` | `isa/aarch64/costs.rs` | the same selection modules |
+| `riscv64/regfile`, `abi-linux`, `expansions`, `encodings` | `isa/riscv64/regfile.rs`, `abi_tables.rs` (`LINUX`), `expansions.rs` (`inst_expansion`, `term_expansion`, `MARCH`, `MABI`), `encodings.rs` (`immediate`, `branch_offset`, `jump_offset`, `split_upper`) | `crates/evocc-mir/tests/riscv64_target_tables.rs`, which also checks that the constants of `expansions.rs` and `encodings.rs` have one owner |
 
 **Facts still written in code.**
 
@@ -255,6 +286,13 @@ constant names are the anchors.
   `isa/aarch64/lower/arguments.rs` never runs: every entry block has a plan.
 
 ## Revision
+
+**Revision 2.1.0, 2026-10-30.** `targets/riscv64/` adds the RV64GC/LP64D
+tables and the `expansions` component. Section 3 states where the schemas of
+the two targets differ, and `partially-preserved none` states that a callee
+preserves no register in part. Rule 7 requires that a role names a reserved
+register. A target without assembly bindings has no EvoIR register primitives.
+The additions change no AArch64 table or generated file.
 
 **Revision 2.0.0, 2026-10-30.** Rule 6 no longer requires a pattern verdict, which no check produces; dropping a requirement makes this a major revision. Appendix A and the change procedure are
 corrected, and redundant text is removed. Sections 1 and 5, Rule 6 and
@@ -297,7 +335,7 @@ and the `generic/` and `isa/aarch64/` modules. The complete history is in git:
    `python3 tools/check-spec-pins.py --update`, and commit both files together.
 4. Run the gate. Every command must pass: `python3 tools/check-spec-pins.py`;
    `python3 tools/generate-target.py --check`;
-   `python3 -m unittest tools.tests.test_generate_target`.
+   `python3 -m unittest tools.tests.test_generate_target tools.tests.test_generate_riscv64_target`.
 
 **What revisions 1 and 2 added** (informative):
 

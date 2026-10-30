@@ -1,0 +1,13 @@
+version encodings.v1
+target riscv64
+sha256 98595bab1e654e02aa01e54bbd316d7fb73b691b56a63c24f475841dfc201c31
+field immediate signed 12
+field upper unsigned 20
+field branch signed 12
+field jump signed 20
+field shift_x unsigned 6
+field shift_w unsigned 5
+shift upper 12
+scale branch 2
+scale jump 2
+instruction bytes 4
