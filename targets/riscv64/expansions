@@ -1,6 +1,6 @@
 version expansions.v1
 target riscv64
-sha256 86d71dbaff9fadeb6985e30795be3e21b8a60bec75f18c861bda0721faf6f237
+sha256 51b08d1d05a347cd2d885c5cd55f0984d21a5da79d3104522b7d75ef16e25c83
 march rv64gc
 mabi lp64d
 emit i,m
@@ -14,8 +14,8 @@ inst MovImm exits=b admit=general scratch=- flags=none
 inst Adrp exits=c admit=none scratch=- flags=none
 inst AddPageOff exits=c admit=none scratch=- flags=none
 inst Adr exits=c admit=none scratch=- flags=none
-inst Load exits=c,d admit=none scratch=- flags=none
-inst Store exits=c,d admit=none scratch=- flags=none
+inst Load exits=b,c,d admit=general scratch=SCRATCH_UNIT flags=none
+inst Store exits=b,c,d admit=general scratch=SCRATCH_UNIT flags=none
 inst Binary exits=b admit=general scratch=SCRATCH_UNIT flags=none
 inst BinaryImm exits=b admit=general scratch=SCRATCH_UNIT flags=none
 inst FlagBinary exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=define

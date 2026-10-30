@@ -21,10 +21,13 @@ const ABI: &str = include_str!("../../../targets/riscv64/abi-linux");
 const EXPANSIONS: &str = include_str!("../../../targets/riscv64/expansions");
 const ENCODINGS: &str = include_str!("../../../targets/riscv64/encodings");
 
-/// The design's b cells: the forms M1 expands.
-const B_INSTRUCTIONS: [&str; 26] = [
+/// The forms M1 expands: the b cells of design Section 4.8, and the aligned
+/// integer `Load` and `Store` of frame slots that the M1 scope adds.
+const B_INSTRUCTIONS: [&str; 28] = [
     "Mov",
     "MovImm",
+    "Load",
+    "Store",
     "Binary",
     "BinaryImm",
     "FlagBinary",
@@ -375,7 +378,7 @@ fn every_machine_form_has_one_expansion_row_in_shared_order() {
 }
 
 #[test]
-fn m1_admits_exactly_the_b_cells_of_design_section_4_8() {
+fn m1_admits_exactly_the_forms_of_its_scope() {
     for (rows, expected) in [
         (expansions::INST_EXPANSIONS, &B_INSTRUCTIONS[..]),
         (expansions::TERM_EXPANSIONS, &B_TERMINATORS[..]),

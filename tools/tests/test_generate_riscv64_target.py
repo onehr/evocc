@@ -33,11 +33,13 @@ replace_one = helpers.replace_one
 ALLOCATABLE = ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6",
                "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"]
 RESERVED = ["zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "t3", "ft10", "ft11"]
+# The b cells of design Section 4.8, and the aligned integer Load and Store
+# of frame slots that the M1 scope adds.
 M1_INSTRUCTIONS = {
-    "Mov", "MovImm", "Binary", "BinaryImm", "FlagBinary", "WideMultiply", "Msub", "Madd",
-    "CarryBinary", "AddCarryFlags", "SubCarryFlags", "TstImm", "Unary", "Extend", "Bfx",
-    "Cmp", "CmpImm", "Cset", "Csel", "Bl", "Blr", "SpillStore", "SpillReload",
-    "IncomingArg", "OutgoingArg", "FrameSlot",
+    "Mov", "MovImm", "Load", "Store", "Binary", "BinaryImm", "FlagBinary", "WideMultiply",
+    "Msub", "Madd", "CarryBinary", "AddCarryFlags", "SubCarryFlags", "TstImm", "Unary",
+    "Extend", "Bfx", "Cmp", "CmpImm", "Cset", "Csel", "Bl", "Blr", "SpillStore",
+    "SpillReload", "IncomingArg", "OutgoingArg", "FrameSlot",
 }
 M1_TERMINATORS = {"B", "BCond", "Cb", "Tb", "Ret", "Brk"}
 
@@ -161,7 +163,7 @@ class ExpansionTest(unittest.TestCase):
         self.assertEqual([row.family for row in decoded.terminators], list(gen.TERMINATOR_SHAPES))
         self.assertEqual((decoded.march, decoded.mabi, decoded.emit), ("rv64gc", "lp64d", ("i", "m")))
 
-    def test_m1_admits_exactly_the_b_cells_of_design_section_4_8(self):
+    def test_m1_admits_exactly_the_forms_of_its_scope(self):
         decoded = self.decoded()
         for rows, expected in [(decoded.instructions, M1_INSTRUCTIONS), (decoded.terminators, M1_TERMINATORS)]:
             self.assertEqual({row.family for row in rows if row.admit == "general"}, expected)
