@@ -14,7 +14,7 @@ pub(super) fn pin_call<I, C, A>(
 where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     // Section 6 (revision 0.18): with the marker, the call's last argument is
     // the destination of a record result and uses its indirect-result location.

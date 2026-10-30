@@ -110,7 +110,9 @@ impl ListedTarget {
     }
 }
 
-impl evocc_mir::generic::allocation::AllocationTarget<evocc_mir::RegClass> for ListedTarget {
+impl evocc_mir::generic::allocation::AllocationTarget<evocc_mir::RegClass, evocc_mir::MInst>
+    for ListedTarget
+{
     fn bank(&self, class: evocc_mir::RegClass) -> RegisterBank {
         self.registers.bank(class)
     }

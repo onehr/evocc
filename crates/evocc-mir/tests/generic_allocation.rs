@@ -553,7 +553,7 @@ const TOY: TinyTarget<'static> = TinyTarget {
     candidate_visits: None,
 };
 
-impl AllocationTarget<Class> for TinyTarget<'_> {
+impl AllocationTarget<Class, Inst> for TinyTarget<'_> {
     fn bank(&self, class: Class) -> RegisterBank {
         RegisterBank {
             first: if class == Class::Pair { 16 } else { 0 },

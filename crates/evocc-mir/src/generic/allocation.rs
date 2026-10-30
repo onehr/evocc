@@ -75,8 +75,6 @@ pub type CallOperandsMut<'a, R> = (&'a mut Vec<R>, &'a mut Vec<R>);
 type PinnedFunction<I, T, C> = (MachineFunction<I, T, C>, BTreeMap<u32, u8>, u64);
 type CallCopies<C> = (Vec<VirtualReg<C>>, Vec<(VirtualReg<C>, VirtualReg<C>)>);
 
-/// Section 7.4: whether an instruction is a call that can resume a second
-/// time. Each target implements it by hand, beside its generated tables.
 pub trait SecondReturn {
     fn returns_twice(&self) -> bool;
 }
@@ -110,16 +108,18 @@ pub trait AllocTerm: SsaTerm {
     fn allows_edge_spill_bridge(&self) -> bool;
 }
 
-pub trait AllocationTarget<C: AllocClass> {
+pub trait AllocationTarget<C: AllocClass, I> {
     fn bank(&self, class: C) -> RegisterBank;
     fn candidates(&self, class: C, across_call: bool) -> &'static [u8];
-    /// Boundary locations, preservation and stack facts of the selected ABI.
     fn abi(&self) -> &AbiFacts;
     fn cycle_scratch(&self, class: C) -> u8;
     fn flags_assignment_tag(&self) -> u8;
     fn fixed_assembly_registers(&self) -> &'static [u8];
     fn clobber_classes(&self) -> &'static [C];
     fn fixed_binding_spelling(&self, number: u8) -> String;
+    fn instruction_clobbers(&self, _inst: &I) -> &'static [u8] {
+        &[]
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -166,15 +166,12 @@ fn operand_register<R: Copy>(value: ConstraintValue<R>) -> Option<R> {
     }
 }
 
-/// Place one boundary value of `class`; a class occupies its spill width in
-/// stack slots.
 fn place<C: AllocClass>(cursor: &mut ArgumentCursor<'_>, class: C) -> Result<u8, u32> {
     cursor.place(usize::from(class.bank()), class.spill_words())
 }
 
 const FRESH_BASE: u32 = SCRATCH_LIMIT;
 
-/// Optional candidate order and local cleanup; constraints remain unchanged.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct AllocationOptions {
     pub copy_hints: bool,
@@ -221,7 +218,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     allocate_with_options(target, function, AllocationOptions::default())
 }
@@ -235,7 +232,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let mut next = FRESH_BASE;
     let parameters = function.blocks.first().map_or(0, |block| block.args.len());
@@ -259,12 +256,10 @@ where
                     reuse_local_reloads(target, &mut compacted, &mut assignment);
                 }
                 let frame_slots = compact_spill_slots(&mut compacted);
-                // A callee-saved register is saved when an allocated value
-                // occupies it or when an assembly body clobbers it.
                 let used_callee_saved = assignment
                     .values()
                     .copied()
-                    .chain(assembly_clobbers(&compacted.blocks))
+                    .chain(expansion_clobbers(target, &compacted.blocks))
                     .filter(|number| target.abi().callee_saved.contains(number))
                     .collect::<BTreeSet<u8>>()
                     .into_iter()
@@ -331,7 +326,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let mut pins: BTreeMap<u32, u8> = BTreeMap::new();
     let mut blocks = Vec::new();
@@ -490,7 +485,7 @@ fn pin_assembly<I, C, A>(
 where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     // Source SSA keeps an input distinct from the value produced by asm.
     // After SSA destruction, give each tied operand a private two-address
@@ -645,7 +640,7 @@ fn reuse_local_reloads<I, T, C, A>(
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     if !function
         .blocks
@@ -722,7 +717,9 @@ fn reuse_local_reloads<I, T, C, A>(
                     }
                 }
             }
-            if spill.is_none() && !inst.discardable() {
+            if spill.is_none()
+                && (!inst.discardable() || !target.instruction_clobbers(&inst).is_empty())
+            {
                 available.clear();
             }
             for reg in inst.defs() {
@@ -809,13 +806,8 @@ where
         .enumerate()
         .map(|(i, slot)| (*slot, i))
         .collect();
-    // Repeated reloads used to reinsert the same quadratic number of tree
-    // edges at every instruction. Union the identical live-slot relation a
-    // machine word at a time, then symmetrize once. Sparse slot IDs are mapped
-    // to dense indices; neither liveness nor the deterministic coloring changes.
-    // Store only nonempty 64-slot chunks. A large function may have hundreds
-    // of thousands of short, disjoint spill lifetimes; a dense NxN matrix
-    // would allocate gigabytes even though its interference graph is sparse.
+    // Chunked unions avoid reinserting each interference edge at every reload.
+    // A dense NxN matrix would waste gigabytes on short, disjoint lifetimes.
     let mut conflicts: Vec<BTreeMap<usize, u64>> = vec![BTreeMap::new(); slots.len()];
     // Section 7.4: a slot live across a returns-twice call is private. No
     // other value may write its storage after the call, because a second
@@ -1368,25 +1360,28 @@ where
     result
 }
 
-/// Every register that an assembly body of `blocks` clobbers, in an
-/// instruction or in a terminator.
-pub fn assembly_clobbers<I, T, C>(blocks: &[MachineBlock<I, T, C>]) -> BTreeSet<u8>
+pub fn expansion_clobbers<I, T, C, A>(target: &A, blocks: &[MachineBlock<I, T, C>]) -> BTreeSet<u8>
 where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
+    A: AllocationTarget<C, I>,
 {
-    blocks
-        .iter()
-        .flat_map(|block| {
-            block
-                .insts
-                .iter()
-                .filter_map(AllocInst::assembly)
-                .chain(block.term.assembly())
-                .flat_map(ConstraintBody::clobbered_registers)
-        })
-        .collect()
+    let mut clobbers = BTreeSet::new();
+    for block in blocks {
+        for inst in &block.insts {
+            clobbers.extend(target.instruction_clobbers(inst));
+        }
+        for body in block
+            .insts
+            .iter()
+            .filter_map(AllocInst::assembly)
+            .chain(block.term.assembly())
+        {
+            clobbers.extend(body.clobbered_registers());
+        }
+    }
+    clobbers
 }
 
 fn early_clobbers<B, C>(body: &B) -> Vec<VirtualReg<C>>
@@ -1409,7 +1404,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let ranges = numbering(function);
     let mut fixed = Vec::new();
@@ -1434,8 +1429,11 @@ where
     for block in &function.blocks {
         let (start, end) = ranges[&block.id];
         for (offset, inst) in block.insts.iter().enumerate() {
+            let read = start + 2 * offset;
+            for &number in target.instruction_clobbers(inst) {
+                record(read, read + 1, number, &mut next);
+            }
             if let Some(body) = inst.assembly() {
-                let read = start + 2 * offset;
                 for number in body.clobbered_registers() {
                     record(read, read + 1, number, &mut next);
                 }
@@ -1496,7 +1494,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     scan_with_options(target, function, pins, AllocationOptions::default())
 }
@@ -1511,7 +1509,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let all = intervals(function);
     let reads = read_positions(function);

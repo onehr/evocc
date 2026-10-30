@@ -59,7 +59,7 @@ impl AllocClass for RegClass {
     }
 }
 
-impl AllocationTarget<RegClass> for Aarch64Allocation {
+impl AllocationTarget<RegClass, MInst> for Aarch64Allocation {
     fn bank(&self, class: RegClass) -> RegisterBank {
         if class.is_simd() {
             regfile::SIMD_BANK

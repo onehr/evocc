@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::allocation::{
-    assembly_clobbers, AllocClass, AllocInst, AllocTerm, Allocated, AllocationTarget,
+    expansion_clobbers, AllocClass, AllocInst, AllocTerm, Allocated, AllocationTarget,
     ConstraintBody, ConstraintOperand, ConstraintValue,
 };
 use super::machine::{MachInst, MachineBlock};
@@ -27,7 +27,7 @@ fn operand_register<R: Copy>(value: ConstraintValue<R>) -> Option<R> {
     }
 }
 
-fn verify_assembly<B, C, A>(
+fn verify_assembly<B, C, A, I>(
     target: &A,
     body: &B,
     block: u32,
@@ -37,7 +37,7 @@ fn verify_assembly<B, C, A>(
 where
     B: ConstraintBody<Reg = VirtualReg<C>>,
     C: AllocClass,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let number = |operand: &B::Operand| operand_register(operand.value()).and_then(register);
     for operand in body.outputs().iter().chain(body.inputs()) {
@@ -186,7 +186,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>> + PartialEq,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body> + PartialEq,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let refuse = |block: u32, detail: String| VerifierRefusal {
         code: "E4020",
@@ -224,14 +224,11 @@ where
         }
     }
 
-    // The frame saves exactly the callee-saved registers that the allocation
-    // names. Every callee-saved register that the function writes, through an
-    // assigned value or an assembly clobber, must be among them.
     let written = allocated
         .assignment
         .values()
         .copied()
-        .chain(assembly_clobbers(&allocated.blocks));
+        .chain(expansion_clobbers(target, &allocated.blocks));
     for number in written {
         if target.abi().callee_saved.contains(&number)
             && !allocated.used_callee_saved.contains(&number)
@@ -325,18 +322,7 @@ where
         };
         let mut state = state;
         for (index, inst) in block.insts.iter().enumerate() {
-            if let Some(dst) = inst.exclusive_result() {
-                if inst
-                    .uses()
-                    .iter()
-                    .any(|input| register(*input) == register(dst))
-                {
-                    return Err(refuse(
-                        block.id,
-                        "atomic RMW output overlaps an input of its exclusive loop".into(),
-                    ));
-                }
-            }
+            verify_instruction_operands(target, inst, block.id, &register, &refuse)?;
             for reg in inst.uses() {
                 if reg.class.is_flags() {
                     continue;
@@ -429,6 +415,47 @@ where
     super::allocation_relation::verify(target, allocated).map_err(|detail| refuse(0, detail))
 }
 
+fn verify_instruction_operands<I, C, A>(
+    target: &A,
+    inst: &I,
+    block: u32,
+    register: &impl Fn(VirtualReg<C>) -> Option<u8>,
+    refuse: &impl Fn(u32, String) -> VerifierRefusal,
+) -> Result<(), VerifierRefusal>
+where
+    C: AllocClass,
+    I: AllocInst<Reg = VirtualReg<C>>,
+    A: AllocationTarget<C, I>,
+{
+    if let Some(dst) = inst.exclusive_result() {
+        if inst
+            .uses()
+            .iter()
+            .any(|input| register(*input) == register(dst))
+        {
+            return Err(refuse(
+                block,
+                "atomic RMW output overlaps an input of its exclusive loop".into(),
+            ));
+        }
+    }
+    let clobbers = target.instruction_clobbers(inst);
+    for reg in inst.uses().into_iter().chain(inst.defs()) {
+        if let Some(number) = register(reg) {
+            if clobbers.contains(&number) {
+                return Err(refuse(
+                    block,
+                    format!(
+                        "instruction operand %v{} uses clobbered register {number}",
+                        reg.id
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn meet(left: &State, right: &State) -> State {
     let mut merged = BTreeMap::new();
     for (number, value) in left {
@@ -449,7 +476,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let mut state = state.clone();
     for inst in &block.insts {
@@ -476,8 +503,11 @@ fn apply<I, C, A>(
 ) where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>>,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
+    for number in target.instruction_clobbers(inst) {
+        state.remove(number);
+    }
     if inst.is_call() {
         for number in target.abi().call_clobbers {
             state.remove(number);
