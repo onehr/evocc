@@ -65,6 +65,8 @@ struct OptionParser {
     index: usize,
     defined_functions: bool,
     program_arguments: Option<Vec<Vec<u8>>>,
+    /// The command line names the RISC-V64 target, whose options differ.
+    riscv64: bool,
 }
 
 impl OptionParser {
@@ -132,10 +134,14 @@ impl OptionParser {
             index: 0,
             defined_functions: false,
             program_arguments: None,
+            riscv64: false,
         }
     }
 
     fn parse_argument(&mut self, args: &[String], lenient: bool) -> Result<(), String> {
+        if self.riscv64 && crate::target::riscv64::admit(&args[self.index])? {
+            return Ok(());
+        }
         if self.parse_actions(args)? {
             return Ok(());
         }
@@ -1017,6 +1023,7 @@ impl OptionParser {
 
 pub(super) fn parse(args: &[String], lenient: bool) -> Result<DriverOptions, String> {
     let mut parser = OptionParser::new();
+    parser.riscv64 = crate::target::riscv64::named(args);
     while parser.index < args.len() {
         parser.parse_argument(args, lenient)?;
         parser.index += 1;

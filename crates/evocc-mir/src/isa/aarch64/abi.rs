@@ -128,6 +128,16 @@ impl Target {
     pub const fn abi_facts(self) -> &'static AbiFacts {
         match self.isa() {
             crate::Isa::Aarch64 => &self.aarch64_abi().facts,
+            crate::Isa::Riscv64 => &crate::isa::riscv64::abi::LINUX,
+        }
+    }
+
+    /// The ABI table that the AArch64 call and record classifier of
+    /// lowering reads. Every `Target` variant is an AArch64 target.
+    pub(crate) const fn classifier_abi(self) -> &'static Aarch64Abi {
+        match self.isa() {
+            crate::Isa::Aarch64 => self.aarch64_abi(),
+            crate::Isa::Riscv64 => panic!("no Target variant is RISC-V64"),
         }
     }
 

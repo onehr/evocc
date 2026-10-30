@@ -535,6 +535,9 @@ fn is_development_invocation(args: &[String]) -> bool {
 
 /// Run the action that `options` selects.
 fn run_options(options: &DriverOptions) -> ExitCode {
+    if let Some(code) = proof_required::refuse_target(options) {
+        return code;
+    }
     match options.mode {
         DriverMode::Preprocess => run_preprocess(options),
         DriverMode::ParseOnly => run_parsed(options, ParsedAction::Validate),
@@ -555,13 +558,7 @@ fn parse_options(args: &[String], lenient: bool) -> Result<DriverOptions, String
 }
 
 fn parse_target(value: &str) -> Result<DriverTarget, String> {
-    match value {
-        SUPPORTED_TARGET => Ok(DriverTarget::Aarch64UnknownLinuxGnu),
-        DARWIN_TARGET => Ok(DriverTarget::Aarch64AppleDarwin),
-        _ => Err(format!(
-            "unsupported target `{value}`; supported targets are `{SUPPORTED_TARGET}` and `{DARWIN_TARGET}`"
-        )),
-    }
+    DriverTarget::parse(value)
 }
 
 fn set_target(slot: &mut Option<DriverTarget>, target: DriverTarget) -> Result<(), String> {
@@ -988,10 +985,11 @@ fn wide_character_macros(options: &DriverOptions) -> [(&'static str, Option<Stri
         (DriverTarget::Aarch64UnknownLinuxGnu, evocc_types::IntRank::UShort) => {
             ("short unsigned int", Some("0U".to_owned()), "0xffffU", None)
         }
+        (DriverTarget::Riscv64UnknownLinuxGnu, rank) => target::riscv64_wide_character(rank),
         _ => unreachable!("each target has one wchar_t of each width"),
     };
     [
-        ("__ARM_SIZEOF_WCHAR_T", size.clone()),
+        ("__ARM_SIZEOF_WCHAR_T", options.target.acle(size.clone())),
         ("__SIZEOF_WCHAR_T__", size),
         ("__WCHAR_WIDTH__", width),
         ("__WCHAR_MIN__", minimum),
@@ -1712,6 +1710,7 @@ fn assemble(
         DriverTarget::Aarch64AppleDarwin => {
             (MirTarget::Darwin, RelocationModel::PositionIndependent)
         }
+        DriverTarget::Riscv64UnknownLinuxGnu => return Err(target::refuse_assembly(options)),
     };
     let entries = if options.proof.is_some() {
         options

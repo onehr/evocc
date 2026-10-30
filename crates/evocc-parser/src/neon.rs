@@ -172,6 +172,10 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         name: &str,
         span: SourceSpan,
     ) -> Option<SymbolId> {
+        // The AArch64 intrinsics exist only for an AArch64 target.
+        if self.target_layout.isa() != evocc_types::Isa::Aarch64 {
+            return None;
+        }
         let apple = self
             .target_layout
             .names_clang_extensions()

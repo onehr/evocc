@@ -76,13 +76,14 @@ Compilation:
   -Wall -Wextra      Enable the five supported warnings.
   -Werror -Werror=NAME -Wno-NAME --cap-lints=allow|warn|deny
   -w                 Do not print warnings.
-  --target=aarch64-apple-darwin|aarch64-unknown-linux-gnu
+  --target=aarch64-apple-darwin|aarch64-unknown-linux-gnu|riscv64-unknown-linux-gnu
   --sysroot=DIR, -isysroot DIR   The root of the target's headers.
   -mmacosx-version-min=V, -mmacos-version-min=V   The macOS deployment
                      target; MACOSX_DEPLOYMENT_TARGET otherwise; 11.0 without both.
   EVOCC_SYSROOT       Linux header root when --sysroot is absent.
                      Otherwise use ../sysroot/TARGET beside the executable directory.
                      Then try sysroot/TARGET at its enclosing source-checkout root.
+                     riscv64-unknown-linux-gnu does not read EVOCC_SYSROOT.
 
 Dependencies: -M -MM -MD -MMD -MF FILE -MT TARGET -MQ TARGET -MP
 
@@ -798,7 +799,7 @@ impl Session {
                 .any(|source| matches!(source.kind, Kind::C | Kind::AssemblyWithCpp))
         {
             self.header_root = Some(
-                toolchain::linux_sysroot(self.command.sysroot.as_deref())
+                toolchain::target_sysroot(self.target, self.command.sysroot.as_deref())
                     .map_err(|message| self.fail(&message))?,
             );
         }

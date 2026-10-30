@@ -216,12 +216,7 @@ fn lower_module_with_guard_control(
     let mut refusals = Vec::new();
     for function in &module.functions {
         scan_function(
-            (
-                target,
-                match target.isa() {
-                    crate::Isa::Aarch64 => target.aarch64_abi(),
-                },
-            ),
+            (target, target.classifier_abi()),
             module,
             function,
             anonymous_on_stack,
@@ -1832,9 +1827,7 @@ fn lower_function(
     let _ = entry;
 
     let mut lowerer = Lowerer {
-        abi: match target.isa() {
-            crate::Isa::Aarch64 => target.aarch64_abi(),
-        },
+        abi: target.classifier_abi(),
         ub_checks,
         diagnostic_true_predicates,
         dynamic_addresses: dynamic_addresses(function),

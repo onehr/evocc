@@ -1,16 +1,35 @@
-use super::{DARWIN_TARGET, SUPPORTED_TARGET};
+use super::{DriverOptions, DARWIN_TARGET, SUPPORTED_TARGET};
+
+/// The RISC-V64 command-line options.
+#[path = "riscv64.rs"]
+pub(super) mod riscv64;
+
+pub(super) const RISCV64_TARGET: &str = "riscv64-unknown-linux-gnu";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DriverTarget {
     Aarch64UnknownLinuxGnu,
     Aarch64AppleDarwin,
+    Riscv64UnknownLinuxGnu,
 }
 
 impl DriverTarget {
+    pub(super) fn parse(triple: &str) -> Result<Self, String> {
+        match triple {
+            SUPPORTED_TARGET => Ok(Self::Aarch64UnknownLinuxGnu),
+            DARWIN_TARGET => Ok(Self::Aarch64AppleDarwin),
+            RISCV64_TARGET => Ok(Self::Riscv64UnknownLinuxGnu),
+            _ => Err(format!(
+                "unsupported target `{triple}`; supported targets are `{SUPPORTED_TARGET}`, `{DARWIN_TARGET}` and `{RISCV64_TARGET}`"
+            )),
+        }
+    }
+
     pub(super) fn triple(self) -> &'static str {
         match self {
             Self::Aarch64UnknownLinuxGnu => SUPPORTED_TARGET,
             Self::Aarch64AppleDarwin => DARWIN_TARGET,
+            Self::Riscv64UnknownLinuxGnu => RISCV64_TARGET,
         }
     }
 
@@ -19,6 +38,8 @@ impl DriverTarget {
     pub(super) fn host() -> Self {
         if cfg!(target_os = "macos") {
             Self::Aarch64AppleDarwin
+        } else if cfg!(target_arch = "riscv64") {
+            Self::Riscv64UnknownLinuxGnu
         } else {
             Self::Aarch64UnknownLinuxGnu
         }
@@ -26,6 +47,15 @@ impl DriverTarget {
 
     pub(super) fn is_darwin(self) -> bool {
         self == Self::Aarch64AppleDarwin
+    }
+
+    pub(super) fn is_riscv64(self) -> bool {
+        self == Self::Riscv64UnknownLinuxGnu
+    }
+
+    /// The value of an ACLE macro, which exists for AArch64 only.
+    pub(super) fn acle(self, value: Option<String>) -> Option<String> {
+        value.filter(|_| self.platform().isa() == evocc_types::Isa::Aarch64)
     }
 
     pub(super) fn is_linux(self) -> bool {
@@ -39,6 +69,33 @@ impl DriverTarget {
         match self {
             Self::Aarch64UnknownLinuxGnu => evocc_types::TargetPlatform::Aarch64UnknownLinuxGnu,
             Self::Aarch64AppleDarwin => evocc_types::TargetPlatform::Aarch64AppleDarwin,
+            Self::Riscv64UnknownLinuxGnu => evocc_types::TargetPlatform::Riscv64UnknownLinuxGnu,
         }
     }
+}
+
+/// The `wchar_t` macros of GCC 14 for RV64GC: `int`, or `unsigned short`
+/// under `-fshort-wchar`. Neither defines `__WCHAR_UNSIGNED__`.
+pub(super) fn riscv64_wide_character(
+    rank: evocc_types::IntRank,
+) -> (&'static str, Option<String>, &'static str, Option<String>) {
+    match rank {
+        evocc_types::IntRank::UShort => {
+            ("short unsigned int", Some("0".to_owned()), "0xffff", None)
+        }
+        _ => (
+            "int",
+            Some("(-__WCHAR_MAX__ - 1)".to_owned()),
+            "0x7fffffff",
+            None,
+        ),
+    }
+}
+
+/// The RISC-V64 backend is not in this build. Report it as an error.
+pub(super) fn refuse_assembly(options: &DriverOptions) -> std::process::ExitCode {
+    options.error_format.usage(&format!(
+        "the {RISCV64_TARGET} backend emits no assembly in this build"
+    ));
+    std::process::ExitCode::from(1)
 }
