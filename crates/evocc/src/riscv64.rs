@@ -63,6 +63,11 @@ pub(crate) fn admit(arg: &str) -> Result<bool, String> {
             "is not supported for {RISCV64_TARGET}, whose code is PC-relative -mcmodel={CODE_MODEL} code"
         ));
     }
+    // M1 emits no debug information, and an object without it must not pass
+    // for one with it.
+    if matches!(arg, "-g" | "-gdwarf-4") {
+        return refuse("requests debug information, which RISC-V64 M1 does not emit".to_owned());
+    }
     if AARCH64_OPTIONS.contains(&arg)
         || AARCH64_PREFIXES
             .iter()

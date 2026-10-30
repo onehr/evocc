@@ -1712,15 +1712,8 @@ fn assemble(
         }
         DriverTarget::Riscv64UnknownLinuxGnu => target::riscv64_code(options),
     };
-    let entries = if options.proof.is_some() {
-        options
-            .core_entries
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
+    let roots = target::native_roots(options, unit);
+    let entries = roots.iter().map(String::as_str).collect::<Vec<_>>();
     let mut text = match compile_module_with_entries(
         target,
         module,

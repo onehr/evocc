@@ -92,6 +92,41 @@ pub(super) fn riscv64_wide_character(
     }
 }
 
+/// The functions that native code keeps although nothing references them:
+/// the selected proof entries, and on RISC-V64 every function with the `used`
+/// or `retain` attribute, so that such a function reaches emission or is
+/// refused by name and never disappears.
+pub(super) fn native_roots(
+    options: &DriverOptions,
+    unit: &evocc_chir::CHirUnit<'_>,
+) -> Vec<String> {
+    if options.proof.is_some() {
+        return options.core_entries.clone();
+    }
+    if !options.target.is_riscv64() {
+        return Vec::new();
+    }
+    let Ok(linkage) = unit.symbol_linkage() else {
+        return Vec::new();
+    };
+    unit.iter()
+        .filter_map(|declaration| {
+            let evocc_chir::CHirDecl::Function(function) = declaration else {
+                return None;
+            };
+            function
+                .attributes
+                .iter()
+                .any(|attribute| matches!(attribute.semantic_name(), Some("used" | "retain")))
+                .then(|| {
+                    linkage
+                        .function_name(function.symbol, &function.name.spelling)
+                        .to_owned()
+                })
+        })
+        .collect()
+}
+
 /// The machine target of RISC-V64 code and the address model of the command
 /// line, which ELF admits in both forms.
 pub(super) fn riscv64_code(

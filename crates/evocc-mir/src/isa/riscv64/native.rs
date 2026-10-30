@@ -1,7 +1,7 @@
 //! The RISC-V64 native path of M1 (`docs/design/riscv64-linux.md`, Section 6):
 //! named refusals of the options and machine forms outside M1, then the
-//! shared lowering, SSA destruction, allocation and allocation verifier.
-//! Emission is the next step of M1 and is not in this build.
+//! shared lowering, SSA destruction, allocation, allocation verifier and
+//! RV64GC emission.
 
 use evocc_evoir::{GlobalVisibility, Module};
 
@@ -17,7 +17,7 @@ use crate::{
 
 const TARGET: Target = Target::LinuxRiscv64;
 
-/// Lower, admit, allocate and verify every function `keep` names.
+/// Lower, admit, allocate, verify and emit every function `keep` names.
 pub(crate) fn compile_module(
     module: &Module,
     keep: &dyn Fn(&str) -> bool,
@@ -71,13 +71,14 @@ pub(crate) fn compile_module(
         })?;
         functions.push(allocated);
     }
-    let _ = (relocation, functions);
-    Err(NativeStop::Lowering(vec![refusal(
-        String::new(),
-        0,
-        0,
-        "RISC-V64 emission is not in this build".into(),
-    )]))
+    // Every M1 form is position-independent: calls go through `call`, and no
+    // address of a symbol is taken. Both models emit the same text.
+    let _ = relocation;
+    Ok(format!(
+        "# evocc-native-ub-checks={}\n{}",
+        options.ub_checks.name(),
+        super::emit::emit_module(&functions, &reachable)
+    ))
 }
 
 fn refusal(function: String, block: u32, index: usize, detail: String) -> Refusal {

@@ -366,6 +366,33 @@ fn an_assembled_object_is_an_lp64d_riscv_elf_file() {
     assert_eq!(flags & 0x6, 0x4, "e_flags {flags:#x}");
 }
 
+#[test]
+fn a_c_source_becomes_an_lp64d_object() {
+    if !image_available() {
+        println!("skipped=the container runtime or {IMAGE} is absent");
+        return;
+    }
+    let work = Work::new();
+    let input = work.file("f.c", "int twice(int x) { return x << 1; }\n");
+    let object = work.0.join("f.o");
+    let output = evocc()
+        .current_dir(&work.0)
+        .args([TARGET, "-nostdinc", "-c"])
+        .arg(&input)
+        .arg("-o")
+        .arg(&object)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let bytes = std::fs::read(&object).unwrap();
+    assert_eq!(&bytes[..4], b"\x7fELF");
+    assert_eq!(u16::from_le_bytes([bytes[18], bytes[19]]), 243);
+    let flags = u32::from_le_bytes([bytes[48], bytes[49], bytes[50], bytes[51]]);
+    // EF_RISCV_FLOAT_ABI_DOUBLE. EF_RISCV_RVC follows -march=rv64gc; the lane
+    // audit reads the instructions themselves.
+    assert_eq!(flags & 0x6, 0x4, "e_flags {flags:#x}");
+}
+
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn linking_for_riscv64_on_this_host_requires_a_named_linker() {

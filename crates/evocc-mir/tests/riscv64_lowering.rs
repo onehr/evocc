@@ -400,8 +400,8 @@ fn forms_outside_m1_are_refused_by_name() {
     }
 }
 
-/// The details of the refusals that name a form outside M1. The native path
-/// stops after allocation until emission exists, which names no form.
+/// The details of the refusals that name a form outside M1; none when the
+/// native path emits the module.
 fn outside_m1(text: &str, options: &CodegenOptions) -> Vec<String> {
     match compile_module_with_options(
         RISCV64,

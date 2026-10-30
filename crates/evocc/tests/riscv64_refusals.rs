@@ -121,19 +121,74 @@ fn options_outside_m1_are_refused_by_name() {
 }
 
 #[test]
-fn an_m1_source_passes_every_named_refusal() {
+fn debug_information_is_refused_by_name() {
+    for option in ["-g", "-gdwarf-4"] {
+        let output = compile(&[option], "int same(int x) { return x; }\n");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{option}: {stderr}");
+        assert!(output.stdout.is_empty(), "{option}: assembly was written");
+        assert!(
+            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M1"),
+            "{option}: {stderr}"
+        );
+    }
+    assert!(compile(&["-g0"], "int same(int x) { return x; }\n")
+        .status
+        .success());
+}
+
+/// The text of a successful compilation.
+fn assembly(options: &[&str], source: &str) -> String {
+    let output = compile(options, source);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn an_m1_source_compiles_to_rv64gc_assembly() {
     // Integer arithmetic, a local array, a call with a stack argument and a
     // checked division: every form is inside M1.
     let source = "long callee(long a, long b, long c, long d, long e, long f, long g, long h, int i);\n\
                   int pick(int i, int j) { char buf[16]; buf[i & 15] = (char)j; return buf[3] / (j | 1); }\n\
                   long nine(int i) { return callee(1, 2, 3, 4, 5, 6, 7, 8, i) + pick(i, i); }\n";
     for options in [&[][..], &["-fno-stack-protector"][..]] {
-        let output = compile(options, source);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!stderr.contains("RISC-V64 M1"), "{stderr}");
-        assert!(
-            !stderr.contains("E4002") && !stderr.contains("E4013"),
-            "{stderr}"
-        );
+        let text = assembly(options, source);
+        for line in [
+            ".option norvc\n",
+            ".globl pick\n",
+            "pick:\n",
+            "nine:\n",
+            "    call callee\n",
+        ] {
+            assert!(text.contains(line), "{line:?} in\n{text}");
+        }
+        // The ninth argument is the first stack slot of the outgoing area.
+        assert!(text.contains("    sd "), "{text}");
+        assert!(!text.contains("//") && !text.contains(".xword"), "{text}");
     }
+}
+
+#[test]
+fn a_used_static_function_is_emitted_or_refused_and_never_dropped() {
+    let text = assembly(
+        &[],
+        "static __attribute__((used)) int kept(int x) { return x + 1; }\n\
+         static int dropped(int x) { return x - 1; }\n\
+         int visible(int x) { return x; }\n",
+    );
+    assert!(
+        text.contains("\nkept:\n") && !text.contains(".globl kept"),
+        "{text}"
+    );
+    assert!(!text.contains("dropped"), "{text}");
+    assert_refused(
+        &[],
+        "static __attribute__((used)) double scaled(double x) { return x * 2.0; }\n",
+        "E4009",
+        "floating point",
+    );
 }

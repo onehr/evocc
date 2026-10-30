@@ -727,10 +727,14 @@ M0 in the RISC-V backend or claim it complete from this design.
 
 Total: about 3,000 production/tooling and 1,600 test lines. Exit: every b cell
 in Section 4.8 passes GNU/LLVM assembly and QEMU execution; scalar/pair ABI
-cross-calls pass in both directions; 256 integer corpus seeds agree with the
-interpreter; checked UB traps report the measured signal; proof-required
-RISC-V exits 6 with no export/output; AArch64 identity and full gate pass.
-Records, globals and FP still refuse until their own milestones.
+cross-calls pass in both directions; of seeds 0 to 255 of the native corpus
+with no globals and at most two results, the 54 that M1 emits agree with the
+interpreter and the other 202 stop with a named refusal of a function
+address, a memory copy or a volatile access; checked UB traps report the
+measured signal; proof-required RISC-V exits 6 with no export/output; AArch64
+identity and full gate pass. Records, globals and FP still refuse until their
+own milestones. M1 also admits frame slots and aligned, non-volatile integer
+loads and stores through a base register.
 
 ### M2: memory, records, globals and the full LP64D convention (R07c)
 
@@ -744,7 +748,8 @@ Records, globals and FP still refuse until their own milestones.
 
 Total: about 2,300 production/tooling and 1,600 test lines. Exit: every c cell
 passes; record cross-calls cover both bank-exhaustion orders and hidden
-results; existing 128-/256-case corpus populations agree without skips;
+results; existing 128-/256-case corpus populations, and all 256 seeds of the
+M1 population, agree without skips;
 PIE/shared data and TLS tests pass; grammar readers and negative allocation
 tests pass; AArch64 identity and full gate pass. FP record classification is
 specified here but executable FP cross-calls finish in R07d.
