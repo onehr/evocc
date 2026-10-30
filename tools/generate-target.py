@@ -986,7 +986,7 @@ def x86_tables():
     return module
 
 
-def target_outputs(directory: Path, args) -> dict[Path, bytes]:
+def target_outputs(directory: Path, args, prior: dict[Path, bytes] | None = None) -> dict[Path, bytes]:
     root, target = directory.parent.parent, identifier(directory.name)
     machine = root / "crates/evocc-mir/src/isa" / target
     def path(option, default):
@@ -1026,6 +1026,10 @@ def target_outputs(directory: Path, args) -> dict[Path, bytes]:
         ("encodings", parse_encodings, render_encodings, render_encoding_docs),
         ("costs", parse_costs, render_costs, None),
     ]:
+        if target == 'x86_64' and kind == 'encodings':
+            tables = x86_tables()
+            parse = tables.parse_encodings
+            render, render_docs = tables.render_encodings, tables.render_encoding_docs
         source = path(kind+"_input", directory/kind)
         if not source.is_file():
             continue
@@ -1034,7 +1038,8 @@ def target_outputs(directory: Path, args) -> dict[Path, bytes]:
         outputs[path(kind+"_output", machine/(kind+".rs"))] = rendered.encode()
         if render_docs is not None:
             if docs is None:
-                docs = docs_path.read_text(encoding="utf-8")
+                docs = (prior or {}).get(docs_path)
+                docs = docs.decode() if docs is not None else docs_path.read_text(encoding="utf-8")
             start, end = f"<!-- {target}-{kind}:start -->", f"<!-- {target}-{kind}:end -->"
             if docs.count(start) != 1 or docs.count(end) != 1:
                 raise TargetDescriptionError(f"missing or duplicate {kind} document markers")
@@ -1063,8 +1068,9 @@ def main() -> int:
     try:
         outputs = {}
         for directory in directories:
-            for destination, contents in target_outputs(directory, args).items():
-                if destination in outputs and outputs[destination] != contents:
+            docs_path = args.pattern_docs or directory.parent.parent / 'spec/evomir.md'
+            for destination, contents in target_outputs(directory, args, outputs).items():
+                if destination != docs_path and destination in outputs and outputs[destination] != contents:
                     raise TargetDescriptionError(f"targets disagree on output: {destination}")
                 outputs[destination] = contents
         if not outputs:

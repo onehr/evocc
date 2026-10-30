@@ -1,6 +1,9 @@
 # EvoMIR Specification
 
-**Revision 1.16.1** | **Pinned ground truth** | Editorial corrections on 2026-10-30
+**Revision 1.17.0** | **Pinned ground truth**
+
+The x86-64 encoding table adds signed immediate and displacement limits and
+the NOP size. It does not change the AArch64 instruction forms.
 
 ## Status and scope
 
@@ -2044,6 +2047,15 @@ Description digest: 96d58a17f4b979210e5fa38cb8fe2a3a76d311cc5707428505b7c568a072
 | Binary shift | lsl, lsr, asr |
 
 <!-- aarch64-encodings:end -->
+
+<!-- x86_64-encodings:start -->
+| Fact | Encoding constraint |
+| --- | --- |
+| immediate | signed 32 bits; -2147483648..2147483647 |
+| displacement | signed 32 bits; -2147483648..2147483647 |
+| NOP | 1 byte |
+
+<!-- x86_64-encodings:end -->
 
 ### A.2. Exchange formats
 

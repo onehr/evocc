@@ -1,6 +1,6 @@
 version abi.v1
 target x86_64
-sha256 c65c0afbd2809bd51b6ad7c4bab01b76f05cfa87e469462f24edb005a19556ff
+sha256 861a04780ad8b867ca264739b1eb217cc4a231c7056e8813792aa027172ed306
 abi linux
 regfile 3b03eee0db04644a252633f32f023fb488368916589ac50e22ef483b6a4014d1
 arguments gpr list 7 6 2 1 8 9
@@ -27,3 +27,5 @@ va-list reg-save-area 16
 record-register-bytes 16
 aligned-record-pair-rounding false
 trap-status 132
+va-list-bytes 24
+variadic-vector-count gpr 0

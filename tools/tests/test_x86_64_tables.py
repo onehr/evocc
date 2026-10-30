@@ -50,6 +50,8 @@ class X86TableTests(unittest.TestCase):
         self.assertEqual(values['result_banks'], [(0, 2), (64, 65)])
         self.assertEqual(values['va_list'], [0, 4, 8, 16])
         self.assertEqual(values['trap_status'], 132)
+        self.assertEqual(values['va_list_bytes'], 24)
+        self.assertEqual(values['variadic_vector_count'], 0)
         self.assertEqual(values['variadic_save_bytes'], [8, 16])
         self.assertEqual(values['partially_preserved'], ())
         self.assertIsNone(values['result_overflow'])
@@ -92,6 +94,30 @@ class X86TableTests(unittest.TestCase):
         self.assertEqual(parsed[2], 65)
         self.assertEqual(tables.render_expansions(parsed).encode(),
                          (ROOT / 'crates/evocc-mir/src/isa/x86_64/expansions.rs').read_bytes())
+
+    def test_encodings_reject_bad_fields_and_keep_generated_output(self):
+        source = (TABLES / 'encodings').read_bytes()
+        tables = gen.x86_tables()
+        self.assertEqual(tables.render_encodings(tables.parse_encodings(source)).encode(),
+                         (ROOT / 'crates/evocc-mir/src/isa/x86_64/encodings.rs').read_bytes())
+        for old, new in [
+            (b'field immediate signed 32\n', b'field immediate unsigned 32\n'),
+            (b'field displacement signed 32\n', b'field displacement signed 64\n'),
+            (b'nop-bytes 1\n', b'nop-bytes 0\n'),
+        ]:
+            with self.subTest(new=new), self.assertRaises(gen.TargetDescriptionError):
+                tables.parse_encodings(rebound(source, old, new))
+
+    def test_varargs_storage_and_count_do_not_overlap_the_argument_contract(self):
+        source = (TABLES / 'abi-linux').read_bytes()
+        for old, new, reason in [
+            (b'va-list-bytes 24\n', b'va-list-bytes 16\n', 'storage'),
+            (b'variadic-vector-count gpr 0\n', b'variadic-vector-count gpr 7\n', 'argument'),
+            (b'indirect-result gpr 7\n', b'indirect-result gpr 0\n', 'first general'),
+            (b'arguments gpr list 7 6 2 1 8 9\n', b'arguments gpr list\n', 'first general'),
+        ]:
+            with self.subTest(reason=reason), self.assertRaisesRegex(gen.TargetDescriptionError, reason):
+                gen.validate_abi(gen.parse_abi(rebound(source, old, new), 'x86_64'), self.description())
 
 
 if __name__ == '__main__':

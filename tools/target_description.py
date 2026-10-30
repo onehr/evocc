@@ -404,7 +404,7 @@ class AbiDescription:
 def parse_abi(source: bytes, target: str = "aarch64") -> AbiDescription:
     digest, lines = parse_envelope(source, "abi.v1", target)
     description = AbiDescription(digest, target=target)
-    singles = (*ABI_SINGLE, "trap-status") if target == "x86_64" else ABI_SINGLE
+    singles = (*ABI_SINGLE, "trap-status", "va-list-bytes", "variadic-vector-count") if target == "x86_64" else ABI_SINGLE
     va_fields = SYSV_VA_LIST_FIELDS if target == "x86_64" else VA_LIST_FIELDS
     facts = description.facts
     for line in lines:
@@ -544,6 +544,16 @@ def abi_values(abi: AbiDescription, regfile: Description) -> dict:
         values["trap_status"] = number(single(abi, "trap-status")[0])
         if not 128 <= values["trap_status"] <= 255:
             raise TargetDescriptionError("trap status must encode a signal")
+        values['va_list_bytes'] = quantity(single(abi, 'va-list-bytes')[0])
+        for name, offset in facts['va-list'].items():
+            width = 4 if name.endswith('-offset') else 8
+            if offset % width or offset + width > values['va_list_bytes']:
+                raise TargetDescriptionError('va-list field exceeds its aligned storage')
+        values['variadic_vector_count'] = abi_register(abi, 'variadic-vector-count', regfile, reserved)
+        if values['variadic_vector_count'] is None or values['variadic_vector_count'] in values['argument_banks'][0]:
+            raise TargetDescriptionError('variadic vector count must not occupy an argument register')
+        if not values['argument_banks'][0] or values['indirect_result'] != values['argument_banks'][0][0]:
+            raise TargetDescriptionError('indirect result must use the first general argument')
     return values
 
 
@@ -667,6 +677,8 @@ def render_abi(regfile: Description, abis: list[AbiDescription], profiles: list[
             out.append(f"    record_register_bytes: {values['record_register_bytes']},\n")
             if sysv:
                 out.append(f"    trap_status: {values['trap_status']},\n")
+                out.append(f"    va_list_bytes: {values['va_list_bytes']},\n")
+                out.append(f"    variadic_vector_count: {values['variadic_vector_count']},\n")
             else:
                 out.append(f"    aligned_record_pair_rounding: {str(values['aligned_record_pair_rounding']).lower()},\n")
             out.append("    va_list: VaListLayout {\n")

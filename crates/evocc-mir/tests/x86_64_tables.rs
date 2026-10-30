@@ -1,7 +1,9 @@
 use evocc_memory::{AtomicOrder, AtomicRmwOp, CopyVolatility};
 use evocc_mir::generic::allocation::{allocate, AllocationTarget};
 use evocc_mir::generic::allocverify::verify_allocation;
-use evocc_mir::isa::x86_64::{abi::LINUX, allocation::X86_64Allocation, expansions, regfile};
+use evocc_mir::isa::x86_64::{
+    abi::LINUX, allocation::X86_64Allocation, encodings, expansions, regfile,
+};
 use evocc_mir::{
     BinOp, LoadKind, MBlock, MFunction, MInst, MTerm, RegClass, UnaryOp, VReg, WideMul, Width,
 };
@@ -29,6 +31,29 @@ fn named_views_alias_the_same_hardware_register() {
     assert_eq!(LINUX.facts.variadic_save_area_bytes(0), 48);
     assert_eq!(LINUX.facts.variadic_save_area_bytes(1), 128);
     assert_eq!(LINUX.trap_status, 132);
+    assert_eq!(LINUX.va_list_bytes, 24);
+    assert_eq!(LINUX.variadic_vector_count, 0);
+}
+
+#[test]
+fn immediate_and_address_fields_keep_their_signed_boundaries() {
+    for value in [i64::from(i32::MIN), -1, 0, i64::from(i32::MAX)] {
+        assert!(encodings::displacement(value));
+        assert!(encodings::binary_immediate(value as u64, Width::X));
+    }
+    for value in [
+        i64::from(i32::MIN) - 1,
+        i64::from(i32::MAX) + 1,
+        i64::MAX,
+        i64::MIN,
+    ] {
+        assert!(!encodings::displacement(value));
+        assert!(!encodings::binary_immediate(value as u64, Width::X));
+    }
+    assert!(encodings::binary_immediate(u64::from(u32::MAX), Width::W));
+    assert!(!encodings::binary_immediate(u64::from(u32::MAX), Width::X));
+    assert!(!encodings::binary_immediate(1_u64 << 32, Width::W));
+    assert_eq!(encodings::NOP_BYTES, 1);
 }
 
 #[test]

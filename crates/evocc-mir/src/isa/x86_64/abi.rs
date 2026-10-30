@@ -16,6 +16,8 @@ pub struct X86_64Abi {
     pub record_register_bytes: u64,
     pub va_list: VaListLayout,
     pub trap_status: u8,
+    pub va_list_bytes: u64,
+    pub variadic_vector_count: u8,
 }
 
 impl AbiSpec for X86_64Abi {
