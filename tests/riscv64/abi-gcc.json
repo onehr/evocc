@@ -114,6 +114,19 @@
       "expect": {
         "stdout_file": "abi/mixed.expected"
       }
+    },
+    {
+      "name": "quad-gcc",
+      "units": [
+        "abi/quad_callee.c",
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
     }
   ]
 }

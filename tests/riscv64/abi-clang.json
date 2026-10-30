@@ -275,6 +275,38 @@
       "expect": {
         "stdout_file": "abi/mixed.expected"
       }
+    },
+    {
+      "name": "quad-clang-callee",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "compiler": "clang"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    },
+    {
+      "name": "quad-clang-driver",
+      "units": [
+        "abi/quad_callee.c",
+        {
+          "path": "abi/quad_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
     }
   ]
 }

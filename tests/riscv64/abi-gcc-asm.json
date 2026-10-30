@@ -275,6 +275,38 @@
       "expect": {
         "stdout_file": "abi/mixed.expected"
       }
+    },
+    {
+      "name": "quad-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    },
+    {
+      "name": "quad-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
     }
   ]
 }
