@@ -1,0 +1,535 @@
+//! RISC-V64 M1 lowering, allocation and refusals (`docs/design/riscv64-linux.md`,
+//! Sections 3.3 and 6): integer pieces take `a0` to `a7` in order and then
+//! 8-byte stack slots, a `bits<128>` takes two consecutive positions without
+//! even-register rounding, results take `a0` and `a1`, a 32-bit value crosses
+//! every boundary sign-extended to 64 bits, and every form outside M1 is
+//! refused by name before allocation.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use evocc_evoir::{parse_section9_module, Module};
+use evocc_mir::emit::CodegenOptions;
+use evocc_mir::regalloc::{checked_out_of_ssa, is_scratch};
+use evocc_mir::{
+    allocate_for, compile_module_with_options, inst_defs, inst_uses, lower_module_for, term_uses,
+    verify_allocation_for, ExtOp, MFunction, MInst, MTerm, NativeStop, RegClass, RelocationModel,
+    Target,
+};
+
+const RISCV64: Target = Target::LinuxRiscv64;
+const EFFECTS_NONE: &str = "effects { reads={}, writes={}, volatile=false, atomic=false, io=false, fenv=false, may_trap=false, may_unwind=false }";
+const EFFECTS_ALL: &str = "effects { reads={all}, writes={all}, volatile=true, atomic=true, io=true, fenv=true, may_trap=true, may_unwind=true }";
+
+fn module(text: &str) -> Module {
+    let text = text
+        .replace("EFFECTS_NONE", EFFECTS_NONE)
+        .replace("EFFECTS_ALL", EFFECTS_ALL);
+    parse_section9_module(text.as_bytes()).unwrap_or_else(|error| panic!("{error}\n{text}"))
+}
+
+/// Seven integer arguments, a `bits<128>` and one more integer; a function
+/// that calls it and an external callee with narrow arguments; an indirect
+/// call; and a pair after a 32-bit argument.
+const CALLS: &str = "\
+declare @ext(bits<8> sext, bits<16>, bits<32>, mem<all>, world) -> (bits<32>, mem<all>, world) cc = target_default
+
+func @many(%arg0: bits<64>, %arg1: bits<64>, %arg2: bits<64>, %arg3: bits<64>, %arg4: bits<64>, %arg5: bits<64>, %arg6: bits<64>, %arg7: bits<128>, %arg8: bits<64>, %arg9: mem<all>, %arg10: world) -> (bits<64>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<64>, %v1: bits<64>, %v2: bits<64>, %v3: bits<64>, %v4: bits<64>, %v5: bits<64>, %v6: bits<64>, %v7: bits<128>, %v8: bits<64>, %v9: mem<all>, %v10: world):
+    %v11 = trunc.bits<64> %v7
+    %v12 = add.bits<64> %v0, %v11
+    %v13 = add.bits<64> %v12, %v8
+    ret %v13, %v9, %v10
+}
+
+func @caller(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_ALL
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    %v3 = trunc.bits<8> %v0
+    %v4 = trunc.bits<16> %v0
+    (%v5, %v6, %v7) = call @ext(%v3, %v4, %v0, %v1, %v2)
+    %v8 = sext.bits<64> %v0
+    %v9 = sext.bits<128> %v0
+    (%v10, %v11, %v12) = call @many(%v8, %v8, %v8, %v8, %v8, %v8, %v8, %v9, %v8, %v6, %v7)
+    %v13 = trunc.bits<32> %v10
+    %v14 = add.bits<32> %v5, %v13
+    ret %v14, %v11, %v12
+}
+
+func @indirect(%arg0: fnptr<(bits<8> sext, bits<16>, bits<32>, mem<all>, world)->(bits<32>, mem<all>, world)>, %arg1: bits<32>, %arg2: mem<all>, %arg3: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_ALL
+{
+^entry(%v0: fnptr<(bits<8> sext, bits<16>, bits<32>, mem<all>, world)->(bits<32>, mem<all>, world)>, %v1: bits<32>, %v2: mem<all>, %v3: world):
+    %v4 = trunc.bits<8> %v1
+    %v5 = trunc.bits<16> %v1
+    (%v6, %v7, %v8) = call %v0(%v4, %v5, %v1, %v2, %v3)
+    ret %v6, %v7, %v8
+}
+
+func @pair(%arg0: bits<32>, %arg1: bits<128>, %arg2: mem<all>, %arg3: world) -> (bits<128>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<32>, %v1: bits<128>, %v2: mem<all>, %v3: world):
+    %v4 = sext.bits<128> %v0
+    %v5 = add.bits<128> %v1, %v4
+    ret %v5, %v2, %v3
+}
+";
+
+/// Nine integer arguments fill `a0` to `a7` and one stack slot, so the
+/// following `bits<128>` starts at the next 16-byte-aligned slot.
+const LATE_PAIR: &str = "\
+func @late(%arg0: bits<64>, %arg1: bits<64>, %arg2: bits<64>, %arg3: bits<64>, %arg4: bits<64>, %arg5: bits<64>, %arg6: bits<64>, %arg7: bits<64>, %arg8: bits<64>, %arg9: bits<128>, %arg10: mem<all>, %arg11: world) -> (bits<128>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<64>, %v1: bits<64>, %v2: bits<64>, %v3: bits<64>, %v4: bits<64>, %v5: bits<64>, %v6: bits<64>, %v7: bits<64>, %v8: bits<64>, %v9: bits<128>, %v10: mem<all>, %v11: world):
+    ret %v9, %v10, %v11
+}
+
+func @call_late(%arg0: bits<64>, %arg1: mem<all>, %arg2: world) -> (bits<128>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<64>, %v1: mem<all>, %v2: world):
+    %v3 = sext.bits<128> %v0
+    (%v4, %v5, %v6) = call @late(%v0, %v0, %v0, %v0, %v0, %v0, %v0, %v0, %v0, %v3, %v1, %v2)
+    ret %v4, %v5, %v6
+}
+";
+
+fn function<'a>(functions: &'a [MFunction], name: &str) -> &'a MFunction {
+    functions
+        .iter()
+        .find(|function| function.name == name)
+        .unwrap_or_else(|| panic!("no @{name}"))
+}
+
+fn insts(function: &MFunction) -> impl Iterator<Item = &MInst> {
+    function.blocks.iter().flat_map(|block| &block.insts)
+}
+
+fn call_arguments(function: &MFunction) -> Vec<usize> {
+    insts(function)
+        .filter_map(|inst| match inst {
+            MInst::Bl { args, .. } | MInst::Blr { args, .. } => Some(args.len()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn integer_pieces_take_consecutive_positions_without_pair_rounding() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").expect("M1 forms");
+    // The 32-bit argument, then the two halves of the pair: no filler.
+    assert_eq!(function(&lowered.functions, "pair").blocks[0].args.len(), 3);
+    assert_eq!(
+        function(&lowered.functions, "many").blocks[0].args.len(),
+        10
+    );
+    assert_eq!(
+        call_arguments(function(&lowered.functions, "caller")),
+        [3, 10]
+    );
+    // AArch64 Linux rounds the pair to an even register: the control case.
+    let aarch64 = lower_module_for(Target::Linux, &module, &|name| name == "ext").unwrap();
+    assert_eq!(function(&aarch64.functions, "pair").blocks[0].args.len(), 4);
+}
+
+#[test]
+fn a_pair_on_the_stack_starts_at_an_even_slot() {
+    let module = module(LATE_PAIR);
+    let lowered = lower_module_for(RISCV64, &module, &|_| false).unwrap();
+    // Eight registers, one slot, one filler slot and the two halves.
+    assert_eq!(
+        function(&lowered.functions, "late").blocks[0].args.len(),
+        12
+    );
+    assert_eq!(
+        call_arguments(function(&lowered.functions, "call_late")),
+        [12]
+    );
+    let slots = allocated_slots(&lowered.functions);
+    assert_eq!(slots["late"].0, BTreeSet::from([0, 1, 2, 3]));
+    assert_eq!(slots["call_late"].1, BTreeSet::from([0, 1, 2, 3]));
+    assert_eq!(slots["call_late"].2, 32);
+}
+
+fn extensions(function: &MFunction) -> BTreeSet<ExtOp> {
+    insts(function)
+        .filter_map(|inst| match inst {
+            MInst::Extend { op, .. } => Some(*op),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn narrow_arguments_are_extended_by_their_marks_and_words_by_their_sign() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").unwrap();
+    // The signed byte by its sign, the unsigned halfword by zeros and the
+    // word by its sign, for the direct call and for the indirect one.
+    for name in ["caller", "indirect"] {
+        let found = extensions(function(&lowered.functions, name));
+        for op in [ExtOp::Sxtb, ExtOp::Uxth, ExtOp::Sxtw] {
+            assert!(found.contains(&op), "{name}: {op:?} not in {found:?}");
+        }
+    }
+}
+
+/// Every register at an ABI boundary of `function`: its entry arguments, the
+/// arguments and results of its calls and the values it returns.
+fn boundary_registers(function: &MFunction) -> Vec<evocc_mir::VReg> {
+    let mut registers = function.blocks[0].args.clone();
+    for block in &function.blocks {
+        for inst in &block.insts {
+            if let MInst::Bl { args, results, .. } | MInst::Blr { args, results, .. } = inst {
+                registers.extend(args.iter().chain(results));
+            }
+        }
+        if let MTerm::Ret { values } = &block.term {
+            registers.extend(values);
+        }
+    }
+    registers
+}
+
+#[test]
+fn every_boundary_value_is_a_64_bit_register() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").unwrap();
+    for function in &lowered.functions {
+        let registers = boundary_registers(function);
+        assert!(!registers.is_empty(), "@{}", function.name);
+        for register in registers {
+            assert_eq!(register.class, RegClass::Gpr64, "@{}", function.name);
+        }
+    }
+    // A 32-bit result leaves through `sext.w`.
+    let caller = function(&lowered.functions, "caller");
+    let returned = match &caller.blocks.last().unwrap().term {
+        MTerm::Ret { values } => values[0],
+        other => panic!("{other:?}"),
+    };
+    assert!(insts(caller).any(|inst| matches!(
+        inst,
+        MInst::Extend { op: ExtOp::Sxtw, dst, .. } if *dst == returned
+    )));
+}
+
+type Slots = (BTreeSet<u32>, BTreeSet<u32>, u64);
+
+/// The incoming slots, the outgoing slots and the outgoing area of each
+/// function after allocation, which the RISC-V64 verifier accepts.
+fn allocated_slots(functions: &[MFunction]) -> BTreeMap<String, Slots> {
+    let mut found = BTreeMap::new();
+    for function in functions {
+        let destroyed = checked_out_of_ssa(function, true).expect("valid EvoMIR");
+        let allocated = allocate_for(RISCV64, &destroyed).expect("allocation");
+        verify_allocation_for(RISCV64, &allocated)
+            .unwrap_or_else(|refusal| panic!("@{}: {refusal:?}", function.name));
+        let mut incoming = BTreeSet::new();
+        let mut outgoing = BTreeSet::new();
+        let mut registers = BTreeMap::new();
+        for block in &allocated.blocks {
+            for inst in &block.insts {
+                match inst {
+                    MInst::IncomingArg { slot, .. } => {
+                        incoming.insert(*slot);
+                    }
+                    MInst::OutgoingArg { slot, .. } => {
+                        outgoing.insert(*slot);
+                    }
+                    _ => {}
+                }
+                for reg in inst_defs(inst).into_iter().chain(inst_uses(inst)) {
+                    registers.insert(reg.id, reg);
+                }
+            }
+            for reg in term_uses(&block.term) {
+                registers.insert(reg.id, reg);
+            }
+        }
+        // No value takes a reserved register: zero, ra, sp, gp, tp, t0 to t3
+        // and s0. Only the cycle scratch takes t3, and flags carry a tag.
+        for (id, number) in &allocated.assignment {
+            let Some(reg) = registers.get(id) else {
+                continue;
+            };
+            if reg.class == RegClass::Flags || is_scratch(*reg) {
+                continue;
+            }
+            assert!(
+                !matches!(number, 0..=8 | 28),
+                "@{} {reg} in register {number}",
+                function.name
+            );
+        }
+        found.insert(
+            function.name.clone(),
+            (incoming, outgoing, allocated.outgoing),
+        );
+    }
+    found
+}
+
+#[test]
+fn stack_pieces_follow_the_lp64d_registers_after_allocation() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").unwrap();
+    let slots = allocated_slots(&lowered.functions);
+    // The high half of the pair and the last integer arrive on the stack.
+    assert_eq!(slots["many"].0, BTreeSet::from([0, 1]));
+    assert_eq!(slots["caller"].1, BTreeSet::from([0, 1]));
+    assert_eq!(slots["caller"].2, 16);
+    assert!(slots["pair"].0.is_empty() && slots["indirect"].1.is_empty());
+}
+
+fn refusals(text: &str) -> Vec<(String, String)> {
+    let module = module(text);
+    lower_module_for(RISCV64, &module, &|_| false)
+        .expect_err("outside M1")
+        .into_iter()
+        .map(|refusal| (refusal.code.to_owned(), refusal.detail))
+        .collect()
+}
+
+fn assert_refused(text: &str, code: &str, subject: &str) {
+    let found = refusals(text);
+    assert!(
+        found.iter().any(|(found, detail)| found == code
+            && detail.contains(subject)
+            && detail.contains("RISC-V64 M1")),
+        "expected {code} naming {subject}: {found:?}"
+    );
+}
+
+const THREE_RESULTS: &str = "\
+func @three(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, bits<32>, bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    ret %v0, %v0, %v0, %v1, %v2
+}
+";
+
+/// Two values that need three result registers.
+const PAIR_AND_WORD: &str = "\
+func @both(%arg0: bits<128>, %arg1: bits<32>, %arg2: mem<all>, %arg3: world) -> (bits<128>, bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<128>, %v1: bits<32>, %v2: mem<all>, %v3: world):
+    ret %v0, %v1, %v2, %v3
+}
+";
+
+#[test]
+fn more_result_registers_than_a0_and_a1_are_refused() {
+    for text in [THREE_RESULTS, PAIR_AND_WORD] {
+        let found = refusals(text);
+        assert!(found.iter().any(|(code, _)| code == "E4013"), "{found:?}");
+        assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
+    }
+}
+
+const FLOATING: &str = "\
+func @twice(%arg0: f64, %arg1: mem<all>, %arg2: world) -> (f64, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f64, %v1: mem<all>, %v2: world):
+    %v3 = fp.add %v0, %v0 : f64
+    ret %v3, %v1, %v2
+}
+";
+
+const VARIADIC: &str = "\
+func @first(%arg0: bits<32>, ..., %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    ret %v0, %v1, %v2
+}
+";
+
+const RECORD: &str = "\
+func @take(%arg0: ptr<generic> byval(8, 8), %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: ptr<generic>, %v1: mem<all>, %v2: world):
+    %v3 = const.bits<32> 0
+    ret %v3, %v1, %v2
+}
+";
+
+const GLOBAL: &str = "\
+global @counter origin=0 kind=file visibility=external size=4 align=4 bytes=00000000 initialized=1111
+
+func @read(%arg0: mem<all>, %arg1: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: mem<all>, %v1: world):
+    %v2 = const.bits<32> 0
+    ret %v2, %v0, %v1
+}
+";
+
+const LEAF: &str = "\
+func @leaf(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    ret %v0, %v1, %v2
+}
+";
+
+#[test]
+fn forms_outside_m1_are_refused_by_name() {
+    assert_refused(FLOATING, "E4009", "floating point");
+    assert_refused(VARIADIC, "E4009", "varargs");
+    assert_refused(RECORD, "E4009", "record");
+    assert_refused(GLOBAL, "E4009", "global data");
+    let protected = LEAF.replacen("target_default", "target_default stack_protect", 1);
+    assert_refused(&protected, "E4009", "stack protector");
+    let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
+    assert_refused(&patchable, "E4009", "patchable function entry");
+    // The same functions lower for AArch64 Linux.
+    for text in [FLOATING, VARIADIC, RECORD, GLOBAL, &protected, &patchable] {
+        assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
+    }
+}
+
+/// The details of the refusals that name a form outside M1. The native path
+/// stops after allocation until emission exists, which names no form.
+fn outside_m1(text: &str, options: &CodegenOptions) -> Vec<String> {
+    match compile_module_with_options(
+        RISCV64,
+        &module(text),
+        &|_| true,
+        RelocationModel::PositionIndependent,
+        options,
+    ) {
+        Ok(_) => Vec::new(),
+        Err(NativeStop::Lowering(refusals)) => refusals
+            .into_iter()
+            .map(|refusal| refusal.detail)
+            .filter(|detail| detail.contains("outside RISC-V64 M1"))
+            .collect(),
+        Err(other) => panic!("expected a named refusal: {other:?}"),
+    }
+}
+
+fn compile_refusals(options: &CodegenOptions) -> Vec<String> {
+    outside_m1(LEAF, options)
+}
+
+/// A word in a 4-byte-aligned frame slot and a word at offset 1 of a packed
+/// record, as the C front end writes them.
+const FRAME_WORDS: &str = "\
+func @slot(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    effects { reads={all}, writes={all}, volatile=false, atomic=false, io=false, fenv=false, may_trap=true, may_unwind=false }
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    (%v3, %v4, %v5) = alloca %v1, %v2 [origin=3, size=8, align=4]
+    %v6 = const.bits<32> 1
+    %v7 = and.bits<32> %v0, %v6
+    %v8 = ptr.offset.add.signed %v3, %v7 [scale=4]
+    %v9 = pointer_valid %v4, %v8
+    %v10 = access_in_bounds %v9, %v8 [size=4, align=4]
+    (%v11, %v12) = store %v10, %v5, %v8, %v0
+    %v13 = const.bits<32> 0
+    %v14 = ptr.offset.add.signed %v3, %v13 [scale=4]
+    %v15 = pointer_valid %v11, %v14
+    %v16 = access_in_bounds %v15, %v14 [size=4, align=4]
+    (%v17, %v18, %v19) = load %v16, %v12, %v14 : bits<32>
+    ret %v17, %v18, %v19
+}
+";
+
+const PACKED_WORD: &str = "\
+func @get(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    effects { reads={all}, writes={all}, volatile=false, atomic=false, io=false, fenv=false, may_trap=true, may_unwind=false }
+{
+^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):
+    (%v3, %v4, %v5) = alloca %v1, %v2 [origin=1, size=5, align=1]
+    %v6 = const.bits<64> 1
+    %v7 = ptr.offset.add.unsigned %v3, %v6 [scale=1]
+    %v8 = pointer_valid %v4, %v7
+    %v9 = access_in_bounds %v8, %v7 [size=4, align=1]
+    (%v10, %v11) = store %v9, %v5, %v7, %v0
+    %v12 = const.bits<64> 1
+    %v13 = ptr.offset.add.unsigned %v3, %v12 [scale=1]
+    %v14 = pointer_valid %v10, %v13
+    %v15 = access_in_bounds %v14, %v13 [size=4, align=1]
+    (%v16, %v17, %v18) = load %v15, %v11, %v13 : bits<32>
+    ret %v16, %v17, %v18
+}
+";
+
+#[test]
+fn aligned_frame_accesses_are_admitted_and_unaligned_ones_refused() {
+    let options = CodegenOptions::default();
+    assert_eq!(outside_m1(FRAME_WORDS, &options), Vec::<String>::new());
+    assert_eq!(outside_m1(CALLS, &options), Vec::<String>::new());
+    let details = outside_m1(PACKED_WORD, &options);
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail.contains("unaligned accesses")),
+        "{details:?}"
+    );
+}
+
+#[test]
+fn code_generation_options_outside_m1_are_refused_by_name() {
+    type Setting = fn(&mut CodegenOptions);
+    let cases: [(&str, Setting); 8] = [
+        ("function sections", |o| o.function_sections = true),
+        ("data sections", |o| o.data_sections = true),
+        ("unwind tables", |o| o.unwind_tables = true),
+        ("AArch64 code-generation option", |o| {
+            o.general_registers_only = true
+        }),
+        ("AArch64 code-generation option", |o| o.sign_returns = true),
+        ("AArch64 code-generation option", |o| {
+            o.strict_alignment = true
+        }),
+        ("AArch64 code-generation option", |o| {
+            o.compact_constants = true
+        }),
+        ("AArch64 code-generation option", |o| {
+            o.frame.paired_saves = true
+        }),
+    ];
+    for (subject, setting) in cases {
+        let mut options = CodegenOptions::default();
+        setting(&mut options);
+        let details = compile_refusals(&options);
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M1")),
+            "{subject}: {details:?}"
+        );
+    }
+}
+
+#[test]
+fn an_admitted_function_has_only_general_registers() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").unwrap();
+    for function in &lowered.functions {
+        for block in &function.blocks {
+            for reg in block
+                .args
+                .iter()
+                .copied()
+                .chain(block.insts.iter().flat_map(inst_defs))
+                .chain(block.insts.iter().flat_map(inst_uses))
+            {
+                assert!(!reg.class.is_simd(), "@{}: {reg}", function.name);
+            }
+        }
+    }
+}

@@ -45,3 +45,6 @@ pub const LINUX: AbiFacts = AbiFacts {
     variadic_save_bytes: &[8, 0],
     variadic_save_alignment: 16,
 };
+
+pub const LINUX_RECORD_REGISTER_BYTES: u64 = 16;
+pub const LINUX_ALIGNED_RECORD_PAIR_ROUNDING: bool = false;

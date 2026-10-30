@@ -696,6 +696,12 @@ def render_abi(regfile: Description, abis: list[AbiDescription], profiles: list[
                 out.append(f"        {name.replace('-', '_')}: {value},\n")
             out.append("    },\n")
         out.append("};\n")
+        if not wrapped:
+            # The record facts of a target without the AArch64 classifier.
+            out.append("\n")
+            out.append(constant(f"{prefix}_RECORD_REGISTER_BYTES", "u64", str(values["record_register_bytes"])))
+            out.append(constant(f"{prefix}_ALIGNED_RECORD_PAIR_ROUNDING", "bool",
+                                str(values["aligned_record_pair_rounding"]).lower()))
     for profile in profiles:
         features = "".join(f"        \"{feature}\",\n" for feature in profile.host_only)
         out.append(

@@ -92,10 +92,13 @@ pub(super) fn riscv64_wide_character(
     }
 }
 
-/// The RISC-V64 backend is not in this build. Report it as an error.
-pub(super) fn refuse_assembly(options: &DriverOptions) -> std::process::ExitCode {
-    options.error_format.usage(&format!(
-        "the {RISCV64_TARGET} backend emits no assembly in this build"
-    ));
-    std::process::ExitCode::from(1)
+/// The machine target of RISC-V64 code and the address model of the command
+/// line, which ELF admits in both forms.
+pub(super) fn riscv64_code(
+    options: &DriverOptions,
+) -> (evocc_mir::Target, evocc_mir::RelocationModel) {
+    (
+        evocc_mir::Target::LinuxRiscv64,
+        options.position_independence.relocation(),
+    )
 }

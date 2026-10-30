@@ -132,12 +132,12 @@ impl Target {
         }
     }
 
-    /// The ABI table that the AArch64 call and record classifier of
-    /// lowering reads. Every `Target` variant is an AArch64 target.
+    /// The ABI table that the shared lowering reads. RISC-V64 lowers its
+    /// calls and entry arguments itself (`lower/riscv64.rs`).
     pub(crate) const fn classifier_abi(self) -> &'static Aarch64Abi {
         match self.isa() {
             crate::Isa::Aarch64 => self.aarch64_abi(),
-            crate::Isa::Riscv64 => panic!("no Target variant is RISC-V64"),
+            crate::Isa::Riscv64 => &crate::isa::riscv64::abi::SHARED_LOWERING,
         }
     }
 
@@ -145,6 +145,7 @@ impl Target {
         match self {
             Self::Darwin => &DARWIN,
             Self::Linux => &LINUX,
+            Self::LinuxRiscv64 => &crate::isa::riscv64::abi::SHARED_LOWERING,
         }
     }
 }

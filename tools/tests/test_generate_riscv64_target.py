@@ -133,6 +133,9 @@ class AbiTest(unittest.TestCase):
         rendered = gen.render_abi(regfile(), [abi], []).encode()
         self.assertEqual(rendered, (GENERATED / "abi_tables.rs").read_bytes())
         self.assertNotIn(b"Aarch64Abi", rendered)
+        # The record facts stay available to the shared scan as constants.
+        self.assertIn(b"pub const LINUX_RECORD_REGISTER_BYTES: u64 = 16;\n", rendered)
+        self.assertIn(b"pub const LINUX_ALIGNED_RECORD_PAIR_ROUNDING: bool = false;\n", rendered)
 
     def test_a_pointer_va_list_has_no_offset_facts(self):
         source = replace_one((TARGET / "abi-linux").read_bytes(), b"save-slot-bytes 8\n",

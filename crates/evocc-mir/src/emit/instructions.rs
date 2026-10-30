@@ -313,6 +313,7 @@ pub(super) fn emit_addresses(
             if symbols.long_block_addresses {
                 let (page, offset) = match target {
                     Target::Linux => (symbol.clone(), format!(":lo12:{symbol}")),
+                    Target::LinuxRiscv64 => unreachable!("RISC-V64 code has no AArch64 page"),
                     Target::Darwin => (format!("{symbol}@PAGE"), format!("{symbol}@PAGEOFF")),
                 };
                 let _ = writeln!(text, "    adrp {register}, {page}");
@@ -344,6 +345,7 @@ pub(super) fn emit_addresses(
             {
                 let operand = match target {
                     Target::Linux => format!(":got:{symbol}"),
+                    Target::LinuxRiscv64 => unreachable!("RISC-V64 code has no AArch64 GOT page"),
                     Target::Darwin => format!("_{symbol}@GOTPAGE"),
                 };
                 let _ = writeln!(text, "    adrp {}, {operand}", name(*dst));
@@ -375,6 +377,7 @@ pub(super) fn emit_addresses(
             {
                 let operand = match target {
                     Target::Linux => format!("#:got_lo12:{symbol}"),
+                    Target::LinuxRiscv64 => unreachable!("RISC-V64 code has no AArch64 GOT page"),
                     Target::Darwin => format!("_{symbol}@GOTPAGEOFF"),
                 };
                 let _ = writeln!(text, "    ldr {}, [{}, {operand}]", name(*dst), name(*src));

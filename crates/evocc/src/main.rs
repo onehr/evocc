@@ -1710,7 +1710,7 @@ fn assemble(
         DriverTarget::Aarch64AppleDarwin => {
             (MirTarget::Darwin, RelocationModel::PositionIndependent)
         }
-        DriverTarget::Riscv64UnknownLinuxGnu => return Err(target::refuse_assembly(options)),
+        DriverTarget::Riscv64UnknownLinuxGnu => target::riscv64_code(options),
     };
     let entries = if options.proof.is_some() {
         options

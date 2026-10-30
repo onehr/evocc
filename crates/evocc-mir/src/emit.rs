@@ -7,6 +7,7 @@
 //! platform prefix (`_` on Darwin)."
 
 mod instructions;
+mod syntax;
 use instructions::emit_inst;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -493,115 +494,6 @@ pub fn frame_of_for(target: Target, allocated: &Allocated) -> Frame {
 
 pub use crate::isa::target::{Isa, Target};
 
-impl Target {
-    /// Section 8: "symbols get the platform prefix (`_` on Darwin)".
-    #[must_use]
-    pub const fn symbol_prefix(self) -> &'static str {
-        match self {
-            Self::Darwin => "_",
-            Self::Linux => "",
-        }
-    }
-
-    /// A label the assembler keeps out of the symbol table.
-    const fn label_prefix(self) -> &'static str {
-        match self {
-            Self::Darwin => "L",
-            Self::Linux => ".L",
-        }
-    }
-
-    /// The producer note this backend leaves in the object.
-    ///
-    /// ELF keeps `.ident` strings in a `.comment` section that survives into
-    /// a linked image, so an image can be asked which compiler produced the
-    /// code inside it. Mach-O has no counterpart, so Darwin emits none.
-    const fn producer_ident(self) -> Option<&'static str> {
-        match self {
-            Self::Darwin => None,
-            Self::Linux => Some(concat!(
-                ".ident \"EvoCC ",
-                env!("CARGO_PKG_VERSION"),
-                " aarch64-unknown-linux-gnu\""
-            )),
-        }
-    }
-
-    const fn text_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __TEXT,__text,regular,pure_instructions",
-            Self::Linux => ".text",
-        }
-    }
-
-    const fn data_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __DATA,__data",
-            Self::Linux => ".data",
-        }
-    }
-
-    const fn read_only_section(self) -> &'static str {
-        match self {
-            // __cstring can coalesce at embedded NULs; preserve the complete
-            // object, including wide code units, in ordinary constant storage.
-            Self::Darwin => ".section __TEXT,__const",
-            Self::Linux => ".section .rodata,\"a\",%progbits",
-        }
-    }
-
-    /// Section 8's third data section: the one whose contents an object file
-    /// does not store, only reserves.
-    ///
-    /// ELF spells it `.bss`. Mach-O has no directive of that name; the
-    /// zero-filled section of `__DATA` is named the same way any other section
-    /// is, with the `zerofill` attribute that tells the assembler to reserve
-    /// the space instead of writing it.
-    const fn bss_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __DATA,__bss,zerofill",
-            Self::Linux => ".bss",
-        }
-    }
-
-    /// The name a target is selected by.
-    #[must_use]
-    pub const fn mnemonic(self) -> &'static str {
-        match self {
-            Self::Darwin => "darwin-arm64",
-            Self::Linux => "linux-aarch64",
-        }
-    }
-
-    /// Read a target name.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "darwin-arm64" | "darwin" => Some(Self::Darwin),
-            "linux-aarch64" | "linux" => Some(Self::Linux),
-            _ => None,
-        }
-    }
-
-    /// Section 4: the page-relative pair, "`@f@FUNCPAGE` / `@f@FUNCPAGEOFF`
-    /// for a function symbol. ELF ADRP's unmodified symbol operand requests
-    /// the page relocation in both GNU as and LLVM's integrated assembler;
-    /// the paired ADD uses `:lo12:`.
-    fn adrp_operand(self, symbol: &str, page: &str) -> String {
-        match self {
-            Self::Darwin => format!("{}{symbol}@{page}", self.symbol_prefix()),
-            Self::Linux => symbol.to_owned(),
-        }
-    }
-
-    fn pageoff_operand(self, symbol: &str) -> String {
-        match self {
-            Self::Darwin => format!("{}{symbol}@PAGEOFF", self.symbol_prefix()),
-            Self::Linux => format!(":lo12:{symbol}"),
-        }
-    }
-}
-
 /// Emit one module as Darwin arm64 assembly.
 #[must_use]
 pub fn emit_module(functions: &[Allocated], globals: &[GlobalObject]) -> String {
@@ -637,6 +529,8 @@ pub fn emit_module_unit(
     globals: &[GlobalObject],
     assembly: &[String],
 ) -> String {
+    // This is the AArch64 emitter; RISC-V64 code never reaches it.
+    assert_eq!(target.isa(), Isa::Aarch64, "no AArch64 text for {target:?}");
     emit_unit(
         target,
         functions,
@@ -928,6 +822,7 @@ fn emit_unit(
                 (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
                     ".section __DATA,__mod_term_func,mod_term_funcs".into()
                 }
+                (Target::LinuxRiscv64, _) => unreachable!("RISC-V64 M1 refuses lifecycle entries"),
             };
             let _ = writeln!(
                 text,
@@ -974,7 +869,7 @@ fn emit_unit(
                 }
             } else if let Some(name) = &global.section {
                 match target {
-                    Target::Linux => format!(
+                    Target::Linux | Target::LinuxRiscv64 => format!(
                         ".section {name:?},\"aw\",%{}",
                         if global.has_bss_section() {
                             "nobits"
@@ -993,11 +888,9 @@ fn emit_unit(
                 // relies on these addresses belonging to its rodata range.
                 if !global.relocs.is_empty() && relocation == RelocationModel::PositionIndependent {
                     match target {
-                        Target::Linux if options.data_sections => {
-                            individual(".data.rel.ro", "aw", "progbits")
-                        }
-                        Target::Linux => ".section .data.rel.ro,\"aw\",%progbits".to_owned(),
                         Target::Darwin => ".section __DATA_CONST,__const".to_owned(),
+                        _ if options.data_sections => individual(".data.rel.ro", "aw", "progbits"),
+                        _ => ".section .data.rel.ro,\"aw\",%progbits".to_owned(),
                     }
                 } else if options.data_sections {
                     individual(".rodata", "a", "progbits")
@@ -1962,6 +1855,7 @@ fn emit_guard_load(text: &mut String, target: Target, guard: &StackGuard) {
             let (page, offset) = match target {
                 Target::Darwin => (format!("{symbol}@GOTPAGE"), format!("{symbol}@GOTPAGEOFF")),
                 Target::Linux => (format!(":got:{symbol}"), format!(":got_lo12:{symbol}")),
+                Target::LinuxRiscv64 => unreachable!("RISC-V64 code loads its own stack guard"),
             };
             let _ = writeln!(text, "    adrp {SCRATCH_X}, {page}\n    ldr {SCRATCH_X}, [{SCRATCH_X}, {offset}]\n    ldr {SCRATCH_X}, [{SCRATCH_X}]");
         }

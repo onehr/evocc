@@ -80,6 +80,7 @@ fn the_table_is_bracketed_by_the_text_directive() {
         let section = match target {
             Target::Darwin => ".section __TEXT,__text,regular,pure_instructions",
             Target::Linux => ".text",
+            Target::LinuxRiscv64 => unreachable!("the loop names the AArch64 targets"),
         };
         let first = text.find(".globl first").expect("the first entry");
         let tail = &text[first..];

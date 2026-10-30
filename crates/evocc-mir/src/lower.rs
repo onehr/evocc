@@ -253,6 +253,7 @@ fn lower_module_with_guard_control(
             }
         }
     }
+    crate::isa::riscv64::lower::scan_module(target, module, &mut refusals);
     if !refusals.is_empty() {
         return Err(refusals);
     }
@@ -1887,6 +1888,7 @@ fn lower_function(
         thread_destination(&mut lowerer.blocks, slot, &readers, &mut next);
         lowerer.next_vreg = next;
     }
+    crate::isa::riscv64::lower::widen_results(target, &mut lowerer);
     integer_width::select(&mut lowerer.blocks);
     zero_test::select(&mut lowerer.blocks);
     Ok(MFunction {
@@ -1971,7 +1973,7 @@ fn lower_block(
 ) -> Result<(), String> {
     lowerer.address_preparation = AddressPreparation::default();
     let (args, prologue, indirect_result) =
-        arguments::lower_arguments(target, lowerer, function, block, entry)?;
+        crate::isa::riscv64::lower::block_arguments(target, lowerer, function, block, entry)?;
 
     let mut cursor = blocks::BlockCursor::new(lowerer, entry, id, args, prologue, indirect_result);
     lowerer.literal_only = assembly_literal_definitions(block);

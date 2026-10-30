@@ -13,10 +13,16 @@ pub fn verify_allocation(allocated: &Allocated) -> Result<(), VerifierRefusal> {
 
 /// Verify against the boundary and call-clobber facts of `target`'s ABI.
 pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<(), VerifierRefusal> {
-    crate::generic::allocverify::verify_allocation(
-        &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),
-        allocated,
-    )
+    match target.isa() {
+        crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation(
+            &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),
+            allocated,
+        ),
+        crate::Isa::Riscv64 => crate::generic::allocverify::verify_allocation(
+            &crate::isa::riscv64::allocation::Riscv64Allocation,
+            allocated,
+        ),
+    }
 }
 
 /// Bind the retained input to the caller's actual pre-allocation program.

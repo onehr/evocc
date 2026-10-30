@@ -607,6 +607,9 @@ pub(super) fn lower_calls(
     inst: &Inst,
     external: &dyn Fn(&str) -> bool,
 ) -> Result<(), String> {
+    if crate::isa::riscv64::lower::lower_call(target, signatures, lowerer, insts, inst)? {
+        return Ok(());
+    }
     match inst {
         Inst::Call {
             results,

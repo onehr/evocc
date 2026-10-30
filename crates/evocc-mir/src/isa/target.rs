@@ -6,6 +6,8 @@ pub enum Target {
     #[default]
     Darwin,
     Linux,
+    /// RV64GC with the LP64D convention (`docs/design/riscv64-linux.md`).
+    LinuxRiscv64,
 }
 
 impl Target {
@@ -13,6 +15,7 @@ impl Target {
         match self {
             Self::Darwin => TargetPlatform::Aarch64AppleDarwin,
             Self::Linux => TargetPlatform::Aarch64UnknownLinuxGnu,
+            Self::LinuxRiscv64 => TargetPlatform::Riscv64UnknownLinuxGnu,
         }
     }
 

@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::isa::aarch64::{allocation::Aarch64Allocation, regfile};
+use crate::isa::riscv64::allocation::Riscv64Allocation;
 use crate::{inst_defs, inst_uses, term_uses, MFunction, MInst, MTerm, RegClass, Target, VReg};
 #[cfg(test)]
 use crate::{term_edges, MBlock};
@@ -41,7 +42,7 @@ pub fn allocate(function: &MFunction) -> Result<Allocated, String> {
 /// Platform-specific source admission still occurs before the shared allocator,
 /// which places boundary values with the target's own ABI table.
 pub fn allocate_for(target: Target, function: &MFunction) -> Result<Allocated, String> {
-    crate::generic::allocation::allocate(&Aarch64Allocation::for_target(target), function)
+    allocate_for_with_options(target, function, Default::default())
 }
 
 pub fn allocate_for_with_options(
@@ -49,11 +50,16 @@ pub fn allocate_for_with_options(
     function: &MFunction,
     options: crate::generic::allocation::AllocationOptions,
 ) -> Result<Allocated, String> {
-    crate::generic::allocation::allocate_with_options(
-        &Aarch64Allocation::for_target(target),
-        function,
-        options,
-    )
+    match target.isa() {
+        crate::Isa::Aarch64 => crate::generic::allocation::allocate_with_options(
+            &Aarch64Allocation::for_target(target),
+            function,
+            options,
+        ),
+        crate::Isa::Riscv64 => {
+            crate::generic::allocation::allocate_with_options(&Riscv64Allocation, function, options)
+        }
+    }
 }
 
 #[cfg(test)]
