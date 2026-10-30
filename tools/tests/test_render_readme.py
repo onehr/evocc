@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("render_readme", ROOT / "tools/render-readme.py")
 render = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(render)
+HISTORY = importlib.util.spec_from_file_location("history_map", ROOT / "tools/history_map.py")
+history_map = importlib.util.module_from_spec(HISTORY)
+HISTORY.loader.exec_module(history_map)
 
 
 def asm_block(text):
@@ -109,7 +112,7 @@ class ScoreboardTests(unittest.TestCase):
         kernel = render.receipt("kernel-direct-virt-receipt.json")
         run = render.receipt("bench-receipt.json")["run"]
         caption = readme.split("scoreboard-light.svg", 1)[1].split("## Quick start", 1)[0]
-        self.assertIn(f"`{kernel['compilerCommit'][:8]}`", caption)
+        self.assertIn(f"`{history_map.current(kernel['compilerCommit'])[:8]}`", caption)
         self.assertIn(f"{run[:4]}-{run[4:6]}-{run[6:8]}", caption)
 
     def test_committed_scoreboard_is_current(self):
@@ -163,7 +166,7 @@ class ExplicitCheckFigureTests(unittest.TestCase):
 
     def test_committed_figure_is_the_output_of_the_release_compiler(self):
         if not (render.BIN / "evocc").is_file():
-            self.skipTest("needs the release build in target/frontend/release")
+            self.skipTest("needs the release build in target/release")
         data = render.ub_data()
         for theme in render.THEMES:
             with self.subTest(theme=theme):
@@ -267,7 +270,7 @@ class StagesFigureTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         section = readme.split("## Why EvoCC\n", 1)[1].split("\n## ", 1)[0]
         self.assertLess(section.index("propose-check-light.svg"), section.index("\n### "))
-        self.assertLess(section.index("- **Built for agents.**"), section.index("\n### "))
+        self.assertLess(section.index("(#built-for-agents)"), section.index("\n### "))
         self.assertIn('srcset="docs/images/readme/stages-dark.svg"', section)
         alt = re.search(r'stages-light\.svg" alt="([^"]+)"', section).group(1)
         for value in ("s->count += 1;", "E3001 read-of-uninitialized-object at mean.c:7:9",
@@ -277,7 +280,7 @@ class StagesFigureTests(unittest.TestCase):
 
     def test_committed_figure_is_the_output_of_the_release_compiler(self):
         if not all((render.BIN / tool).is_file() for tool in ("evocc", "evo")):
-            self.skipTest("needs the release build in target/frontend/release")
+            self.skipTest("needs the release build in target/release")
         data = render.stages_data()
         for theme in render.THEMES:
             with self.subTest(theme=theme):

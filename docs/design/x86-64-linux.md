@@ -10,7 +10,7 @@ Section 6 in order; each milestone names its tests from Section 5.
 
 ## Base, scope and evidence
 
-- Base: commit `6b1e0f10`. Every `crates/evocc-mir` line number cites that
+- Base: commit `0f598cce`. Every `crates/evocc-mir` line number cites that
   commit; those files had no uncommitted change when they were read.
   `crates/evocc-parser/src/lib.rs` had uncommitted changes, so its line
   numbers can drift a few lines.
@@ -873,11 +873,11 @@ as BSR and BSF on an older CPU, so the audit is the primary check.
 
 ```sh
 # Unit, ABI and corpus lanes (serial, offline, the shared target tree).
-CARGO_TARGET_DIR=target/frontend CARGO_BUILD_JOBS=2 cargo test --offline -p evocc-mir --test x86_64_expansions
-CARGO_TARGET_DIR=target/frontend CARGO_BUILD_JOBS=2 cargo test --offline -p evocc-mir --test x86_64_abi_calls
-CARGO_TARGET_DIR=target/frontend CARGO_BUILD_JOBS=2 cargo test --offline -p evocc-mir --test x86_64_native_corpus
-CARGO_TARGET_DIR=target/frontend CARGO_BUILD_JOBS=2 cargo test --offline -p evocc --test x86_64_driver
-CARGO_TARGET_DIR=target/frontend CARGO_BUILD_JOBS=2 cargo test --offline -p evocc --test proof_required
+cargo test --offline -p evocc-mir --test x86_64_expansions
+cargo test --offline -p evocc-mir --test x86_64_abi_calls
+cargo test --offline -p evocc-mir --test x86_64_native_corpus
+cargo test --offline -p evocc --test x86_64_driver
+cargo test --offline -p evocc --test proof_required
 
 # One program by hand.
 evocc --target=x86_64-unknown-linux-gnu --emit=asm prog.c > prog.s

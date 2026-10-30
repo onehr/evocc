@@ -1,9 +1,7 @@
 # Evaluating EvoCC
 
-How do we know that EvoCC works? Not from a feeling, and not from one green test. The project
-builds real programs with EvoCC, runs their own tests, and writes down each result with the exact
-compiler and inputs that produced it. This chapter shows how to read those results and how to run
-them again. You need a source checkout for it.
+EvoCC builds real programs, runs their own tests and records each result with the exact compiler
+and inputs that produced it. To run the tests again, you need a source checkout.
 
 ## The ladder
 
@@ -38,7 +36,8 @@ compiler that you built elsewhere. A full run of all lanes takes many hours. Sta
 ## Retained results
 
 For a local Make project, `evo build` runs its configure script, if present,
-then Make with EvoCC. Copy the pinned cJSON tree to `cjson`, then run:
+then Make with EvoCC. Copy the cJSON 1.7.19 source tree of the `cjson` lane to
+`cjson`, then run:
 
 ```console
 $ make -C cjson clean > /dev/null
@@ -47,9 +46,9 @@ build exit 0; log: $PWD/cjson/evo-build.log
 ```
 
 The log path follows your directory; `$PWD` stands for its absolute path.
-`cjson/evo-build-receipt.json` records the compiler version, target, compiled
-C files, coded warning counts, failed build command and exit status. It is not
-a proof or a frozen ladder result.
+`cjson/evo-build-receipt.json` records the build
+([fields](agents.md#command-records)). It is not a proof or a frozen ladder
+result.
 
 Each lane keeps its last result. `--status` prints it without running anything:
 
@@ -78,8 +77,8 @@ $ jq '{subject, summaryLine, url, tarballSha256, target, driverSha256, run}' tes
   "url": "https://zlib.net/zlib-1.3.2.tar.gz",
   "tarballSha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
   "target": "aarch64-unknown-linux-gnu",
-  "driverSha256": "ff5f51e540abf40d9f660ade9193a5930ce2f9a274e18fe43d77b4f74c691882",
-  "run": "20260919T231524Z"
+  "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+  "run": "20261027T114544Z"
 }
 $ jq '.test | {command, passed}' tests/contracts/ladder-zlib-receipt.json
 {
@@ -88,9 +87,8 @@ $ jq '.test | {command, passed}' tests/contracts/ladder-zlib-receipt.json
 }
 ```
 
-The receipt names the source archive and its digest, the digest of the `evocc` that built it, and
-the exact test command. Anyone can download the same archive, build it with the same compiler and
-run the same command.
+With these fields, anyone can download the same archive, build it with the same compiler and run
+the same command.
 
 ## Kernel acceptance inputs
 
@@ -127,26 +125,26 @@ $ python3 tools/render-status.py --check > /dev/null; echo $?
 
 Each word in a result has a narrow meaning:
 
-- **PASS** holds for the configuration, the objects and the test selection that the lane records.
+- `PASS` holds for the configuration, the objects and the test selection that the lane records.
   It does not mean that every configuration of the program works.
-- **INCOMPLETE** means that some part did not finish or could not be judged. It is not a pass.
-- **PROFILE_CLEAN** means that every case passed or has a recorded, evidenced reason to be left
+- `INCOMPLETE` means that some part did not finish or could not be judged. It is not a pass.
+- `PROFILE_CLEAN` means that every case passed or has a recorded, evidenced reason to be left
   out. It is not a pass of every program.
 - A skip, a timeout and a missing result are never a pass.
 
-With these words, here is the state of EvoCC on 2026-10-27. The release compiler of commit
-`08bf09bd` measured each item that gives no other date:
+With these words, here is the state of EvoCC on 2026-10-27. The compiler of commit `8177cff2`
+measured each item that gives no other date:
 
 - Linux 6.18.44 boots with all 2,799 target C files compiled by EvoCC. A second configuration
   booted with 7,008 files and 848 modules on 2026-09-28 (EvoCC `ab2eeb7b…`).
 - Ten of fifteen application lanes pass, and the other five have no compiler failure. Two Doom
   demos give the same frame, by hash, for each of 350 frames under EvoCC, GCC 14 and Clang 19.
-- On 2026-10-06 (commit `e657709b`), the proof-required sweep checked 107 of 107 small integer
+- On 2026-10-06 (commit `e85f5904`), the proof-required sweep checked 107 of 107 small integer
   functions to the final assembly text. Two more functions, optimized with `-Oeq-scalar`, were
   checked too. A native run of the checked code found no difference from the Lean model of the
   source in 14,194 comparisons.
 - The code is 1.8 to 2.3 times the size of GCC 14 `-O2` code on five library files. On
-  2026-10-01 (commit `e625b89c`), the checked rewrites saved 0.8 to 2.4 percent. The project makes
+  2026-10-01 (commit `5a21d523`), the checked rewrites saved 0.8 to 2.4 percent. The project makes
   no claim about speed.
 
 The [evidence document](https://github.com/onehr/evocc/blob/main/docs/evidence.md) keeps every
@@ -155,7 +153,9 @@ qualifier of these numbers, and the
 
 ## The showcase
 
-The README of the project opens with a gallery: images that programs built by EvoCC produced, from
-a Doom frame to a Mandelbrot set computed by Lua. Each image links to its receipt, and the README
-gives the command that reproduces it. For example, the zlib image shows six sprites that the
+The [gallery of the README](https://github.com/onehr/evocc/blob/main/README.md#what-it-compiles-correctly)
+shows images that programs built by EvoCC produced, from a Doom frame to a Mandelbrot set computed
+by Lua. Each image links to its receipt or to its capture notes. The
+[capture notes](https://github.com/onehr/evocc/blob/main/docs/images/showcase/README.md#reproduce)
+give the commands that reproduce the images. For example, the zlib image shows six sprites that the
 EvoCC-built zlib compressed and restored without a changed pixel.

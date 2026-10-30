@@ -1,6 +1,6 @@
 # EvoCC Target Description
 
-**Revision 1.1.0** | **Pinned ground truth** | Stabilized from revision 2 on 2026-10-06
+**Revision 2.0.0** | **Pinned ground truth** | Corrections on 2026-10-30
 
 ## Status and scope
 
@@ -27,10 +27,12 @@ code that holds it (Appendix A) until it moves.
 
 A vendor architecture manual cannot be verified; it is a source. EvoCC keeps
 **one internal, machine-readable description per target** and makes it the
-only place a target fact is written down. Backend tables, documentation and
-tests are generated from it, and every backend operation is shown correct
-**against it**. The vendor material is checked once, at the boundary, by
-differential testing, instead of being re-read and re-typed in every pass.
+only place a target fact is written down. From it, `tools/generate-target.py`
+generates the Rust tables of the backend, the register primitives of EvoIR
+and the pattern and encoding tables of `spec/evomir.md` (Section 3). Section 5
+states how each backend operation is shown correct **against it**. The vendor
+material is checked once, at the boundary, by differential testing, instead of
+being re-read and re-typed in every pass.
 
 This is the pattern that the EvoIR rule registries follow: registry text in
 the specification, a digest, `tools/lean/registry_to_lean.py` generating Lean
@@ -130,13 +132,16 @@ derived from encoding facts and are not widened to the architectural maximum.
    upstream commit. A new slice is a reviewed change that reruns the emulator
    differential.
 6. **Migration is behavior-preserving.** Moving a fact from code into a table
-   must leave every emitted object byte-identical: the two-build identity on
-   the six translation units of the codegen size comparison
-   (`docs/archive/codegen-quality-plan.md`) and on both native corpora is the test.
-   Moving `encodings` also requires that the generated instances assemble;
-   moving `isa-semantics`, that the emulator agrees with the native run and
-   the interpreters on the corpus; moving `patterns`, that every existing rule
-   gets a verdict, where a failing row is a bug report.
+   must leave every emitted object byte-identical. Two checks compare the
+   objects built before the move with those built after it:
+   `compare_codegen_object_baseline` in `tools/ladder/eqsat_size.py` for the
+   six translation units of `UNITS` in `tools/ladder/codegen_trend.py`, and
+   the `compare` mode of `crates/evocc-mir/tests/support/object_capture.rs` in
+   the C-corpus tests `crates/evocc-mir/tests/section8_linux_profile.rs` and
+   `section9_c_corpus.rs`. Moving `encodings` also requires that the generated
+   instances assemble (`target_encodings.rs`); moving `isa-semantics`, that the
+   emulator agrees with the native run and the interpreters on the corpus
+   (`tools/isa_model_diff.py`).
 
 ## 5. What "this backend operation is correct" means
 
@@ -175,24 +180,16 @@ pattern add_imm
           and the state is unchanged outside X[d]
 ```
 
-Four artifacts are generated from an entry:
+`tools/generate-target.py` accepts only the rows that it knows, each with its
+fixed fields, and refuses every other row. From them it generates the
+selection tables of `crates/evocc-mir/src/isa/aarch64/patterns.rs` and the
+pattern table of EvoMIR Section 5.6. No tool generates the obligations B1
+and B6 of a row.
 
-```text
-  gen_rust   -> selection table entry and its guard (isa/aarch64/patterns.rs)
-  gen_docs   -> a row in the pattern table of EvoMIR Section 5.6
-  gen_tests  -> bounded SMT query per width; assembler round-trip instance
-  gen_lean   -> the theorem statement (proof by fixed template, or UNKNOWN)
-```
-
-Patterns are data. An agent can therefore propose one without being trusted:
-the proposal is typed data, and the verdict comes from the generated
-obligations, as with the EvoIR registry `g0.ub.v1`.
-
-*Informative.* `tools/generate-target.py` writes `gen_rust` and `gen_docs`.
-`tools/isa_model_smt.py` qualifies the SMT translation of the pinned model;
-the pinned decoder does not yet translate, so no pattern row has a B1 or B6
-proof, and the selection variants that use the rows stay optional (EvoMIR
-Section 5.5).
+*Informative.* `tools/isa_model_smt.py` qualifies the SMT translation of the
+pinned model; the pinned decoder does not yet translate, so no pattern row has
+a B1 or B6 proof, and the selection variants that use the rows stay optional
+(EvoMIR Section 5.5).
 
 ## 6. Non-goals
 
@@ -209,7 +206,7 @@ Section 5.5).
 ## Appendix A. Where the facts live
 
 *Informative.* Paths are relative to `crates/evocc-mir/src/`. Function and
-constant names are the stable anchors; line numbers drift.
+constant names are the anchors.
 
 **Facts generated from the tables.**
 
@@ -218,7 +215,7 @@ constant names are the stable anchors; line numbers drift.
 | `regfile` | `isa/aarch64/regfile.rs` (`CALLER_SAVED`, `CALLEE_SAVED`, `GPR_ALLOCATABLE`, `GPR_CALL_CLOBBERS`, `SIMD_CALLER_SAVED`, `SIMD_ACROSS_CALL`, `SIMD_LOW64_PRESERVED`, `RESERVED`, `FIXED_ASM`, `SCRATCH`, `SCRATCH_UNIT`, `SIMD_SCRATCH`, `FRAME_POINTER`, `LINK_REGISTER`, `PLATFORM_REGISTER`, the views); `crates/evocc-evoir/src/assembly_registers.rs` | `isa/aarch64/allocation.rs` (`candidates`), `linscan.rs` (`physical`, re-exports), `emit.rs` |
 | `insts` | `isa/aarch64/insts.rs` (the `MachInst` and `MachTerm` implementations: `uses`, `defs`, `operand_slots`, `writes_flags`, `discardable`, `edges`; `assembly_uses`) | `generic/ssa.rs`, `generic/allocation.rs`, `generic/allocverify.rs`; `lib.rs` (`inst_defs`, `inst_uses`, `term_uses`, `term_edges`, `writes_flags`, `AsmBody::read` are wrappers) |
 | `encodings` | `isa/aarch64/encodings.rs` (`ADD_SUB_MAX`, `ADD_SUB_DOUBLE_MAX`, `MEMORY_SCALED_MAX`, `PAIR_MAX`, `memory_offset`, `logical_mask`, `has_immediate_form`); the encoding table of EvoMIR Appendix A.1 | `lower.rs` (`memory_address`, `lower_compare`), `validate.rs`, `emit.rs` (`IMM12`, `IMM12_SHIFTED`, `SCALED_LIMIT`, `emit_add_immediate`), `immediate.rs` (re-export), `asm_ast.rs` |
-| `abi-darwin`, `abi-linux`, `profile-kernel` | `isa/aarch64/abi_tables.rs` (`DARWIN`, `LINUX`, `KERNEL` and their digests) | `isa/aarch64/abi.rs` (`Aarch64Abi`, `Target::abi`, `Profile::admits`), `generic/abi.rs` (`AbiFacts`, `ArgumentCursor`), `generic/frame.rs` (`layout`), `generic/allocation.rs` (`pin_boundaries`, `pin_call`), `generic/allocverify.rs` |
+| `abi-darwin`, `abi-linux`, `profile-kernel` | `isa/aarch64/abi_tables.rs` (`DARWIN`, `LINUX`, `KERNEL` and their digests) | `isa/aarch64/abi.rs` (`Aarch64Abi`, `Target::abi`, `Profile::admits`), `generic/abi.rs` (`AbiFacts`, `ArgumentCursor`), `generic/frame.rs` (`layout`), `generic/allocation.rs` (`pin_boundaries`), `generic/allocation/calls.rs` (`pin_call`), `generic/allocverify.rs` |
 | `patterns` | `isa/aarch64/patterns.rs` (`CONSTANT_`, `LOCAL_`, `EXTENSION_`, `CONTROL_PATTERNS`); the pattern table of EvoMIR Section 5.6 | `isa/aarch64/constants.rs`, `local.rs`, `extensions.rs`, `controls.rs` |
 | `costs` | `isa/aarch64/costs.rs` | the same selection modules |
 
@@ -226,9 +223,9 @@ constant names are the stable anchors; line numbers drift.
 
 | Fact | Lives in | Notes for extraction |
 | --- | --- | --- |
-| Pins and constraints | `generic/allocation.rs`: `pin_boundaries`, `pin_call`, `pin_assembly`, `asm_interferences`, `tied_pairs`, `early_clobbers`; `isa/aarch64/allocation.rs`: constraint views and banks | Generic algorithms over `insts` and `regfile` facts |
+| Pins and constraints | `generic/allocation.rs`: `pin_boundaries`, `pin_assembly`, `asm_interferences`, `tied_pairs`, `early_clobbers`; `generic/allocation/calls.rs`: `pin_call`; `isa/aarch64/allocation.rs`: constraint views and banks | Generic algorithms over `insts` and `regfile` facts |
 | Flags adjacency | `validate.rs` (single adjacent consumer) | `writes_flags` and the flags tag are generated |
-| ABI classification | `lower.rs`: `record_plan`, `Passing`, `call_arguments`, `call_record_result`, `named_argument_extent`, `lower_va_start` | The one AArch64 aggregate, HFA, HVA and variadic classifier; it reads `Aarch64Abi` facts |
+| ABI classification | `isa/aarch64/lower/`: `record_plan`, `Passing`, `call_arguments`, `call_record_result`, `named_argument_extent`, `lower_va_start` | The one AArch64 aggregate, HFA, HVA and variadic classifier; it reads `Aarch64Abi` facts |
 | Prologue and epilogue | `emit.rs`: `frame_of_for`, `emit_prologue`, `emit_epilogue`, `emit_frame_access` | Layout comes from `generic/frame.rs`; instruction sequences are hand-written |
 | Codegen options | `emit.rs`: `CodegenOptions`, `StackGuard`, `RelocationModel`, `FrameVariants`; `native.rs` | |
 | OS syntax | `emit.rs`: `impl Target` (prefixes, sections, page and GOT operands) and the remaining `Target` matches (visibility, weak symbols, initializer sections, TLS) | No table yet; EvoMIR Section 8.1 lists the differences |
@@ -240,16 +237,31 @@ constant names are the stable anchors; line numbers drift.
   per-instruction clobber in `insts`. Correctness rests on those registers
   being in `RESERVED`, outside every candidate set.
 - `asm_ast.rs` derives `SCALED_LIMIT` with a literal access size, and its
-  `IMM12` duplicates the one in `emit.rs` (Rule 1). The boundary test does
-  not check immediate literals in hand-written ISA code. It does check copies
-  of the named constants from `costs.rs`, `encodings.rs` and `patterns.rs`;
-  generated owners are identified by their path, not exempted from that check
-  by a first-line comment.
-- The AAPCS64 variadic save areas and the even-register rounding of a
-  `bits<128>` argument apply under both ABI profiles without a table fact;
-  EvoMIR Sections 6.1 and 6.5 state the resulting Darwin limits.
+  `IMM12` duplicates the one in `emit.rs` (Rule 1). The boundary test of
+  Rule 2 finds neither. Its named-constant check identifies a generated owner
+  by its path, not by a first-line comment.
+- Both ABI tables give the AAPCS64 variadic save areas and `va_list` offsets.
+  No table fact selects the Apple convention of EvoMIR Sections 6.6 and 6.12;
+  `TargetDataLayout::aarch64_apple_darwin` (`crates/evocc-types/src/lib.rs`)
+  does, and under it nothing reads the save areas.
+- `aligned-record-pair-rounding` (`false` in `abi-darwin`) decides the
+  even-register rounding of a `bits<128>` argument and of a record aligned to
+  16 in `isa/aarch64/lower/classification.rs` (`record_plan`), and of a
+  `bits<128>` lane argument in `lane.rs` (`observe_entry_for`). Under the
+  Apple convention `record_plan` starts an anonymous one at an even stack slot
+  whatever the fact (EvoMIR Section 6.5). `call_args` in
+  `isa/aarch64/lower/calls.rs` rounds without the fact, but its callers put no
+  `bits<128>` at an odd position. The rounding branch of `read_scalar` in
+  `isa/aarch64/lower/arguments.rs` never runs: every entry block has a plan.
 
 ## Revision
+
+**Revision 2.0.0, 2026-10-30.** Rule 6 no longer requires a pattern verdict, which no check produces; dropping a requirement makes this a major revision. Appendix A and the change procedure are
+corrected, and redundant text is removed. Sections 1 and 5, Rule 6 and
+Appendix A state what the code does: the generator outputs, the two generated
+pattern artifacts, the checks of Rule 6 without the pattern verdict that no
+check enforces, and where the pair rounding and the Apple convention are
+decided.
 
 **Revision 1.1.0, 2026-10-16.** A terminator's `forwarding` fact can name
 `body.fixed`: it prevents forwarding only when its assembly body has a fixed
@@ -266,13 +278,12 @@ unchanged; no target fact or code-generation rule changes.
 the code and the tables do; no component, rule or obligation changes. Section
 3 states the actual first line of each table (`abi.v1`, `profile.v1`), Rule 2
 of Section 4 states what `target_boundary.rs` checks, and the rows B1 and B6
-of Section 5 state that no pattern row has a proof yet. The errata note is
-`docs/archive/notebook/spec-errata-20261014.md`. Revision 1.0.0 of 2026-10-06
-was the pinned ground truth of the target description contract: it kept the
-components, form, rules and obligations of revision 2 of 2026-10-03, removed
-the status preamble and the migration schedule, stated the table header and
-digest form, and updated the extraction map to the generated tables and the
-`generic/` and `isa/aarch64/` modules. The complete history is in git:
+of Section 5 state that no pattern row has a proof yet. Revision 1.0.0 of
+2026-10-06 was the pinned ground truth of the target description contract: it
+kept the components, form, rules and obligations of revision 2 of 2026-10-03,
+removed the status preamble and the migration schedule, stated the table
+header and digest form, and updated the extraction map to the generated tables
+and the `generic/` and `isa/aarch64/` modules. The complete history is in git:
 `git log -- docs/target-spec.md spec/target.md`.
 
 **Change procedure.** A change to this document must follow these steps:
@@ -281,7 +292,7 @@ digest form, and updated the extraction map to the generated tables and the
    `tools/generate-target.py` and its tests.
 2. Bump the revision in the header: the patch number for a correction that
    changes no requirement, the minor number for a compatible addition, the
-   major number for an incompatible change. Replace the paragraph above.
+   major number for an incompatible change. Add its paragraph at the top.
 3. Update the digest of this file in `spec/pins.json` with
    `python3 tools/check-spec-pins.py --update`, and commit both files together.
 4. Run the gate. Every command must pass: `python3 tools/check-spec-pins.py`;

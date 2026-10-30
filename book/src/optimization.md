@@ -3,10 +3,9 @@
 An optimizer changes your program to make it smaller or faster. It must not change what the
 program means. In most compilers, you trust the optimizer on this point. EvoCC checks it.
 
-EvoCC has the usual levels `-O0` to `-O3`. `-O0` keeps the control flow of the source, and `-O1`
-to `-O3` simplify integer control flow and remove unused functions. This chapter is about one more
-option, `-Oeq-scalar`. It runs an optimizer that keeps a certificate of each change, and a separate
-checker replays each certificate before EvoCC writes output.
+EvoCC has the usual levels `-O0` to `-O3` ([Driver options](hello.md#driver-options)). The option
+`-Oeq-scalar` runs an optimizer that keeps a certificate of each change. A separate checker replays
+each certificate before EvoCC writes output.
 
 ## Multiply by one
 
@@ -34,12 +33,17 @@ func @f(%arg0: bits<32>) -> (bits<32>) cc = target_default
 }
 ```
 
-You know `signed_mul_defined` and `ub.assume` from [chapter 4](undefined-behavior.md). Now try
-`-Oeq-scalar`:
+[Undefined Behavior](undefined-behavior.md#undefined-behavior-in-the-ir) explains
+`signed_mul_defined` and `ub.assume`. Now try `-Oeq-scalar`:
 
 ```console
 $ evocc --emit=evoir -Oeq-scalar times-one.c
-evocc: verified optimization failed: -Oeq-scalar requires --eq-checker-sha256 or EVOCC_CHECKER_SHA256 from a trusted build/release
+error: verified optimization failed: -Oeq-scalar requires --eq-checker-sha256 or EVOCC_CHECKER_SHA256 from a trusted build/release
+  --> <command-line>:1:1
+   |
+ 1 | --emit=evoir -Oeq-scalar times-one.c
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ verified optimization failed: -Oeq-scalar requires --eq-checker-sha256 or EVOCC_CHECKER_SHA256 from a trusted build/release
+   |
 ```
 
 EvoCC refuses to optimize until you tell it which checker to trust.
@@ -72,7 +76,12 @@ A checker with another digest does not run, and EvoCC writes no output:
 
 ```console
 $ EVOCC_CHECKER_SHA256=0000000000000000000000000000000000000000000000000000000000000000 evocc --emit=evoir -Oeq-scalar times-one.c
-evocc: verified optimization failed: checker SHA-256 does not match trusted identity
+error: verified optimization failed: checker SHA-256 does not match trusted identity
+  --> <command-line>:1:1
+   |
+ 1 | --emit=evoir -Oeq-scalar times-one.c
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ verified optimization failed: checker SHA-256 does not match trusted identity
+   |
 ```
 
 ## How the optimizer works
@@ -129,8 +138,6 @@ root c0
 endregion
 output 558669f736598e8b474f1a74170ac29da154c702c6dc2231cc5299dd19d89f49
 ```
-
-Read it from the top:
 
 - `registry` names the set of rules, with a digest.
 - `input` and `output` are the digests of the EvoIR before and after.
@@ -227,26 +234,35 @@ f:
     brk #3004
 .size f, .-f
 
-.ident "EvoCC 0.0.0 aarch64-unknown-linux-gnu"
+.ident "EvoCC 0.1.0 aarch64-unknown-linux-gnu"
 ```
 
 The `mul` instruction is gone. The overflow check, `smull` to `brk #3004`, is still there, because
-the obligation is still there. A separate, opt-in family of guard rules can remove a check when a
-proved fact shows that it can never fail. Those rules go through the same checked chain.
+the obligation is still there. A separate family of guard rules, `g0.ub.v1`, can remove a check
+when a proved fact shows that it can never fail. `--eq-policy=guard-known-true` selects them, and
+they go through the same checked chain.
 
 ## Optimization and proof together
 
-You can combine `-Oeq-scalar` with `--proof-required` from [chapter 5](proof.md). Then the Lean
-checker also checks each rewrite step, in the stage `rewrite`. The option `--eq-checker-sha256` is
-required in this mode:
+You can combine `-Oeq-scalar` with `--proof-required` from [Compiling with Proof](proof.md). Then
+the Lean checker also checks each rewrite step, in the stage `rewrite`. The option
+`--eq-checker-sha256` is required in this mode:
 
 ```console
 $ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-times-one \
     --proof-checker="$(command -v evoir-sem)" --core-entry=f -O0 -fno-builtin \
     -Oeq-scalar --eq-checker-sha256="$EVOCC_CHECKER_SHA256" times-one.c > times-one-checked.s; echo "exit status $?"
-evocc: proof-required compilation refused: stage rewrite for entry `f` step 0 rejected: STAGE_REJECTED stage=rewrite entry=f rewrite not confirmed or form not supported: registry=p0.scalar.v1 regions=f/entry/3 rules=p0_003_mul_one_rhs; no output was written
+error: proof-required compilation refused: stage rewrite for entry `f` step 0 rejected: STAGE_REJECTED stage=rewrite entry=f rewrite not confirmed or form not supported: registry=p0.scalar.v1 regions=f/entry/3 rules=p0_003_mul_one_rhs; no output was written
+  --> <command-line>:1:1
+   |
+ 1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-times-one --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --core-entry=f -O0 -fno-builtin -Oeq-scalar --eq-checker-sha256=0dad581f856ff157de7479f56cc5b5c79404a46904a76f1a6516ba231ee772b3 times-one.c
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: stage rewrite for entry `f` step 0 rejected: STAGE_REJECTED stage=rewrite entry=f rewrite not confirmed or form not supported: registry=p0.scalar.v1 regions=f/entry/3 rules=p0_003_mul_one_rhs; no output was written
+   |
 exit status 3
 ```
+
+`$REPO` stands for the checkout that holds `evoir-sem`. The caret run under the command line is as
+long as the line with its placeholders.
 
 This time the compilation is refused. `evocc-checker` accepted the step, but the Lean `rewrite`
 checker does not confirm this form of it, so the proved path stops. EvoCC does not fall back to the
@@ -254,4 +270,5 @@ unoptimized program, and `times-one-checked.s` is empty. A checker may refuse a 
 It must never accept a wrong one.
 
 The project has checked optimized cases on this path, for example a guard rule in the `FixedMul`
-function of Doom. [Chapter 8](evaluate.md) tells you where those results are.
+function of Doom
+([evidence](https://github.com/onehr/evocc/blob/main/docs/evidence.md#acceptance-sweep-2026-10-06)).

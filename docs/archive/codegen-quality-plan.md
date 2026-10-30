@@ -1,7 +1,7 @@
 # EvoCC Q4: codegen quality and compiler experience
 
 Plan revision 1 — 2026-10-01. **Work plan, not an acceptance receipt.** It
-supersedes the search-oriented part of the [Q2/Q3 design](../verified-optimization-design.md)
+supersedes the search-oriented part of the [Q2/Q3 design](verified-optimization-design.md)
 (revision 7) for the next quarter. That design's verified chain, size contract
 and claim rules stay in force; its discovery tracks are paused, not cancelled.
 
@@ -64,8 +64,8 @@ measures everything it touches. This plan spends the quarter on those.
 
 ## 2. Authority and scope
 
-Inspected implementation: `5e7fb334` (certified guard first slice) and
-`963c5442` (figures). [EvoIR](../../spec/evoir.md) and [EvoMIR](../../spec/evomir.md)
+Inspected implementation: `c7cc3c2c` (certified guard first slice) and
+`f4ca672c` (figures). [EvoIR](../../spec/evoir.md) and [EvoMIR](../../spec/evomir.md)
 remain the semantic authorities; this plan changes no IR semantics, registry,
 proof format or trust policy. Backend changes that alter EvoMIR lowering rules
 need their own EvoMIR revision as today. Correctness admission (two interpreters,
