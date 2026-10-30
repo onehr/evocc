@@ -11,7 +11,7 @@
 //! lowers `sp` by the shared frame layout, whose offsets are above that `sp`.
 //! Incoming stack arguments are at `s0 + 8 * slot`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Display, Write as _};
 
 use evocc_evoir::{GlobalVisibility, Linkage, Module};
@@ -19,7 +19,7 @@ use evocc_evoir::{GlobalVisibility, Linkage, Module};
 use super::constants::{fits_i12, materialize};
 use super::regfile;
 use crate::emit::{frame_of_for, Frame};
-use crate::{Allocated, MTerm, Target, VReg};
+use crate::{Allocated, MInst, MTerm, SymbolKind, Target, VReg};
 
 /// Lines of one function and the 4-byte instructions they hold.
 pub(super) struct Body {
@@ -51,6 +51,11 @@ impl Body {
         self.instructions += 2;
     }
 
+    /// The name of the function that this body belongs to.
+    pub(super) fn function(&self) -> &str {
+        &self.function
+    }
+
     pub(super) fn label(&mut self, name: &str) {
         let _ = writeln!(self.text, "{name}:");
     }
@@ -77,10 +82,31 @@ impl Regs<'_> {
 }
 
 /// The frame of one function: the shared layout and the bytes between `sp`
-/// and `s0`.
+/// and `s0`, with the facts of the module that its instructions read.
 pub(super) struct FrameFacts {
     pub(super) layout: Frame,
     pub(super) total: u64,
+    /// A dynamic allocation moves `sp`, so every fixed object is addressed
+    /// from `s0`, which keeps the entry stack pointer.
+    pub(super) dynamic: bool,
+    /// An over-aligned frame lowers `sp` by an amount that depends on the
+    /// incoming address, so `s0` does not locate its objects.
+    pub(super) over_aligned: bool,
+    /// The offset above `sp` of the stack protector's canary.
+    pub(super) guard: Option<u64>,
+    /// The symbols whose address comes from the GOT.
+    pub(super) indirect: BTreeSet<(SymbolKind, String)>,
+}
+
+/// What the emission of one function reads from its module.
+#[derive(Default)]
+pub(crate) struct FunctionEnv<'a> {
+    pub(crate) weak: bool,
+    pub(crate) alignment: u32,
+    pub(crate) indirect: BTreeSet<(SymbolKind, &'a str)>,
+    /// Blocks whose address a static initializer takes.
+    pub(crate) static_blocks: Option<&'a BTreeSet<u32>>,
+    pub(crate) stack_protect: bool,
 }
 
 /// How far a branch of one function may need to reach.
@@ -116,7 +142,9 @@ impl FrameFacts {
     /// one in range.
     pub(super) fn access(&self, body: &mut Body, op: &str, reg: &str, offset: u64) {
         let below = offset as i64 - self.total as i64;
-        if !fits_i12(offset as i64) && fits_i12(below) {
+        if self.dynamic {
+            memory_access(body, op, reg, "s0", below);
+        } else if !self.over_aligned && !fits_i12(offset as i64) && fits_i12(below) {
             body.op(format_args!("{op} {reg}, {below}(s0)"));
         } else {
             memory_access(body, op, reg, "sp", offset as i64);
@@ -125,11 +153,16 @@ impl FrameFacts {
 
     /// The address `offset` bytes above `sp`, written with `dst` alone.
     pub(super) fn address(&self, body: &mut Body, dst: &str, offset: u64) {
-        if fits_i12(offset as i64) {
-            body.op(format_args!("addi {dst}, sp, {offset}"));
+        let (base, offset) = if self.dynamic {
+            ("s0", offset as i64 - self.total as i64)
         } else {
-            materialize(body, dst, offset);
-            body.op(format_args!("add {dst}, sp, {dst}"));
+            ("sp", offset as i64)
+        };
+        if fits_i12(offset) {
+            body.op(format_args!("addi {dst}, {base}, {offset}"));
+        } else {
+            materialize(body, dst, offset as u64);
+            body.op(format_args!("add {dst}, {base}, {dst}"));
         }
     }
 }
@@ -187,6 +220,9 @@ fn symbol_directives(text: &mut String, functions: &[Allocated], module: &Module
 }
 
 /// Emit every allocated function of `module` as one RV64GC assembly unit.
+/// The driver emits through the shared module writer instead, which adds the
+/// data, the aliases and the module assembly; this form serves the tests that
+/// probe one function.
 #[must_use]
 pub fn emit_module(functions: &[Allocated], module: &Module) -> String {
     let mut text = String::from(".option norvc\n.text\n");
@@ -196,17 +232,14 @@ pub fn emit_module(functions: &[Allocated], module: &Module) -> String {
             .functions
             .iter()
             .find(|function| function.name == allocated.name);
-        let alignment = source.map_or(4, |function| function.alignment.max(4));
         let weak = source.is_some_and(|function| function.linkage == Linkage::Weak);
-        text.push('\n');
-        if !allocated.internal && !weak {
-            let _ = writeln!(text, ".globl {}", allocated.name);
-        }
-        let _ = writeln!(text, ".p2align {}", alignment.trailing_zeros());
-        let _ = writeln!(text, ".type {}, @function", allocated.name);
-        let _ = writeln!(text, "{}:", allocated.name);
-        text.push_str(&emit_function(allocated));
-        let _ = writeln!(text, ".size {0}, .-{0}", allocated.name);
+        let env = FunctionEnv {
+            weak,
+            alignment: source.map_or(4, |function| function.alignment.max(4)),
+            ..FunctionEnv::default()
+        };
+        // The directives above already name a weak definition.
+        emit_function_with(&mut text, allocated, &env, false);
     }
     let _ = writeln!(
         text,
@@ -217,19 +250,64 @@ pub fn emit_module(functions: &[Allocated], module: &Module) -> String {
     text
 }
 
+/// Emit one function with its linkage directives, for the shared module
+/// writer.
+pub(crate) fn emit_function(text: &mut String, allocated: &Allocated, env: &FunctionEnv<'_>) {
+    emit_function_with(text, allocated, env, true);
+}
+
+/// `weak_directive` says whether this writer names a weak definition; the
+/// probe writer names it with the other symbol directives.
+fn emit_function_with(
+    text: &mut String,
+    allocated: &Allocated,
+    env: &FunctionEnv<'_>,
+    weak_directive: bool,
+) {
+    text.push('\n');
+    if !allocated.internal {
+        if !env.weak {
+            let _ = writeln!(text, ".globl {}", allocated.name);
+        } else if weak_directive {
+            let _ = writeln!(text, ".weak {}", allocated.name);
+        }
+    }
+    let _ = writeln!(text, ".p2align {}", env.alignment.max(4).trailing_zeros());
+    let _ = writeln!(text, ".type {}, @function", allocated.name);
+    let _ = writeln!(text, "{}:", allocated.name);
+    text.push_str(&emit_function_body(allocated, env));
+    let _ = writeln!(text, ".size {0}, .-{0}", allocated.name);
+}
+
 /// The body of one function, in the shortest reach that its size admits.
-fn emit_function(allocated: &Allocated) -> String {
-    let layout = frame_of_for(Target::LinuxRiscv64, allocated);
+fn emit_function_body(allocated: &Allocated, env: &FunctionEnv<'_>) -> String {
+    let mut layout = frame_of_for(Target::LinuxRiscv64, allocated);
+    // The canary sits above every other object, next to the saved pair, so
+    // that an overflow of a local reaches it before the return address.
+    let guard = env.stack_protect.then(|| {
+        let offset = layout.size;
+        layout.size += 16;
+        offset
+    });
     let frame = FrameFacts {
         total: 16 + layout.size,
+        dynamic: layout.dynamic,
+        over_aligned: layout.alignment > 16,
+        guard,
+        indirect: env
+            .indirect
+            .iter()
+            .map(|(kind, name)| (*kind, (*name).to_owned()))
+            .collect(),
         layout,
     };
     let regs = Regs {
         assignment: &allocated.assignment,
     };
+    let taken = address_taken(allocated, env);
     let mut reach = Reach::Short;
     loop {
-        let body = emit_body(allocated, &frame, &regs, reach);
+        let body = emit_body(allocated, &frame, &regs, reach, &taken);
         let bytes = body.instructions * 4;
         let fits = match reach {
             Reach::Short => bytes <= SHORT_BYTES,
@@ -247,11 +325,42 @@ fn emit_function(allocated: &Allocated) -> String {
     }
 }
 
-fn emit_body(allocated: &Allocated, frame: &FrameFacts, regs: &Regs<'_>, reach: Reach) -> Body {
+/// The blocks whose address is taken in the function or in static data.
+fn address_taken(allocated: &Allocated, env: &FunctionEnv<'_>) -> BTreeSet<u32> {
+    let mut blocks: BTreeSet<u32> = env.static_blocks.cloned().unwrap_or_default();
+    blocks.extend(
+        allocated
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insts)
+            .filter_map(|inst| match inst {
+                MInst::Adr { block, .. } => Some(*block),
+                _ => None,
+            }),
+    );
+    blocks
+}
+
+/// The label of a block whose address is taken, as the shared writer spells
+/// it in static data.
+pub(super) fn address_label(function: &str, block: u32) -> String {
+    format!(".L{function}.{block}")
+}
+
+fn emit_body(
+    allocated: &Allocated,
+    frame: &FrameFacts,
+    regs: &Regs<'_>,
+    reach: Reach,
+    taken: &BTreeSet<u32>,
+) -> Body {
     let mut body = Body::new(&allocated.name);
     emit_prologue(&mut body, frame);
     for (index, block) in allocated.blocks.iter().enumerate() {
         body.label(&block_label(&allocated.name, block.id));
+        if taken.contains(&block.id) {
+            body.label(&address_label(&allocated.name, block.id));
+        }
         for inst in &block.insts {
             super::insts::emit_inst(&mut body, inst, regs, frame);
         }
@@ -283,13 +392,47 @@ fn emit_prologue(body: &mut Body, frame: &FrameFacts) {
             body.op("sub sp, sp, t0");
         }
     }
+    if frame.over_aligned {
+        let alignment = frame.layout.alignment;
+        if fits_i12(-(alignment as i64)) {
+            body.op(format_args!("andi sp, sp, -{alignment}"));
+        } else {
+            materialize(body, "t0", alignment.wrapping_neg());
+            body.op("and sp, sp, t0");
+        }
+    }
     for (register, offset) in &frame.layout.saved {
         let name = regfile::GPR64_VIEW.names[usize::from(*register)];
         frame.access(body, "sd", name, *offset);
     }
+    if let Some(offset) = frame.guard {
+        load_guard(body, frame);
+        frame.access(body, "sd", "t0", offset);
+    }
+}
+
+/// The value of `__stack_chk_guard` in `t0`. The guard is a variable of the
+/// C library, whose address comes from the GOT (design Section 3.6).
+fn load_guard(body: &mut Body, frame: &FrameFacts) {
+    super::memory::symbol_address(
+        body,
+        frame,
+        "t0",
+        ("__stack_chk_guard", SymbolKind::Global),
+        true,
+    );
+    body.op("ld t0, 0(t0)");
 }
 
 fn emit_epilogue(body: &mut Body, frame: &FrameFacts) {
+    if let Some(offset) = frame.guard {
+        load_guard(body, frame);
+        frame.access(body, "ld", "t1", offset);
+        let intact = body.local();
+        body.op(format_args!("beq t0, t1, {intact}"));
+        body.call("__stack_chk_fail");
+        body.label(&intact);
+    }
     for (register, offset) in &frame.layout.saved {
         let name = regfile::GPR64_VIEW.names[usize::from(*register)];
         frame.access(body, "ld", name, *offset);
@@ -424,9 +567,12 @@ fn emit_term(
             materialize(body, "t0", u64::from(*imm));
             body.op("ebreak");
         }
-        MTerm::Indirect { .. } | MTerm::AsmGoto { .. } => {
-            unreachable!("RISC-V64 M1 refuses {term:?} before emission")
+        // The target is a block address that `Adr` took; the edge bindings
+        // were resolved before allocation.
+        MTerm::Indirect { target, .. } => {
+            body.op(format_args!("jalr zero, 0({})", regs.of(*target)))
         }
+        MTerm::AsmGoto { .. } => unreachable!("RISC-V64 refuses {term:?} before emission"),
     }
 }
 

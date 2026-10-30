@@ -126,7 +126,9 @@ coverage is not measured by this scalar probe; it is a required R07c lane.
 
 Use the eight integer argument registers `a0` to `a7` and the eight FP argument
 registers `fa0` to `fa7`. Results use up to `a0/a1` and/or `fa0/fa1` according
-to classification, not the current EvoMIR limit of eight general results.
+to classification, not the current EvoMIR limit of eight general results. A
+compiler-internal function that returns more than two integer values returns
+the others in `a2` to `a7`, where no C signature reaches.
 Use the integer convention when FP classification cannot use all its required
 registers. This is not the AAPCS64 HFA algorithm.
 

@@ -21,8 +21,8 @@ const ABI: &str = include_str!("../../../targets/riscv64/abi-linux");
 const EXPANSIONS: &str = include_str!("../../../targets/riscv64/expansions");
 const ENCODINGS: &str = include_str!("../../../targets/riscv64/encodings");
 
-/// The forms M1 expands: the b cells of design Section 4.8, and the aligned
-/// integer `Load` and `Store` of frame slots that the M1 scope adds.
+/// The forms M1 expands: the b cells of design Section 4.8, and the integer
+/// `Load` and `Store` that the M1 scope adds.
 const B_INSTRUCTIONS: [&str; 28] = [
     "Mov",
     "MovImm",
@@ -54,6 +54,24 @@ const B_INSTRUCTIONS: [&str; 28] = [
     "FrameSlot",
 ];
 const B_TERMINATORS: [&str; 6] = ["B", "BCond", "Cb", "Tb", "Ret", "Brk"];
+
+/// The forms M2 adds: the c cells of design Section 4.8 for integer code.
+/// `Asm` is admitted for barriers only; the others are expanded whole.
+const C_INSTRUCTIONS: [&str; 12] = [
+    "Atomic",
+    "AtomicRmw",
+    "Adrp",
+    "AddPageOff",
+    "Adr",
+    "Ldp",
+    "Stp",
+    "MemCopy",
+    "StackAlloc",
+    "StackRelease",
+    "FrameAddress",
+    "Asm",
+];
+const C_TERMINATORS: [&str; 1] = ["Indirect"];
 
 fn stated_digest(description: &str, version: &str) -> String {
     assert!(description.starts_with(&format!("version {version}\ntarget riscv64\nsha256 ")));
@@ -168,10 +186,15 @@ fn the_lp64d_abi_places_integer_pieces_as_design_section_3_3_measures() {
         names(facts.argument_banks[1].0),
         spelled(&["fa0", "fa1", "fa2", "fa3", "fa4", "fa5", "fa6", "fa7"])
     );
-    assert_eq!(names(facts.result_banks[0].0), spelled(&["a0", "a1"]));
+    // C results need a0/a1 or fa0/fa1. A compiler-internal function with
+    // more values returns them in a2 to a7, where no C signature reaches.
+    assert_eq!(
+        names(facts.result_banks[0].0),
+        spelled(&["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"])
+    );
     assert_eq!(names(facts.result_banks[1].0), spelled(&["fa0", "fa1"]));
     // The hidden result pointer consumes a0, so no register is dedicated to
-    // it, and no result goes beyond a0/a1 or fa0/fa1.
+    // it.
     assert_eq!(facts.indirect_result, None);
     assert_eq!(facts.result_overflow, None);
     assert!(facts.stack_arguments);
@@ -378,24 +401,38 @@ fn every_machine_form_has_one_expansion_row_in_shared_order() {
 }
 
 #[test]
-fn m1_admits_exactly_the_forms_of_its_scope() {
-    for (rows, expected) in [
-        (expansions::INST_EXPANSIONS, &B_INSTRUCTIONS[..]),
-        (expansions::TERM_EXPANSIONS, &B_TERMINATORS[..]),
+fn m2_admits_exactly_the_forms_of_its_scope() {
+    for (rows, b_cells, c_cells) in [
+        (
+            expansions::INST_EXPANSIONS,
+            &B_INSTRUCTIONS[..],
+            &C_INSTRUCTIONS[..],
+        ),
+        (
+            expansions::TERM_EXPANSIONS,
+            &B_TERMINATORS[..],
+            &C_TERMINATORS[..],
+        ),
     ] {
-        let expected: BTreeSet<&str> = expected.iter().copied().collect();
+        let forms = |cells: &[&'static str]| cells.iter().copied().collect::<BTreeSet<&str>>();
         let admitted: BTreeSet<&str> = rows
             .iter()
             .filter(|row| row.admission == Admission::General)
             .map(|row| row.family)
             .collect();
-        let planned: BTreeSet<&str> = rows
-            .iter()
-            .filter(|row| row.exits.contains(&Exit::M1))
-            .map(|row| row.family)
-            .collect();
-        assert_eq!(admitted, expected);
-        assert_eq!(planned, expected);
+        let planned = |exit: Exit| -> BTreeSet<&str> {
+            rows.iter()
+                .filter(|row| row.exits.contains(&exit))
+                .map(|row| row.family)
+                .collect()
+        };
+        assert_eq!(planned(Exit::M1), forms(b_cells));
+        // Every b and c form is admitted; the c forms are exactly the others.
+        assert_eq!(admitted, &forms(b_cells) | &forms(c_cells));
+        for family in forms(c_cells) {
+            let row = rows.iter().find(|row| row.family == family).unwrap();
+            assert!(row.exits.contains(&Exit::M2), "{family}");
+        }
     }
     let outside: BTreeSet<&str> = expansions::INST_EXPANSIONS
         .iter()
@@ -407,8 +444,25 @@ fn m1_admits_exactly_the_forms_of_its_scope() {
         })
         .collect();
     assert_eq!(outside, BTreeSet::from(["Aes", "AsmGoto", "Vector"]));
+    // What M3 adds stays refused by name.
+    let refused: BTreeSet<&str> = expansions::INST_EXPANSIONS
+        .iter()
+        .filter(|row| row.admission == Admission::Refused)
+        .map(|row| row.family)
+        .collect();
+    assert_eq!(
+        refused,
+        BTreeSet::from([
+            "Aes",
+            "Floating",
+            "FpEnvCheck",
+            "IndirectResult",
+            "Vector",
+            "VaSaveArea"
+        ])
+    );
     assert_eq!((expansions::MARCH, expansions::MABI), ("rv64gc", "lp64d"));
-    assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m"]);
+    assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m", "a"]);
 }
 
 #[test]

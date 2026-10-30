@@ -79,6 +79,15 @@ impl Target {
         }
     }
 
+    /// The directive of a 64-bit data word. GNU as and the LLVM assembler for
+    /// RISC-V both reject `.xword`.
+    pub(super) const fn dword_directive(self) -> &'static str {
+        match self {
+            Self::Darwin | Self::Linux => ".xword",
+            Self::LinuxRiscv64 => ".quad",
+        }
+    }
+
     /// The name a target is selected by.
     #[must_use]
     pub const fn mnemonic(self) -> &'static str {

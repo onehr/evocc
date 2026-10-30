@@ -1,18 +1,19 @@
-//! The RISC-V64 native path of M1 (`docs/design/riscv64-linux.md`, Section 6):
-//! named refusals of the options and machine forms outside M1, then the
-//! shared lowering, SSA destruction, allocation, allocation verifier and
-//! RV64GC emission.
+//! The RISC-V64 native path (`docs/design/riscv64-linux.md`, Section 6):
+//! named refusals of the options and machine forms outside the implemented
+//! milestones, then the shared lowering, SSA destruction, allocation,
+//! allocation verifier and RV64GC emission.
 
 use evocc_evoir::{GlobalVisibility, Module};
 
 use super::expansions::{inst_expansion, term_expansion, Admission, Exit, Expansion};
 use super::lower::outside;
+use super::memory::aligned;
 use crate::emit::{CodegenOptions, FrameVariants, StackGuard};
 use crate::generic::allocation::AllocationOptions;
 use crate::lower::{Refusal, E4009};
 use crate::{
-    inst_defs, inst_uses, term_uses, LoadKind, MFunction, MInst, NativeStop, RelocationModel,
-    StoreKind, Target, VReg,
+    inst_defs, inst_uses, term_uses, FramePlace, LoadKind, MFunction, MInst, NativeStop,
+    RelocationModel, StoreKind, Target, VReg,
 };
 
 const TARGET: Target = Target::LinuxRiscv64;
@@ -30,7 +31,7 @@ pub(crate) fn compile_module(
         return Err(NativeStop::Lowering(refused));
     }
     // Section 8 drops an internal function that nothing references. Drop it
-    // before lowering, so that an unused header helper outside M1 is not
+    // before lowering, so that an unused header helper outside M2 is not
     // refused.
     let emitted = crate::linkage::emitted_functions_with_entries(module, entries);
     let mut reachable = module.clone();
@@ -38,8 +39,15 @@ pub(crate) fn compile_module(
         .functions
         .retain(|function| emitted.contains(&function.name));
     let keep = |name: &str| keep(name) && emitted.contains(name);
+    // A record that moves through general registers is read and written in
+    // pieces no wider than the alignment of their addresses, since an
+    // unaligned access is not one instruction on RISC-V.
+    let lowering = CodegenOptions {
+        strict_alignment: true,
+        ..options.clone()
+    };
     let lowered =
-        crate::lower::lower_module_for_options(TARGET, &reachable, &|name| !keep(name), options)
+        crate::lower::lower_module_for_options(TARGET, &reachable, &|name| !keep(name), &lowering)
             .map_err(NativeStop::Lowering)?;
     let refused: Vec<Refusal> = lowered.functions.iter().filter_map(admit).collect();
     if !refused.is_empty() {
@@ -71,13 +79,10 @@ pub(crate) fn compile_module(
         })?;
         functions.push(allocated);
     }
-    // Every M1 form is position-independent: calls go through `call`, and no
-    // address of a symbol is taken. Both models emit the same text.
-    let _ = relocation;
     Ok(format!(
-        "# evocc-native-ub-checks={}\n{}",
+        "# evocc-native-ub-checks={}\n.option norvc\n{}.section .note.GNU-stack,\"\",@progbits\n",
         options.ub_checks.name(),
-        super::emit::emit_module(&functions, &reachable)
+        crate::emit::emit_linked_module(TARGET, &functions, &reachable, relocation, options)
     ))
 }
 
@@ -135,8 +140,32 @@ fn refused_options(options: &CodegenOptions) -> Vec<Refusal> {
     .collect()
 }
 
-/// The first machine form of `function` that M1 does not expand.
+/// The first machine form of `function` that the backend does not expand.
 fn admit(function: &MFunction) -> Option<Refusal> {
+    // A dynamic allocation moves `sp`, and an over-aligned frame needs `sp`
+    // to find its objects, so one frame cannot have both.
+    let over_aligned = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .any(|inst| matches!(inst, MInst::FrameSlot { align, .. } if *align > 16));
+    let dynamic = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .any(|inst| matches!(inst, MInst::StackAlloc { .. }));
+    if over_aligned && dynamic {
+        let block = function.blocks.first().map_or(0, |block| block.id);
+        return Some(refusal(
+            function.name.clone(),
+            block,
+            0,
+            outside(
+                "dynamic stack allocation in a frame with an over-aligned object",
+                "",
+            ),
+        ));
+    }
     for block in &function.blocks {
         let at = |index, detail| Some(refusal(function.name.clone(), block.id, index, detail));
         if let Some(detail) = registers(block.args.iter().copied(), "a block argument") {
@@ -192,54 +221,88 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
             kind,
             align,
             volatile,
-            transport,
             ..
         } => {
             let general = kind.is_integer() || matches!(kind, LoadKind::P | LoadKind::Pf);
-            access(general, kind.size_bytes(), *align, *volatile, *transport)?
+            access(general, kind.size_bytes(), *align, *volatile)?
         }
         MInst::Store {
             kind,
             align,
             volatile,
-            transport,
             ..
         } => {
             let general = matches!(
                 kind,
                 StoreKind::B | StoreKind::H | StoreKind::W | StoreKind::X | StoreKind::P
             );
-            access(general, kind.size_bytes(), *align, *volatile, *transport)?
+            access(general, kind.size_bytes(), *align, *volatile)?
         }
         MInst::Bl {
             fp_mode: Some(_), ..
         } => ("a numeric helper call", "design milestone M3"),
-        MInst::FrameSlot { align, .. } if *align > 16 => {
-            ("an over-aligned frame slot", "design milestone M2")
+        MInst::Ldp {
+            writeback: true, ..
         }
+        | MInst::Stp {
+            writeback: true, ..
+        } => ("a pair access with a base update", ""),
+        MInst::Ldp { volatile: true, .. } | MInst::Stp { volatile: true, .. } => {
+            ("volatile pair accesses", "")
+        }
+        MInst::MemCopy {
+            volatile,
+            size,
+            align,
+            ..
+        } if *volatile != evocc_memory::CopyVolatility::None
+            && !(matches!(size, 1 | 2 | 4 | 8) && u64::from(*align) >= *size) =>
+        {
+            ("volatile memory copies of this shape", "")
+        }
+        MInst::StackAlloc { align, .. } if *align > 2048 => {
+            ("a dynamic allocation aligned beyond 2048 bytes", "")
+        }
+        MInst::FrameAddress {
+            place: FramePlace::RegisterSaveTop,
+            ..
+        } => ("a variadic save area", "design milestone M3"),
+        MInst::Atomic { kind, .. }
+            if !kind.is_integer() && !matches!(kind, LoadKind::P | LoadKind::Pf) =>
+        {
+            ("a floating-point access", "design milestone M3")
+        }
+        MInst::AtomicRmw { kind, .. } if !matches!(kind.size_bytes(), 4 | 8) => {
+            ("atomic read-modify-write of fewer than four bytes", "")
+        }
+        MInst::AtomicRmw { kind, .. }
+            if !kind.is_integer() && !matches!(kind, LoadKind::P | LoadKind::Pf) =>
+        {
+            ("a floating-point access", "design milestone M3")
+        }
+        MInst::Asm(body) => (
+            super::atomics::unsupported_assembly(body)?,
+            "design milestone M4",
+        ),
         _ => return None,
     };
     Some(outside(subject, admitted))
 }
 
-/// M1 admits an aligned, non-volatile general-register access. A masked
-/// access is the same machine access, since emission drops the mask. An
-/// alignment of zero is the natural one (Appendix A).
+/// An integer or pointer access is admitted at any alignment. A volatile
+/// access is one instruction, so an unaligned one is refused: splitting it
+/// would change the observable accesses (design Section 4.8). An alignment of
+/// zero is the natural one.
 fn access(
     general: bool,
     size: u64,
     align: u32,
     volatile: bool,
-    transport: bool,
 ) -> Option<(&'static str, &'static str)> {
     if !general {
         Some(("a floating-point access", "design milestone M3"))
-    } else if volatile {
-        Some(("volatile accesses", "design milestone M2"))
-    } else if align != 0 && u64::from(align) < size {
-        Some(("unaligned accesses", "design milestone M2"))
-    } else if transport {
-        Some(("record transport accesses", "design milestone M2"))
+    } else if volatile && !aligned(size, align) {
+        Some(("unaligned volatile accesses", ""))
     } else {
         None
     }

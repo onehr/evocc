@@ -33,8 +33,8 @@ replace_one = helpers.replace_one
 ALLOCATABLE = ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6",
                "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"]
 RESERVED = ["zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "t3", "ft10", "ft11"]
-# The b cells of design Section 4.8, and the aligned integer Load and Store
-# of frame slots that the M1 scope adds.
+# The b cells of design Section 4.8, and the integer Load and Store that the
+# M1 scope adds.
 M1_INSTRUCTIONS = {
     "Mov", "MovImm", "Load", "Store", "Binary", "BinaryImm", "FlagBinary", "WideMultiply",
     "Msub", "Madd", "CarryBinary", "AddCarryFlags", "SubCarryFlags", "TstImm", "Unary",
@@ -42,6 +42,12 @@ M1_INSTRUCTIONS = {
     "SpillReload", "IncomingArg", "OutgoingArg", "FrameSlot",
 }
 M1_TERMINATORS = {"B", "BCond", "Cb", "Tb", "Ret", "Brk"}
+# The c cells that M2 adds for integer code; Asm only as barriers.
+M2_INSTRUCTIONS = {
+    "Atomic", "AtomicRmw", "Adrp", "AddPageOff", "Adr", "Ldp", "Stp", "MemCopy", "StackAlloc",
+    "StackRelease", "FrameAddress", "Asm",
+}
+M2_TERMINATORS = {"Indirect"}
 
 
 def regfile():
@@ -117,7 +123,9 @@ class AbiTest(unittest.TestCase):
                          [f"a{index}" for index in range(8)])
         self.assertEqual(spelled(description, values["argument_banks"][1]),
                          [f"fa{index}" for index in range(8)])
-        self.assertEqual(spelled(description, values["result_banks"][0]), ["a0", "a1"])
+        # C results need a0 and a1; an internal function with more values uses a2 to a7.
+        self.assertEqual(spelled(description, values["result_banks"][0]),
+                         [f"a{index}" for index in range(8)])
         self.assertEqual(spelled(description, values["result_banks"][1]), ["fa0", "fa1"])
         self.assertIsNone(values["indirect_result"])
         self.assertIsNone(values["result_overflow"])
@@ -164,13 +172,15 @@ class ExpansionTest(unittest.TestCase):
         decoded = self.decoded()
         self.assertEqual([row.family for row in decoded.instructions], list(gen.INSTRUCTION_SHAPES))
         self.assertEqual([row.family for row in decoded.terminators], list(gen.TERMINATOR_SHAPES))
-        self.assertEqual((decoded.march, decoded.mabi, decoded.emit), ("rv64gc", "lp64d", ("i", "m")))
+        self.assertEqual((decoded.march, decoded.mabi, decoded.emit), ("rv64gc", "lp64d", ("i", "m", "a")))
 
-    def test_m1_admits_exactly_the_forms_of_its_scope(self):
+    def test_m2_admits_exactly_the_forms_of_its_scope(self):
         decoded = self.decoded()
-        for rows, expected in [(decoded.instructions, M1_INSTRUCTIONS), (decoded.terminators, M1_TERMINATORS)]:
-            self.assertEqual({row.family for row in rows if row.admit == "general"}, expected)
-            self.assertEqual({row.family for row in rows if "b" in row.exits}, expected)
+        for rows, b_forms, c_forms in [(decoded.instructions, M1_INSTRUCTIONS, M2_INSTRUCTIONS),
+                                       (decoded.terminators, M1_TERMINATORS, M2_TERMINATORS)]:
+            self.assertEqual({row.family for row in rows if row.admit == "general"}, b_forms | c_forms)
+            self.assertEqual({row.family for row in rows if "b" in row.exits}, b_forms)
+            self.assertTrue(c_forms <= {row.family for row in rows if "c" in row.exits})
         outside = {row.family for row in decoded.instructions + decoded.terminators if row.exits == ("outside",)}
         self.assertEqual(outside, {"Aes", "Vector", "AsmGoto"})
 

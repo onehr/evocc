@@ -5,7 +5,8 @@
 
 use super::constants::{fits_i12, materialize};
 use super::emit::{memory_access, zero_upper, Body, FrameFacts, Regs};
-use crate::{BinOp, ExtOp, LoadKind, MInst, RegClass, StoreKind, UnaryOp, WideMul, Width};
+use super::memory;
+use crate::{BinOp, ExtOp, MInst, RegClass, UnaryOp, WideMul, Width};
 
 pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &FrameFacts) {
     match inst {
@@ -24,35 +25,20 @@ pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &
                 materialize(body, d, imm & mask);
             }
         }
-        MInst::Load {
-            dst,
-            base,
-            offset,
-            kind,
-            ..
-        } => load(
-            body,
-            regs.of(*dst),
-            dst.class,
-            regs.of(*base),
-            *offset,
-            *kind,
-        ),
-        MInst::Store {
-            src,
-            base,
-            offset,
-            kind,
-            ..
-        } => {
-            let op = match kind {
-                StoreKind::B => "sb",
-                StoreKind::H => "sh",
-                StoreKind::W => "sw",
-                StoreKind::X | StoreKind::P => "sd",
-                _ => unreachable!("RISC-V64 M1 refuses a floating-point store"),
-            };
-            memory_access(body, op, regs.of(*src), regs.of(*base), *offset);
+        MInst::Load { .. }
+        | MInst::Store { .. }
+        | MInst::Adrp { .. }
+        | MInst::IndirectResult
+        | MInst::AddPageOff { .. }
+        | MInst::Adr { .. }
+        | MInst::Ldp { .. }
+        | MInst::Stp { .. }
+        | MInst::MemCopy { .. }
+        | MInst::StackAlloc { .. }
+        | MInst::StackRelease { .. }
+        | MInst::FrameAddress { .. } => memory::emit(body, inst, regs, frame),
+        MInst::Atomic { .. } | MInst::AtomicRmw { .. } | MInst::Asm(_) => {
+            super::atomics::emit(body, inst, regs);
         }
         MInst::Binary {
             op,
@@ -122,7 +108,7 @@ pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &
         | MInst::IncomingArg { .. }
         | MInst::OutgoingArg { .. }
         | MInst::FrameSlot { .. } => frame_form(body, inst, regs, frame),
-        other => unreachable!("RISC-V64 M1 refuses {other:?} before emission"),
+        other => unreachable!("RISC-V64 refuses {other:?} before emission"),
     }
 }
 
@@ -206,26 +192,6 @@ fn frame_form(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &FrameFacts
             }
         }
         _ => unreachable!("{inst:?} addresses no frame"),
-    }
-}
-
-fn load(body: &mut Body, d: &str, class: RegClass, base: &str, offset: i64, kind: LoadKind) {
-    let word = class == RegClass::Gpr32;
-    let (op, upper) = match kind {
-        LoadKind::B => ("lbu", false),
-        LoadKind::H => ("lhu", false),
-        LoadKind::W => ("lwu", false),
-        // A sign-extending load into a W register keeps its low 32 bits.
-        LoadKind::Sw if word => ("lwu", false),
-        LoadKind::Sw => ("lw", false),
-        LoadKind::Sb => ("lb", word),
-        LoadKind::Sh => ("lh", word),
-        LoadKind::X | LoadKind::P | LoadKind::Pf => ("ld", word),
-        _ => unreachable!("RISC-V64 M1 refuses a floating-point load"),
-    };
-    memory_access(body, op, d, base, offset);
-    if upper {
-        zero_upper(body, d);
     }
 }
 

@@ -688,8 +688,8 @@ fn emit_unit(
                 continue;
             }
             let directive = match (target, visibility) {
-                (Target::Linux, GlobalVisibility::Hidden) => ".hidden",
-                (Target::Linux, GlobalVisibility::Protected) => ".protected",
+                (Target::Linux | Target::LinuxRiscv64, GlobalVisibility::Hidden) => ".hidden",
+                (Target::Linux | Target::LinuxRiscv64, GlobalVisibility::Protected) => ".protected",
                 (Target::Darwin, GlobalVisibility::Hidden) => ".private_extern",
                 _ => continue,
             };
@@ -822,7 +822,7 @@ fn emit_unit(
                 (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
                     ".section __DATA,__mod_term_func,mod_term_funcs".into()
                 }
-                (Target::LinuxRiscv64, _) => unreachable!("RISC-V64 M1 refuses lifecycle entries"),
+                (Target::LinuxRiscv64, _) => unreachable!("RISC-V64 refuses lifecycle entries"),
             };
             let _ = writeln!(
                 text,
@@ -1058,12 +1058,12 @@ fn emit_initializer(text: &mut String, target: Target, global: &GlobalObject, ze
                         8 => ".byte",
                         16 => ".hword",
                         32 => ".word",
-                        64 => ".xword",
+                        64 => target.dword_directive(),
                         _ => unreachable!("validated relative relocation width"),
                     };
                     (directive, format!("{symbol}-{base}"))
                 } else {
-                    (".xword", symbol)
+                    (target.dword_directive(), symbol)
                 };
                 if addend == 0 {
                     let _ = writeln!(text, "    {directive} {symbol}");
@@ -1222,6 +1222,16 @@ fn emit_function(
     options: &CodegenOptions,
     stack_protect: bool,
 ) {
+    if target.isa() == Isa::Riscv64 {
+        let env = crate::isa::riscv64::emit::FunctionEnv {
+            weak,
+            alignment,
+            indirect: indirect_addresses.clone(),
+            static_blocks,
+            stack_protect,
+        };
+        return crate::isa::riscv64::emit::emit_function(text, allocated, &env);
+    }
     let abi = target.aarch64_abi();
     let frame = emission_frame(target, allocated, options, patchable_entry, stack_protect);
     let prefix = target.symbol_prefix();

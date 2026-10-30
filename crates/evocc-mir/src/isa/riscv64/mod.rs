@@ -3,6 +3,7 @@
 pub mod abi;
 mod abi_tables;
 pub mod allocation;
+pub mod atomics;
 mod constants;
 pub mod emit;
 pub mod encodings;
@@ -10,5 +11,6 @@ pub mod expansions;
 mod flags;
 mod insts;
 pub(crate) mod lower;
+mod memory;
 pub(crate) mod native;
 pub mod regfile;

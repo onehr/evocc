@@ -1,11 +1,11 @@
 version abi.v1
 target riscv64
-sha256 557a6f1fad97d574798b3ff4c7219c6dc9275016f1a66c4a1c3a3202a39e39ea
+sha256 7736b4acf6ed8d50d9d9403aecb61f95c0aa9fe0437579dae6eb3aa7a442cf3f
 abi linux
 regfile 9860cd4cbc88bb7675e30ddd16deae1dcd554e7efa2ef219b97e3e5199a518d7
 arguments gpr list 10 11 12 13 14 15 16 17
 arguments simd list 74 75 76 77 78 79 80 81
-results gpr list 10 11
+results gpr list 10 11 12 13 14 15 16 17
 results simd list 74 75
 indirect-result none
 result-overflow none

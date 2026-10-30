@@ -27,6 +27,9 @@ use evocc_mir::{
 const A0: u8 = 10;
 const A3: u8 = 13;
 const A4: u8 = 14;
+const A5: u8 = 15;
+const A6: u8 = 16;
+const A7: u8 = 17;
 const T4: u8 = 29;
 const T5: u8 = 30;
 const T6: u8 = 31;
@@ -852,6 +855,316 @@ fn memory_probes(probes: &mut Vec<Probe>) {
     }
 }
 
+/// A frame slot of `size` bytes at `T6`, the operand in `T5`, and the two
+/// aligned words around `offset` filled with the operand and its mix.
+fn filled_object(builder: &mut Builder, size: u64, offset: i64) -> (VReg, VReg) {
+    let base = builder.reg(RegClass::Gpr64, T6);
+    builder.push(MInst::FrameSlot {
+        dst: base,
+        origin: 1,
+        size,
+        align: 16,
+    });
+    let value = builder.operand(0, RegClass::Gpr64, T5);
+    let mixed = builder.reg(RegClass::Gpr64, T4);
+    builder.push(MInst::BinaryImm {
+        op: BinOp::Eor,
+        dst: mixed,
+        lhs: value,
+        imm: 0x9e37_79b9_7f4a_7c15,
+        width: Width::X,
+    });
+    let word = offset & !7;
+    for (src, at) in [(value, word), (mixed, word + 8)] {
+        builder.push(MInst::Store {
+            align: 0,
+            src,
+            base,
+            offset: at,
+            kind: StoreKind::X,
+            volatile: false,
+            mask: None,
+            transport: false,
+        });
+    }
+    (base, value)
+}
+
+/// Accesses that are not aligned to their width, at every alignment below it
+/// and at offsets near the start, across a word and far from the frame
+/// registers (design Section 5.4): a load reads the bytes of two filled words,
+/// and a store lands in two zeroed words that are then read whole.
+fn unaligned_probes(probes: &mut Vec<Probe>) {
+    // The interpreter traps on an offset that the claimed alignment does not
+    // divide, so each place is a multiple of the alignment that is not one of
+    // the width: 3 * align bytes in, and 5000 + 3 * align far out.
+    let places = |align: u32| {
+        let step = i64::from(align) * 3;
+        [
+            ("start", 24_u64, 0_i64),
+            ("odd", 24, step),
+            ("far", 6000, 5000 + step),
+        ]
+    };
+    for (load, size) in [
+        (LoadKind::H, 2_u64),
+        (LoadKind::W, 4),
+        (LoadKind::X, 8),
+        (LoadKind::Sh, 2),
+        (LoadKind::Sw, 4),
+    ] {
+        for align in [1_u32, 2, 4].into_iter().filter(|a| u64::from(*a) < size) {
+            for (place, slot, offset) in places(align) {
+                for to in [RegClass::Gpr32, RegClass::Gpr64] {
+                    if load == LoadKind::X && to == RegClass::Gpr32 {
+                        continue;
+                    }
+                    let mut builder = Builder::new();
+                    let (base, _) = filled_object(&mut builder, slot, offset);
+                    let dst = builder.reg(to, A3);
+                    builder.push(MInst::Load {
+                        align,
+                        dst,
+                        base,
+                        offset,
+                        kind: load,
+                        volatile: false,
+                        mask: None,
+                        transport: false,
+                    });
+                    let name = format!(
+                        "unaligned {} a{align} {} {place}",
+                        load.mnemonic(),
+                        to.mnemonic()
+                    );
+                    probes.push(builder.finish(name, Shape::One, dst));
+                }
+            }
+        }
+    }
+    for (store, size) in [(StoreKind::H, 2_u64), (StoreKind::W, 4), (StoreKind::X, 8)] {
+        for align in [1_u32, 2, 4].into_iter().filter(|a| u64::from(*a) < size) {
+            for (place, slot, offset) in places(align) {
+                let mut builder = Builder::new();
+                let (base, value) = filled_object(&mut builder, slot, offset);
+                // Zero the words, then store the operand at the odd address.
+                let zero = builder.reg(RegClass::Gpr64, T4);
+                builder.push(MInst::MovImm { dst: zero, imm: 0 });
+                for at in [offset & !7, (offset & !7) + 8] {
+                    builder.push(MInst::Store {
+                        align: 0,
+                        src: zero,
+                        base,
+                        offset: at,
+                        kind: StoreKind::X,
+                        volatile: false,
+                        mask: None,
+                        transport: false,
+                    });
+                }
+                builder.push(MInst::Store {
+                    align,
+                    src: value,
+                    base,
+                    offset,
+                    kind: store,
+                    volatile: false,
+                    mask: None,
+                    transport: false,
+                });
+                let words: Vec<VReg> = [(offset & !7, A3), ((offset & !7) + 8, A4)]
+                    .iter()
+                    .map(|(at, register)| {
+                        let word = builder.reg(RegClass::Gpr64, *register);
+                        builder.push(MInst::Load {
+                            align: 0,
+                            dst: word,
+                            base,
+                            offset: *at,
+                            kind: LoadKind::X,
+                            volatile: false,
+                            mask: None,
+                            transport: false,
+                        });
+                        word
+                    })
+                    .collect();
+                let name = format!("unaligned {} a{align} {place}", store.mnemonic());
+                let folded = fold(&mut builder, &words);
+                probes.push(builder.finish(name, Shape::One, folded));
+            }
+        }
+    }
+}
+
+/// One step of a running hash: `acc * K + value`, in `A5` with `A6` between.
+fn step(builder: &mut Builder, acc: VReg, value: VReg) -> VReg {
+    let scaled = builder.reg(RegClass::Gpr64, A6);
+    builder.push(MInst::BinaryImm {
+        op: BinOp::Mul,
+        dst: scaled,
+        lhs: acc,
+        imm: 0x100_0000_01b3,
+        width: Width::X,
+    });
+    let next = builder.reg(RegClass::Gpr64, A5);
+    builder.push(MInst::Binary {
+        op: BinOp::Add,
+        dst: next,
+        lhs: scaled,
+        rhs: value,
+        width: Width::X,
+    });
+    next
+}
+
+/// The running hash of registers that already hold values.
+fn fold(builder: &mut Builder, values: &[VReg]) -> VReg {
+    let mut acc = builder.reg(RegClass::Gpr64, A5);
+    builder.push(MInst::MovImm { dst: acc, imm: 0 });
+    for value in values {
+        acc = step(builder, acc, *value);
+    }
+    acc
+}
+
+/// Memory copies of every size class at every alignment: unrolled and looped,
+/// with and without a tail, and with a tail beyond a 12-bit offset. The
+/// destination is read back by whole words and then by bytes.
+fn copy_probes(probes: &mut Vec<Probe>) {
+    let sizes = [
+        1_u64, 2, 3, 5, 7, 8, 9, 15, 16, 17, 31, 33, 100, 128, 129, 136, 250, 2100,
+    ];
+    for size in sizes {
+        for align in [1_u32, 2, 4, 8] {
+            let mut builder = Builder::new();
+            let rounded = size.div_ceil(8) * 8;
+            let src = builder.reg(RegClass::Gpr64, T6);
+            builder.push(MInst::FrameSlot {
+                dst: src,
+                origin: 1,
+                size: rounded,
+                align: 16,
+            });
+            let dst = builder.reg(RegClass::Gpr64, A7);
+            builder.push(MInst::FrameSlot {
+                dst,
+                origin: 2,
+                size: rounded,
+                align: 16,
+            });
+            let value = builder.operand(0, RegClass::Gpr64, T5);
+            for word in 0..rounded / 8 {
+                let mixed = builder.reg(RegClass::Gpr64, T4);
+                builder.push(MInst::BinaryImm {
+                    op: BinOp::Add,
+                    dst: mixed,
+                    lhs: value,
+                    imm: word.wrapping_mul(0x0101_0101_0101_0101),
+                    width: Width::X,
+                });
+                builder.push(MInst::Store {
+                    align: 0,
+                    src: mixed,
+                    base: src,
+                    offset: word as i64 * 8,
+                    kind: StoreKind::X,
+                    volatile: false,
+                    mask: None,
+                    transport: false,
+                });
+            }
+            builder.push(MInst::MemCopy {
+                dst,
+                src,
+                size,
+                align,
+                volatile: evocc_memory::CopyVolatility::None,
+            });
+            // Read back the words and then the bytes of the destination. A
+            // large copy samples three words: its first, middle and last.
+            let words: Vec<u64> = if size > 400 {
+                vec![0, size / 16 * 8, size / 8 * 8 - 8]
+            } else {
+                (0..size / 8).map(|word| word * 8).collect()
+            };
+            let mut acc = builder.reg(RegClass::Gpr64, A5);
+            builder.push(MInst::MovImm { dst: acc, imm: 0 });
+            let reads = words
+                .into_iter()
+                .map(|at| (LoadKind::X, at))
+                .chain((size / 8 * 8..size).map(|at| (LoadKind::B, at)));
+            for (kind, at) in reads {
+                let word = builder.reg(RegClass::Gpr64, A4);
+                builder.push(MInst::Load {
+                    align: 0,
+                    dst: word,
+                    base: dst,
+                    offset: at as i64,
+                    kind,
+                    volatile: false,
+                    mask: None,
+                    transport: false,
+                });
+                acc = step(&mut builder, acc, word);
+            }
+            probes.push(builder.finish(format!("copy {size} a{align}"), Shape::One, acc));
+        }
+    }
+}
+
+/// Pairs: two accesses, with a load that overwrites its own base register in
+/// the first or second half, near and far.
+fn pair_probes(probes: &mut Vec<Probe>) {
+    for (place, slot, offset) in [("near", 32_u64, 8_i64), ("far", 6000, 5984)] {
+        for overlap in ["none", "first", "second"] {
+            let mut builder = Builder::new();
+            let base = builder.reg(RegClass::Gpr64, T6);
+            builder.push(MInst::FrameSlot {
+                dst: base,
+                origin: 1,
+                size: slot,
+                align: 16,
+            });
+            let value = builder.operand(0, RegClass::Gpr64, T5);
+            let other = builder.reg(RegClass::Gpr64, T4);
+            builder.push(MInst::BinaryImm {
+                op: BinOp::Eor,
+                dst: other,
+                lhs: value,
+                imm: 0x5555_aaaa_5555_aaaa,
+                width: Width::X,
+            });
+            builder.push(MInst::Stp {
+                rt1: value,
+                rt2: other,
+                base,
+                offset,
+                writeback: false,
+                volatile: false,
+            });
+            // The registers of the loaded halves; one may be the base's.
+            let (first, second) = match overlap {
+                "first" => (T6, A4),
+                "second" => (A4, T6),
+                _ => (A3, A4),
+            };
+            let low = builder.reg(RegClass::Gpr64, first);
+            let high = builder.reg(RegClass::Gpr64, second);
+            builder.push(MInst::Ldp {
+                rt1: low,
+                rt2: high,
+                base,
+                offset,
+                writeback: false,
+                volatile: false,
+            });
+            let folded = fold(&mut builder, &[low, high]);
+            probes.push(builder.finish(format!("pair {place} {overlap}"), Shape::One, folded));
+        }
+    }
+}
+
 /// A value kept in a spill slot near and far from both frame registers,
 /// across a flags chain.
 fn spill_probes(probes: &mut Vec<Probe>) {
@@ -1187,6 +1500,9 @@ fn every_m1_expansion_agrees_with_the_interpreter() {
     bit_field_probes(&mut probes);
     constant_probes(&mut probes);
     memory_probes(&mut probes);
+    unaligned_probes(&mut probes);
+    copy_probes(&mut probes);
+    pair_probes(&mut probes);
     spill_probes(&mut probes);
     branch_probes(&mut probes, 0, "near");
     println!("probes={}", probes.len());

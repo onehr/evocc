@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.17.0** | **Pinned ground truth** | RISC-V64 refusals on 2026-10-31
+**Revision 1.18.0** | **Pinned ground truth** | RISC-V64 result registers on 2026-10-31
 
 ## Status and scope
 
@@ -1895,7 +1895,7 @@ this table, not a withdrawn code or the allocation verifier's separate E4020.
 | `E4010` | `abi: too-many-register-arguments` | A stack argument on the Darwin ABI profile without the Apple convention, a named stack argument that the Apple convention does not place (Section 6.6), or a half argument or binary16 HFA without a stack placement (Section 6.3). |
 | `E4011` | `abi: aggregate-by-value` | Withdrawn: `byval`/`sret` records follow AAPCS64 (Section 6.4). |
 | `E4012` | `abi: variadic` | Withdrawn: variadic callees and callers lower (Section 6.12). |
-| `E4013` | `abi: too-many-results` | More than eight ordinary results. On the RISC-V64 target, more result registers than `a0` and `a1`; a `bits<128>` takes two. |
+| `E4013` | `abi: too-many-results` | More than eight ordinary results. On the RISC-V64 target, more than eight result registers, `a0` to `a7`; a `bits<128>` takes two. |
 | `E4020` | `allocation: verifier-refused` | The allocation verifier found a violation. Internal; it must never reach a user of a released build. |
 | `E4021` | `transport: verifier-refused` | The SSA transport check found a violation. Internal; it must never reach a user of a released build. |
 | `E4022` | `alignment: verifier-refused` | Under `-mstrict-align`, the strict-alignment check found an access that it cannot prove aligned to its width (Section 9.5). Internal; it must never reach a user of a released build. |
@@ -2057,6 +2057,14 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.18.0, 2026-10-31.** On the RISC-V64 target, `E4013` counts eight result
+registers, `a0` to `a7`, in place of two. A C signature returns in `a0` and `a1`
+at most; a compiler-internal function with more values returns them in `a2` to
+`a7`, where no C signature reaches. Evidence:
+`crates/evocc-mir/tests/riscv64_lowering.rs` and
+`crates/evocc-randgate/tests/riscv64_native_corpus.rs`. No AArch64 rule or
+emitted byte changes.
 
 **Revision 1.17.0, 2026-10-31.** Section 10 gives `E4002`, `E4009` and `E4013`
 their meaning on the RISC-V64 target: a vector value, a form outside the
