@@ -2,7 +2,7 @@
 
 This is the design of R07 in [TODO.md](../../TODO.md). Its numbered sections
 match the [x86-64 design](x86-64-linux.md), so readers can compare the targets.
-It specifies future work. EvoCC does not yet compile for RISC-V.
+Section 6 splits the work into four milestones. TODO.md records which are done.
 
 ## Base, scope and evidence
 
@@ -578,9 +578,10 @@ inputs. Test such inputs separately from C-generated forms.
 
 Add the target layout constructor, signed wide-character facts, predefined
 profiles and truthful feature queries. Select the assembler/linker explicitly
-when cross-compiling; do not silently use the macOS AArch64 tools. Add a
-RISC-V sysroot contract and export only after a backend milestone authorizes
-those changes. This design exports no new sysroot and changes no driver flag.
+when cross-compiling; do not silently use the macOS AArch64 tools. The header
+sysroot of the probe image is exported by `tools/export-sysroot.sh --target
+riscv64-unknown-linux-gnu` into `sysroot/riscv64-unknown-linux-gnu`. Its
+contract is `contracts/sysroot-riscv64-unknown-linux-gnu.json`.
 
 ## 5. Testing
 
@@ -826,13 +827,13 @@ checkers; and hardware performance claims. Each needs separate authority.
 The existing proved path remains `core-v1` on `aarch64-unknown-linux-gnu`.
 Recognition of a RISC-V target must not select the AArch64 export/checkers.
 After target parsing, refuse RISC-V proof-required requests with exit 6 before
-stage export, certificate emission or final output. Add a driver test that
-checks all three absences, not only the exit status.
+stage export, certificate emission or final output.
 
-This is a future R07b contract. The current driver does not recognize the
-RISC-V target; no claim is made that its present unknown-target error is exit
-6. No Lean source, checker, theorem or receipt changes in this design step.
-Passing ordinary RISC-V execution tests does not extend the proved subset.
+The driver implements this contract. The test
+`proof_required_riscv64_exits_6_before_any_export` in
+`crates/evocc/tests/riscv64_driver.rs` checks all three absences, not only the
+exit status. No Lean source, checker, theorem or receipt changes. Passing
+ordinary RISC-V execution tests does not extend the proved subset.
 
 ## 9. Observation outside R07
 

@@ -40,6 +40,50 @@
     "sealedImageTag": "evo-nexlab:sealed",
     "dockerfileSha256": "42cba25a1d5277ed2f1bd0482fe62fc97652c6d9dc8a83eb4314306062d0cf98"
   },
+  "riscv64ProbeImage": {
+    "purpose": "Cross-compile, assemble, link and run RISC-V64 Linux programs for the EvoCC RISC-V64 backend. The host is an ARM64 guest; RISC-V code runs only under qemu-riscv64.",
+    "reference": "evo-riscv64-probe:20261028",
+    "platform": "linux/arm64",
+    "indexDigest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79",
+    "manifestDigest": "sha256:1b4c35bde5c052cd02cff1130b28523ecc1b2a7ec798cf2aaeabde21dca39fa7",
+    "baseImageId": "sha256:e8d52bdced1fa49a5a56cde7e1173c54bd81832cc111441f6a31148ec03ead93",
+    "baseImageTag": "evo-nexlab:sealed",
+    "dockerfile": ".toolchain/Dockerfile.riscv64-probe",
+    "dockerfileSha256": "0e9c8e5755ec409c3628f0f577e8debac8938234a9368fb074aeb62a59734402",
+    "postSealNetwork": "none",
+    "packages": {
+      "gcc-14-riscv64-linux-gnu": "14.2.0-19cross1",
+      "binutils-riscv64-linux-gnu": "2.44-3",
+      "libc6-dev-riscv64-cross": "2.41-11cross1",
+      "libgcc-14-dev-riscv64-cross": "14.2.0-19cross1",
+      "linux-libc-dev-riscv64-cross": "6.12.38-1cross1",
+      "qemu-user": "1:10.0.11+ds-0+deb13u1"
+    },
+    "tools": {
+      "gcc": {
+        "binaryPathInImage": "/usr/bin/riscv64-linux-gnu-gcc-14",
+        "binarySha256": "dc6fd2d5568f39b2c6c15df423b7aef89bf3949f353e0a00d73cfadb02db0577",
+        "version": "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0"
+      },
+      "as": {
+        "binaryPathInImage": "/usr/bin/riscv64-linux-gnu-as",
+        "binarySha256": "41560977a296092524c82d998cc6498cd0b36b84dcb3740b0e2ffa22e8c75284",
+        "version": "GNU assembler (GNU Binutils for Debian) 2.44"
+      },
+      "clang": {
+        "binaryPathInImage": "/usr/bin/clang-19",
+        "binarySha256": "8bba5d733f54ada0cc50ba7646a87ddc798d5de73f67e397cdefada07297bb65",
+        "version": "Debian clang version 19.1.7 (3+b1)"
+      },
+      "qemu": {
+        "binaryPathInImage": "/usr/bin/qemu-riscv64",
+        "binarySha256": "d3a6e6f32140a81da540ec3c2b8544cd58866dd2cd4be7da8ac37b1b8a856d33",
+        "version": "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)"
+      }
+    },
+    "sysrootContract": "contracts/sysroot-riscv64-unknown-linux-gnu.json",
+    "design": "docs/design/riscv64-linux.md Sections 5.1 and 5.2"
+  },
   "toolchain": {
     "gcc": {
       "expectedVersionPrefix": "14.2",
