@@ -432,6 +432,42 @@ pub(super) fn contains_opaque_fp8(
     found
 }
 
+/// A record, union or complex type with a floating-point member. LP64D passes
+/// some of these in floating-point registers, and the record marks carry no
+/// field list that tells those from integer records, so the RISC-V64 backend
+/// refuses them where they cross a call until it places them (design Section
+/// 6, M3).
+pub(super) fn contains_floating_member(
+    types: &TypeInterner,
+    ty: TypeId,
+    active: &mut Vec<TypeId>,
+) -> bool {
+    if active.contains(&ty) {
+        return false;
+    }
+    active.push(ty);
+    let found = match types.get(ty).map(|ty| &ty.kind) {
+        Some(TypeKind::Float(_) | TypeKind::Complex(_)) => true,
+        Some(TypeKind::TargetBuiltin(builtin)) => builtin.half_format().is_some(),
+        Some(TypeKind::Array { element, .. } | TypeKind::Vector { element, .. }) => {
+            contains_floating_member(types, *element, active)
+        }
+        Some(TypeKind::Struct(tag) | TypeKind::Union(tag)) => {
+            match types.tag(*tag).map(|tag| &tag.state) {
+                Some(TagState::Complete(
+                    TagDefinition::Struct(fields) | TagDefinition::Union(fields),
+                )) => fields
+                    .iter()
+                    .any(|field| contains_floating_member(types, field.ty, active)),
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    active.pop();
+    found
+}
+
 pub(super) fn function_value_type(
     types: &TypeInterner,
     target: &TargetDataLayout,
@@ -439,6 +475,12 @@ pub(super) fn function_value_type(
     span: SourceSpan,
 ) -> Result<FunctionValueType, LowerError> {
     if contains_opaque_fp8(types, ty, &mut Vec::new()) {
+        return Err(LowerError::FloatingCallInterface { span });
+    }
+    if target.isa() == evocc_types::Isa::Riscv64
+        && is_aggregate_type(types, ty)
+        && contains_floating_member(types, ty, &mut Vec::new())
+    {
         return Err(LowerError::FloatingCallInterface { span });
     }
     if let Ok(integer) = canonical_integer(types, target, ty, span) {

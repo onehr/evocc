@@ -42,9 +42,16 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
     let lane = lane::Lane::new("abi-cross-calls");
     let root = lane::root();
     let mut cases = Vec::new();
-    for shape in ["args", "narrow", "wide", "saved"] {
+    for shape in ["args", "narrow", "wide", "saved", "records"] {
         let callee = root.join(format!("tests/riscv64/abi/{shape}_callee.c"));
         let unit = lane.write(&format!("{shape}_callee.s"), &assembly(&callee));
+        // The header of a shape and the files it includes.
+        let mut headers = vec![lane.repository(&format!("tests/riscv64/abi/{shape}.h"))];
+        if shape == "records" {
+            for include in ["checks", "decl", "calls"] {
+                headers.push(lane.repository(&format!("tests/riscv64/abi/records_{include}.inc")));
+            }
+        }
         for assembler in ["gnu", "llvm"] {
             cases.push(lane::case(
                 &format!("{shape}-evocc-{assembler}"),
@@ -52,7 +59,7 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
                     lane::unit(&unit, assembler, true),
                     lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}_driver.c"))),
                 ],
-                &[lane.repository(&format!("tests/riscv64/abi/{shape}.h"))],
+                &headers,
                 &format!(
                     "{{\"stdout_file\": {}}}",
                     lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}.expected")))

@@ -1,6 +1,6 @@
-//! The RISC-V64 M1 scope in the driver (`docs/design/riscv64-linux.md`,
-//! Section 6): a C source with a form outside M1 stops before emission with a
-//! named refusal, and an option that M1 does not implement is refused by name.
+//! The RISC-V64 scope in the driver (`docs/design/riscv64-linux.md`,
+//! Section 6): a C source with a form outside M2 stops before emission with a
+//! named refusal, and an option that M2 does not implement is refused by name.
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -32,73 +32,101 @@ fn assert_refused(options: &[&str], source: &str, code: &str, subject: &str) {
     assert!(
         stderr.lines().any(|line| line.contains(code)
             && line.contains(subject)
-            && line.contains("RISC-V64 M1")),
+            && line.contains("RISC-V64 M2")),
         "expected {code} naming {subject}:\n{stderr}"
     );
 }
 
 #[test]
-fn source_forms_outside_m1_are_refused_by_name() {
+fn source_forms_outside_m2_are_refused_by_name() {
     let cases = [
         ("double twice(double x) { return x * 2.0; }", "E4009", "floating point"),
         ("long double same(long double x) { return x; }", "E4009", "floating point"),
-        ("int counter; int bump(void) { return ++counter; }", "E4009", "global data"),
-        (
-            "struct pair { long a, b; }; long sum(struct pair p) { return p.a + p.b; }",
-            "E4009",
-            "record",
-        ),
         ("int first(int n, ...) { return n; }", "E4009", "varargs"),
-        (
-            "int load(int *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }",
-            "E4009",
-            "atomics",
-        ),
         ("_Thread_local int t; int get(void) { return t; }", "E4009", "thread-local storage"),
-        (
-            "int fence(int x) { __asm__ volatile(\"\" ::: \"memory\"); return x; }",
-            "E4009",
-            "inline assembly",
-        ),
         (
             "typedef int v4 __attribute__((vector_size(16)));\nv4 add(v4 a, v4 b) { return a + b; }",
             "E4002",
             "vectors",
         ),
         (
-            "int last(int n) { int a[n]; a[n - 1] = n; return a[n - 1]; }",
+            "int tag(int x) { char c[4]; __asm__ volatile(\"mv %0, %1\" : \"=r\"(x) : \"r\"(x)); return x + c[0]; }",
             "E4009",
-            "dynamic stack allocation",
+            "inline assembly with operands",
         ),
         (
-            "struct big { long x[4]; };\nvoid copy(struct big *d, struct big *s) { *d = *s; }",
+            "int clobber(int x) { __asm__ volatile(\"nop\" ::: \"x10\"); return x; }",
             "E4009",
-            "memory copies",
+            "inline assembly that clobbers a register",
         ),
-        ("int peek(volatile int *p) { return *p; }", "E4009", "volatile"),
         (
-            "struct __attribute__((packed)) p { char c; int i; };\n\
-             int get(int x) { struct p v; v.i = x; return v.i; }",
+            "int other(int x) { __asm__ volatile(\"nop\"); return x; }",
             "E4009",
-            "unaligned accesses",
+            "inline assembly other than a fence",
         ),
-        ("int answer(void); int (*pick(void))(void) { return answer; }", "E4009", "function addresses"),
+        (
+            "char byte(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }",
+            "E4009",
+            "atomic read-modify-write of fewer than four bytes",
+        ),
+        (
+            "struct __attribute__((packed)) p { char c; volatile int i; };\nint get(struct p *x) { return x->i; }",
+            "E4009",
+            "unaligned volatile accesses",
+        ),
+        (
+            "__asm__(\".text\");\nint same(int x) { return x; }",
+            "E4009",
+            "file-scope assembly",
+        ),
+        (
+            "void use(void **p) { __asm__ goto(\"\" :::: out); out: *p = 0; }",
+            "E4009",
+            "asm goto",
+        ),
     ];
     for (source, code, subject) in cases {
         assert_refused(&[], source, code, subject);
     }
 }
 
+/// A record with a floating-point member crosses a call only from M3. The
+/// front end names it, since the record marks carry no field list.
+#[test]
+fn records_with_floating_members_are_refused_where_they_cross_a_call() {
+    for source in [
+        "struct mix { double d; long l; };\nlong take(struct mix m) { return m.l; }",
+        "struct pair { float a, b; };\nstruct pair make(float x) { struct pair p = { x, x }; return p; }",
+        "union num { double d; long l; };\nlong take(union num n) { return n.l; }",
+    ] {
+        let output = compile(&[], source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{source}: {stderr}");
+        assert!(output.stdout.is_empty(), "{source}: assembly was written");
+        assert!(
+            stderr.contains("E3049") && stderr.contains("floating-call-interface"),
+            "{source}: {stderr}"
+        );
+    }
+    // An integer record and a pointer to a record with a floating member are
+    // inside M2.
+    for source in [
+        "struct ints { long a, b, c; };\nstruct ints make(long x) { struct ints r = { x, x, x }; return r; }",
+        "struct mix { double d; long l; };\nlong take(struct mix *m) { return m->l; }",
+    ] {
+        assert!(compile(&[], source).status.success(), "{source}");
+    }
+}
+
 const BUFFER: &str = "int pick(int i) { char buf[16]; buf[i & 15] = (char)i; return buf[3]; }\n";
 
 #[test]
-fn the_stack_protector_and_patchable_entries_are_refused_by_name() {
-    assert_refused(
-        &["-fstack-protector-strong"],
-        BUFFER,
-        "E4009",
-        "stack protector",
-    );
+fn the_stack_protector_is_admitted_and_patchable_entries_are_refused_by_name() {
+    let text = assembly(&["-fstack-protector-strong"], BUFFER);
+    assert!(text.contains("%got_pcrel_hi(__stack_chk_guard)"), "{text}");
+    assert!(text.contains("    call __stack_chk_fail\n"), "{text}");
+    let text = assembly(&["-fno-stack-protector"], BUFFER);
+    assert!(!text.contains("__stack_chk"), "{text}");
     assert_refused(
         &["-fpatchable-function-entry=2"],
         "int same(int x) { return x; }\n",
@@ -108,7 +136,7 @@ fn the_stack_protector_and_patchable_entries_are_refused_by_name() {
 }
 
 #[test]
-fn options_outside_m1_are_refused_by_name() {
+fn options_outside_m2_are_refused_by_name() {
     let source = "int same(int x) { return x; }\n";
     for (option, subject) in [
         ("-ffunction-sections", "function sections"),
@@ -128,7 +156,7 @@ fn debug_information_is_refused_by_name() {
         assert_eq!(output.status.code(), Some(1), "{option}: {stderr}");
         assert!(output.stdout.is_empty(), "{option}: assembly was written");
         assert!(
-            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M1"),
+            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M2"),
             "{option}: {stderr}"
         );
     }

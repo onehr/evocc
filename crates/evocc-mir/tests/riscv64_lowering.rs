@@ -1,4 +1,4 @@
-//! RISC-V64 M1 lowering, allocation and refusals (`docs/design/riscv64-linux.md`,
+//! RISC-V64 lowering, allocation and refusals (`docs/design/riscv64-linux.md`,
 //! Sections 3.3 and 6): integer pieces take `a0` to `a7` in order and then
 //! 8-byte stack slots, a `bits<128>` takes two consecutive positions without
 //! even-register rounding, results take `a0` and `a1`, a 32-bit value crosses
@@ -290,10 +290,15 @@ fn stack_pieces_follow_the_lp64d_registers_after_allocation() {
 fn refusals(text: &str) -> Vec<(String, String)> {
     let module = module(text);
     lower_module_for(RISCV64, &module, &|_| false)
-        .expect_err("outside M1")
+        .expect_err("outside M2")
         .into_iter()
         .map(|refusal| (refusal.code.to_owned(), refusal.detail))
         .collect()
+}
+
+/// Whether the RISC-V64 lowering accepts `text`.
+fn lowers(text: &str) -> bool {
+    lower_module_for(RISCV64, &module(text), &|_| false).is_ok()
 }
 
 fn assert_refused(text: &str, code: &str, subject: &str) {
@@ -301,7 +306,7 @@ fn assert_refused(text: &str, code: &str, subject: &str) {
     assert!(
         found.iter().any(|(found, detail)| found == code
             && detail.contains(subject)
-            && detail.contains("RISC-V64 M1")),
+            && detail.contains("RISC-V64 M2")),
         "expected {code} naming {subject}: {found:?}"
     );
 }
@@ -325,13 +330,27 @@ func @both(%arg0: bits<128>, %arg1: bits<32>, %arg2: mem<all>, %arg3: world) -> 
 }
 ";
 
+/// Nine values that need nine result registers.
+fn nine_results() -> String {
+    let types = ["bits<32>"; 9].join(", ");
+    let values = ["%v0"; 9].join(", ");
+    format!(
+        "func @nine(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> ({types}, mem<all>, world) cc = target_default\n    EFFECTS_NONE\n{{\n^entry(%v0: bits<32>, %v1: mem<all>, %v2: world):\n    ret {values}, %v1, %v2\n}}\n"
+    )
+}
+
+/// Compiler-internal functions return up to eight values in `a0` to `a7`; C
+/// signatures need only two, so the convention for the others does not meet
+/// GCC. More than eight are refused.
 #[test]
-fn more_result_registers_than_a0_and_a1_are_refused() {
+fn up_to_eight_result_registers_are_admitted_and_more_are_refused() {
     for text in [THREE_RESULTS, PAIR_AND_WORD] {
-        let found = refusals(text);
-        assert!(found.iter().any(|(code, _)| code == "E4013"), "{found:?}");
+        assert!(lowers(text), "{text}");
         assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
     }
+    let text = nine_results();
+    let found = refusals(&text);
+    assert!(found.iter().any(|(code, _)| code == "E4013"), "{found:?}");
 }
 
 const FLOATING: &str = "\
@@ -353,13 +372,26 @@ func @first(%arg0: bits<32>, ..., %arg1: mem<all>, %arg2: world) -> (bits<32>, m
 }
 ";
 
-const RECORD: &str = "\
-func @take(%arg0: ptr<generic> byval(8, 8), %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+/// A record that LP64D may pass in a floating-point register.
+const FLOATING_RECORD: &str = "\
+func @take(%arg0: ptr<generic> byval(16, 8, hfa=2xf64), %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
     EFFECTS_NONE
 {
 ^entry(%v0: ptr<generic>, %v1: mem<all>, %v2: world):
     %v3 = const.bits<32> 0
     ret %v3, %v1, %v2
+}
+";
+
+/// Integer records: one word, two words, an aligned pair and a record
+/// result that goes through the hidden pointer.
+const RECORDS: &str = "\
+func @take(%arg0: ptr<generic> byval(8, 8), %arg1: ptr<generic> byval(24, 8), %arg2: ptr<generic> byval(16, 16), %arg3: ptr<generic> sret(24, 8), %arg4: mem<all>, %arg5: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: ptr<generic>, %v1: ptr<generic>, %v2: ptr<generic>, %v3: ptr<generic>, %v4: mem<all>, %v5: world):
+    %v6 = const.bits<32> 0
+    ret %v6, %v4, %v5
 }
 ";
 
@@ -385,24 +417,34 @@ func @leaf(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all
 ";
 
 #[test]
-fn forms_outside_m1_are_refused_by_name() {
+fn forms_outside_m2_are_refused_by_name() {
     assert_refused(FLOATING, "E4009", "floating point");
     assert_refused(VARIADIC, "E4009", "varargs");
-    assert_refused(RECORD, "E4009", "record");
-    assert_refused(GLOBAL, "E4009", "global data");
-    let protected = LEAF.replacen("target_default", "target_default stack_protect", 1);
-    assert_refused(&protected, "E4009", "stack protector");
+    assert_refused(FLOATING_RECORD, "E4009", "records with floating-point");
     let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
     assert_refused(&patchable, "E4009", "patchable function entry");
     // The same functions lower for AArch64 Linux.
-    for text in [FLOATING, VARIADIC, RECORD, GLOBAL, &protected, &patchable] {
+    for text in [FLOATING, VARIADIC, FLOATING_RECORD, &patchable] {
         assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
     }
 }
 
-/// The details of the refusals that name a form outside M1; none when the
+/// Globals, integer records and the stack protector are inside M2.
+#[test]
+fn globals_integer_records_and_the_stack_protector_are_admitted() {
+    let protected = LEAF.replacen("target_default", "target_default stack_protect", 1);
+    for text in [GLOBAL, RECORDS, &protected] {
+        assert_eq!(
+            outside_m2(text, &CodegenOptions::default()),
+            Vec::<String>::new()
+        );
+        assert!(lowers(text), "{text}");
+    }
+}
+
+/// The details of the refusals that name a form outside M2; none when the
 /// native path emits the module.
-fn outside_m1(text: &str, options: &CodegenOptions) -> Vec<String> {
+fn outside_m2(text: &str, options: &CodegenOptions) -> Vec<String> {
     match compile_module_with_options(
         RISCV64,
         &module(text),
@@ -414,14 +456,14 @@ fn outside_m1(text: &str, options: &CodegenOptions) -> Vec<String> {
         Err(NativeStop::Lowering(refusals)) => refusals
             .into_iter()
             .map(|refusal| refusal.detail)
-            .filter(|detail| detail.contains("outside RISC-V64 M1"))
+            .filter(|detail| detail.contains("outside RISC-V64 M2"))
             .collect(),
         Err(other) => panic!("expected a named refusal: {other:?}"),
     }
 }
 
 fn compile_refusals(options: &CodegenOptions) -> Vec<String> {
-    outside_m1(LEAF, options)
+    outside_m2(LEAF, options)
 }
 
 /// A word in a 4-byte-aligned frame slot and a word at offset 1 of a packed
@@ -468,21 +510,15 @@ func @get(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>
 ";
 
 #[test]
-fn aligned_frame_accesses_are_admitted_and_unaligned_ones_refused() {
+fn frame_accesses_are_admitted_at_every_alignment() {
     let options = CodegenOptions::default();
-    assert_eq!(outside_m1(FRAME_WORDS, &options), Vec::<String>::new());
-    assert_eq!(outside_m1(CALLS, &options), Vec::<String>::new());
-    let details = outside_m1(PACKED_WORD, &options);
-    assert!(
-        details
-            .iter()
-            .any(|detail| detail.contains("unaligned accesses")),
-        "{details:?}"
-    );
+    for text in [FRAME_WORDS, CALLS, PACKED_WORD] {
+        assert_eq!(outside_m2(text, &options), Vec::<String>::new());
+    }
 }
 
 #[test]
-fn code_generation_options_outside_m1_are_refused_by_name() {
+fn code_generation_options_outside_m2_are_refused_by_name() {
     type Setting = fn(&mut CodegenOptions);
     let cases: [(&str, Setting); 8] = [
         ("function sections", |o| o.function_sections = true),
@@ -509,7 +545,7 @@ fn code_generation_options_outside_m1_are_refused_by_name() {
         assert!(
             details
                 .iter()
-                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M1")),
+                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M2")),
             "{subject}: {details:?}"
         );
     }
@@ -531,5 +567,53 @@ fn an_admitted_function_has_only_general_registers() {
                 assert!(!reg.class.is_simd(), "@{}: {reg}", function.name);
             }
         }
+    }
+}
+
+/// The verifier rejects what the allocator never produces: a value that lives
+/// across a call in a caller-saved register, in a register that an expansion
+/// writes or in the register of another live value.
+#[test]
+fn the_verifier_rejects_clobbers_scratch_registers_and_overlaps() {
+    let module = module(CALLS);
+    let lowered = lower_module_for(RISCV64, &module, &|name| name == "ext").unwrap();
+    let caller = function(&lowered.functions, "caller");
+    let destroyed = checked_out_of_ssa(caller, true).expect("valid EvoMIR");
+    let allocated = allocate_for(RISCV64, &destroyed).expect("allocation");
+    verify_allocation_for(RISCV64, &allocated).expect("the allocation itself is valid");
+    // s1 and s2 to s11 hold what lives across a call.
+    let callee_saved = [9_u8, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27];
+    let held: Vec<(u32, u8)> = allocated
+        .assignment
+        .iter()
+        .filter(|(_, number)| callee_saved.contains(number))
+        .map(|(id, number)| (*id, *number))
+        .collect();
+    assert!(!held.is_empty(), "@caller keeps a value across a call");
+    for (id, _) in &held {
+        // t6 is caller-saved and free; t0 and t1 are the expansion scratch,
+        // and t2 holds the software flags.
+        for (register, why) in [
+            (31, "clobbered by the call"),
+            (5, "t0"),
+            (6, "t1"),
+            (7, "t2"),
+        ] {
+            let mut wrong = allocated.clone();
+            wrong.assignment.insert(*id, register);
+            assert!(
+                verify_allocation_for(RISCV64, &wrong).is_err(),
+                "v{id} in x{register} ({why}) was accepted"
+            );
+        }
+    }
+    // Two values that live at once cannot share a register.
+    if let [(first, _), (second, number), ..] = held[..] {
+        let mut wrong = allocated.clone();
+        wrong.assignment.insert(first, number);
+        assert!(
+            verify_allocation_for(RISCV64, &wrong).is_err(),
+            "v{first} and v{second} in x{number} were accepted"
+        );
     }
 }

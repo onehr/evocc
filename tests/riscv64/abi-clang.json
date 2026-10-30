@@ -129,6 +129,44 @@
       "expect": {
         "stdout_file": "abi/saved.expected"
       }
+    },
+    {
+      "name": "records-clang-callee",
+      "units": [
+        {
+          "path": "abi/records_callee.c",
+          "compiler": "clang"
+        },
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
+    },
+    {
+      "name": "records-clang-driver",
+      "units": [
+        "abi/records_callee.c",
+        {
+          "path": "abi/records_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
     }
   ]
 }

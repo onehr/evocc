@@ -146,3 +146,21 @@ pub fn excerpt(text: &str, limit: usize) -> &str {
     }
     &text[..end]
 }
+
+/// A case with arguments for the link step, such as `-static-pie`.
+pub fn case_linked(
+    name: &str,
+    (units, headers): (&[String], &[String]),
+    link_flags: &[&str],
+    expect: &str,
+) -> String {
+    let headers: Vec<String> = headers.iter().map(|header| json(header)).collect();
+    let flags: Vec<String> = link_flags.iter().map(|flag| json(flag)).collect();
+    format!(
+        "{{\"name\": {}, \"units\": [{}], \"headers\": [{}], \"link_flags\": [{}], \"timeout\": 20, \"expect\": {expect}}}",
+        json(name),
+        units.join(", "),
+        headers.join(", "),
+        flags.join(", ")
+    )
+}
