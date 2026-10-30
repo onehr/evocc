@@ -1,0 +1,58 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Integer ABI cross-calls. GCC 14 compiles both units.",
+  "cases": [
+    {
+      "name": "args-gcc",
+      "units": [
+        "abi/args_callee.c",
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "narrow-gcc",
+      "units": [
+        "abi/narrow_callee.c",
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "wide-gcc",
+      "units": [
+        "abi/wide_callee.c",
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "saved-gcc",
+      "units": [
+        "abi/saved_callee.c",
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    }
+  ]
+}
