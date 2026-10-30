@@ -162,3 +162,48 @@ fn a_checked_trap_is_sigtrap_and_main_returning_133_is_exit_133() {
         panic!("{}", lane::excerpt(&output, 20_000));
     }
 }
+
+/// A call that returns twice. `kept` and `env` live across `setjmp`, so the
+/// second return must see the values of the first (design Section 4.8, `Bl`).
+/// `setjmp` and `longjmp` come from the C library.
+const RETURNS_TWICE: &str = "int setjmp(long *) __attribute__((returns_twice));\n\
+    void longjmp(long *, int) __attribute__((noreturn));\n\
+    static int jump(long *env, int value) { longjmp(env, value); }\n\
+    int main(int argc, char **argv) {\n\
+        (void)argv;\n\
+        long env[64];\n\
+        int kept = argc + 41;\n\
+        int again = setjmp(env);\n\
+        if (again == 0) jump(env, 7);\n\
+        return kept + again;\n\
+    }\n";
+
+#[test]
+fn a_call_that_returns_twice_keeps_its_live_values() {
+    if let Some(reason) = lane::unavailable() {
+        println!("skipped={reason}");
+        return;
+    }
+    let lane = lane::Lane::new("returns-twice");
+    let path = lane.dir.join("twice.c");
+    std::fs::write(&path, RETURNS_TWICE).unwrap();
+    let text = assembly(&path);
+    assert!(text.contains("    call setjmp\n"), "{text}");
+    let unit = lane.write("twice.s", &text);
+    // argc is 1 and `again` is 7 after the jump: 42 + 7.
+    let cases: Vec<String> = ["gnu", "llvm"]
+        .iter()
+        .map(|assembler| {
+            lane::case(
+                &format!("twice-{assembler}"),
+                &[lane::unit(&unit, assembler, true)],
+                &[],
+                "{\"exit\": 49}",
+                10,
+            )
+        })
+        .collect();
+    if let Err(output) = lane.run(&cases) {
+        panic!("{}", lane::excerpt(&output, 20_000));
+    }
+}

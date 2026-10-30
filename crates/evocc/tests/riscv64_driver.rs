@@ -459,3 +459,43 @@ fn riscv64_headers_come_from_a_riscv64_root_only() {
         riscv64.canonicalize().unwrap().display()
     )));
 }
+
+/// The checkout's exported sysroot (`tools/export-sysroot.sh --target
+/// riscv64-unknown-linux-gnu`) serves the C library and GCC headers to a
+/// binary that runs from the checkout. The tree is not tracked, so the test
+/// stops when it is absent.
+#[test]
+fn the_exported_riscv64_sysroot_serves_the_system_headers() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../sysroot/riscv64-unknown-linux-gnu")
+        .canonicalize()
+        .ok()
+        .filter(|root| root.join("usr/include/stdio.h").is_file());
+    let Some(root) = root else {
+        println!("skipped=the RISC-V64 sysroot is not exported");
+        return;
+    };
+    let source = "#include <stddef.h>\n#include <limits.h>\n#include <stdint.h>\n\
+                  #include <stdio.h>\n\
+                  size_t size = sizeof(long);\nint largest = INT_MAX;\n\
+                  int64_t wide = INT64_MIN;\nint (*print)(const char *, ...) = printf;\n";
+    let output = run(&["-E", "-v", TARGET, "/dev/stdin"], source);
+    let stderr = text(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(&format!("Sysroot: {}", root.display())),
+        "{stderr}"
+    );
+    // The tail is the four declarations of the source, after every header.
+    let stdout = text(&output.stdout);
+    let tail = stdout
+        .split("extern int __overflow(FILE*,int);")
+        .last()
+        .unwrap();
+    assert_eq!(
+        tail.split_whitespace().collect::<String>(),
+        "size_tsize=sizeof(long);intlargest=0x7fffffff;\
+         int64_twide=(-9223372036854775807L-1);int(*print)(constchar*,...)=printf;"
+    );
+    assert!(stdout.contains("extern int printf(const char*__restrict __format,...);"));
+}
