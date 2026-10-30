@@ -375,28 +375,13 @@ impl<'a> FunctionLowerer<'a> {
         for (index, expected) in parameter_types.iter().enumerate() {
             let mark = if index >= fixed_parameter_count && self.is_aggregate_type(expected.source)
             {
-                let layout = self
-                    .target
-                    .layout_of(self.unit.types(), expected.source)
-                    .map_err(|source| LowerError::Layout {
-                        ty: expected.source,
-                        span,
-                        source,
-                    })?;
-                ParamMark::ByVal(RecordShape {
-                    size: layout.size_bytes,
-                    align: layout.align_bytes,
-                    vector: homogeneous_vector_aggregate(
-                        self.unit.types(),
-                        self.target,
-                        expected.source,
-                    ),
-                    floating: evocc_chir::homogeneous_floating_aggregate(
-                        self.unit.types(),
-                        self.target,
-                        expected.source,
-                    ),
-                })
+                ParamMark::ByVal(mark_shape(
+                    self.unit.types(),
+                    self.target,
+                    expected.source,
+                    span,
+                    false,
+                )?)
             } else {
                 ParamMark::None
             };

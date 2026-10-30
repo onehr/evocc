@@ -8,8 +8,12 @@ use evocc_types::{canonical_marks, AddressSpace, EvoIRType, ParamMark, RecordSha
 use crate::{
     validate_module, validate_section9_bytes, Block, BlockArg, BlockId, CmpOp, EffectSummary,
     ExternalObject, Function, FunctionDeclaration, FunctionParam, GlobalKind, GlobalObject,
-    GlobalVisibility, Inst, Linkage, Module, SymbolAlias, TrapReason, UbReason, Value,
+    GlobalVisibility, Inst, Linkage, Module, TrapReason, UbReason, Value,
 };
+
+mod lp64d;
+mod symbols;
+use symbols::{parse_alias, parse_linkage, parse_visibility};
 
 type BinaryConstructor = fn(Value, Value, Value) -> Inst;
 
@@ -510,47 +514,6 @@ impl ModuleParser<'_> {
             insts,
             terminator,
         })
-    }
-}
-
-fn parse_linkage(cursor: &mut Cursor<'_>) -> ParseResult<Linkage> {
-    if cursor.at(" linkage=weak") {
-        cursor.expect(" linkage=weak")?;
-        Ok(Linkage::Weak)
-    } else {
-        Ok(Linkage::Strong)
-    }
-}
-
-fn parse_alias(line: &str) -> ParseResult<SymbolAlias> {
-    let mut cursor = Cursor::new(line);
-    cursor.expect("alias @")?;
-    let name = cursor.ident()?.to_owned();
-    cursor.expect(" = @")?;
-    let target = cursor.ident()?.to_owned();
-    let visibility = parse_visibility(&mut cursor)?;
-    let linkage = parse_linkage(&mut cursor)?;
-    cursor.finish()?;
-    Ok(SymbolAlias {
-        name,
-        target,
-        visibility,
-        linkage,
-    })
-}
-
-fn parse_visibility(cursor: &mut Cursor<'_>) -> ParseResult<GlobalVisibility> {
-    if cursor.at(" visibility=internal") {
-        cursor.expect(" visibility=internal")?;
-        Ok(GlobalVisibility::Internal)
-    } else if cursor.at(" visibility=hidden") {
-        cursor.expect(" visibility=hidden")?;
-        Ok(GlobalVisibility::Hidden)
-    } else if cursor.at(" visibility=protected") {
-        cursor.expect(" visibility=protected")?;
-        Ok(GlobalVisibility::Protected)
-    } else {
-        Ok(GlobalVisibility::External)
     }
 }
 
@@ -2639,12 +2602,14 @@ impl<'a> Cursor<'a> {
             } else {
                 None
             };
+            let lp64d = self.lp64d()?;
             self.expect(")")?;
             let shape = RecordShape {
                 size,
                 align,
                 vector,
                 floating,
+                lp64d,
             };
             if !shape.valid() {
                 return Err(ModuleParseError::Invalid("invalid record ABI shape".into()));

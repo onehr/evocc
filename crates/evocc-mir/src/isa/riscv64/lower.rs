@@ -679,11 +679,10 @@ impl Scan<'_> {
     }
 }
 
-/// Whether a record mark names a record that LP64D may pass in a floating
-/// register or that is a vector aggregate. The marks carry no field list, so
-/// the front end refuses a record with a floating member that is not an HFA
-/// (E3049); the shapes below are the ones it labels.
+/// Whether a record mark names a record that LP64D passes in a floating
+/// register, or an AArch64 aggregate that the RISC-V64 front end never marks.
 fn floating_record(mark: &ParamMark) -> bool {
-    mark.shape()
-        .is_some_and(|shape| shape.floating.is_some() || shape.vector.is_some())
+    mark.shape().is_some_and(|shape| {
+        shape.floating.is_some() || shape.vector.is_some() || shape.lp64d.is_some()
+    })
 }

@@ -243,20 +243,7 @@ impl<'a> FunctionLowerer<'a> {
                 if !evocc_chir::is_integer_variadic_record(self.unit.types(), self.target, ty) {
                     return Err(LowerError::VarArgs { span });
                 }
-                let layout = self
-                    .target
-                    .layout_of(self.unit.types(), ty)
-                    .map_err(|source| LowerError::Layout { ty, span, source })?;
-                record_shape = Some(RecordShape {
-                    size: layout.size_bytes,
-                    align: layout.align_bytes,
-                    vector: homogeneous_vector_aggregate(self.unit.types(), self.target, ty),
-                    floating: evocc_chir::homogeneous_floating_aggregate(
-                        self.unit.types(),
-                        self.target,
-                        ty,
-                    ),
-                });
+                record_shape = Some(mark_shape(self.unit.types(), self.target, ty, span, false)?);
                 let origin = self.synthetic_origin()?;
                 Some(ExprValue {
                     value: self.emit_alloca(ty, span, origin, state)?,

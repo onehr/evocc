@@ -10,6 +10,8 @@ use evocc_evoir::{
 use evocc_types::{AddressSpace, EvoIRType, ParamMark, RecordShape, Region};
 
 const MANIFEST: &str = include_str!("../../../tests/contracts/day8-section9-coverage.txt");
+// Keys of fields added after that manifest was sealed.
+const ADDITIONS: &str = include_str!("../../../tests/contracts/section9-coverage-additions.txt");
 
 #[path = "support/instruction_values.rs"]
 mod instruction_values;
@@ -79,6 +81,7 @@ fn sentinel_types() -> Vec<EvoIRType> {
                     align: 16,
                     vector: None,
                     floating: None,
+                    lp64d: None,
                 }),
                 ParamMark::None,
                 ParamMark::None,
@@ -133,6 +136,7 @@ fn sentinel_module() -> Module {
             count: 3,
         }),
         floating: None,
+        lp64d: None,
     });
     let mut module = Module {
         tls: vec![evocc_evoir::TlsSymbol {
@@ -341,8 +345,31 @@ fn sentinel_module() -> Module {
             count: 4,
             abi_align: 16,
         }),
+        lp64d: None,
     })];
     module.functions.push(hfa);
+    let mut lp64d = module.functions[0].clone();
+    lp64d.name = "sentinel_lp64d".into();
+    lp64d.params = vec![FunctionParam {
+        name: "lp64d".into(),
+        ty: EvoIRType::Ptr(AddressSpace::Generic),
+    }];
+    lp64d.param_marks = vec![ParamMark::ByVal(RecordShape {
+        lp64d: evocc_types::Lp64dPieces::new(&[
+            evocc_types::Lp64dPiece {
+                offset: 0,
+                float: true,
+                bits: 32,
+            },
+            evocc_types::Lp64dPiece {
+                offset: 4,
+                float: false,
+                bits: 32,
+            },
+        ]),
+        ..RecordShape::new(8, 4)
+    })];
+    module.functions.push(lp64d);
     module
 }
 
@@ -998,10 +1025,23 @@ fn structural_schema(module: &Module) -> BTreeSet<&'static str> {
                 align,
                 vector,
                 floating,
+                lp64d,
             }) = mark.shape()
             {
                 let _ = (size, align);
                 keys.insert("RecordShape(size,align,vector,floating)");
+                if let Some(pieces) = lp64d {
+                    keys.insert("RecordShape.lp64d");
+                    for evocc_types::Lp64dPiece {
+                        offset,
+                        float,
+                        bits,
+                    } in pieces.iter()
+                    {
+                        let _ = (offset, float, bits);
+                        keys.insert("Lp64dPiece(offset,float,bits)");
+                    }
+                }
                 if let Some(evocc_types::FloatAggregate {
                     kind,
                     count,
@@ -1182,6 +1222,7 @@ fn enum_schema_keys() -> BTreeSet<&'static str> {
             align: 16,
             vector: None,
             floating: None,
+            lp64d: None,
         }),
         ParamMark::SignExtend,
     ];
@@ -1279,7 +1320,7 @@ fn enum_schema_keys() -> BTreeSet<&'static str> {
 
 fn parse_manifest() -> BTreeMap<&'static str, &'static str> {
     let mut entries = BTreeMap::new();
-    for (line_number, line) in MANIFEST.lines().enumerate() {
+    for (line_number, line) in MANIFEST.lines().chain(ADDITIONS.lines()).enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }

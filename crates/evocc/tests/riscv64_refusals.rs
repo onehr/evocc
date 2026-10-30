@@ -90,29 +90,28 @@ fn source_forms_outside_m2_are_refused_by_name() {
     }
 }
 
-/// A record with a floating-point member crosses a call only from M3. The
-/// front end names it, since the record marks carry no field list.
+/// A record that LP64D passes in floating-point registers crosses a call only
+/// from M3. The front end marks its pieces and the scan names the mark.
 #[test]
-fn records_with_floating_members_are_refused_where_they_cross_a_call() {
+fn records_in_floating_point_registers_are_refused_by_name() {
     for source in [
         "struct mix { double d; long l; };\nlong take(struct mix m) { return m.l; }",
         "struct pair { float a, b; };\nstruct pair make(float x) { struct pair p = { x, x }; return p; }",
-        "union num { double d; long l; };\nlong take(union num n) { return n.l; }",
     ] {
-        let output = compile(&[], source);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{source}: {stderr}");
-        assert!(output.stdout.is_empty(), "{source}: assembly was written");
-        assert!(
-            stderr.contains("E3049") && stderr.contains("floating-call-interface"),
-            "{source}: {stderr}"
+        assert_refused(
+            &[],
+            source,
+            "E4009",
+            "records with floating-point or vector members",
         );
     }
-    // An integer record and a pointer to a record with a floating member are
-    // inside M2.
+    // A record in integer registers, a union with a floating member and a
+    // pointer to a record are inside M2.
     for source in [
         "struct ints { long a, b, c; };\nstruct ints make(long x) { struct ints r = { x, x, x }; return r; }",
         "struct mix { double d; long l; };\nlong take(struct mix *m) { return m->l; }",
+        "union num { double d; long l; };\nlong take(union num n) { return n.l; }",
+        "struct three { float a, b, c; };\nlong take(struct three t) { return (long)sizeof t; }",
     ] {
         assert!(compile(&[], source).status.success(), "{source}");
     }
