@@ -167,6 +167,114 @@
       "expect": {
         "stdout_file": "abi/records.expected"
       }
+    },
+    {
+      "name": "floats-clang-callee",
+      "units": [
+        {
+          "path": "abi/floats_callee.c",
+          "compiler": "clang"
+        },
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "floats-clang-driver",
+      "units": [
+        "abi/floats_callee.c",
+        {
+          "path": "abi/floats_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "varargs-clang-callee",
+      "units": [
+        {
+          "path": "abi/varargs_callee.c",
+          "compiler": "clang"
+        },
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "varargs-clang-driver",
+      "units": [
+        "abi/varargs_callee.c",
+        {
+          "path": "abi/varargs_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "mixed-clang-callee",
+      "units": [
+        {
+          "path": "abi/mixed_callee.c",
+          "compiler": "clang"
+        },
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
+    },
+    {
+      "name": "mixed-clang-driver",
+      "units": [
+        "abi/mixed_callee.c",
+        {
+          "path": "abi/mixed_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
     }
   ]
 }

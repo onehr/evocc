@@ -69,6 +69,51 @@
       "expect": {
         "stdout_file": "abi/records.expected"
       }
+    },
+    {
+      "name": "floats-gcc",
+      "units": [
+        "abi/floats_callee.c",
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "varargs-gcc",
+      "units": [
+        "abi/varargs_callee.c",
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "mixed-gcc",
+      "units": [
+        "abi/mixed_callee.c",
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
     }
   ]
 }
