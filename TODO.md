@@ -169,8 +169,8 @@ through x86-64 and RISC-V, apart from named fixes.
     `long double` access needs a decision, because GCC 14 and Clang 19 order its two halves
     differently. A binary16 at a function boundary needs a NaN-boxed floating-point register.
     An `asm` with a register clobber or a register variable needs RISC-V names in the EvoIR
-    vocabulary. The Lua, cJSON, zlib and SQLite lanes have no shared-object form. Exit: a named
-    test for each form that becomes admitted.
+    vocabulary. The Lua, cJSON, zlib and SQLite lanes have no shared-object form. `__alignof__` of
+    a function gives 4, and GCC 14 gives 2. Exit: a named test for each form that becomes admitted.
 - [ ] **V09 — Propose loop cutpoints automatically** — `LATER`, P1.
   `evo prove` makes the cutpoint proposal that a loop needs today by hand. The proposal stays
   untrusted. Exit: the `core-v1` pilot loops pass with no hand-written proposal.
