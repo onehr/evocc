@@ -208,6 +208,20 @@ class RunsAndReceipts(unittest.TestCase):
                 direct.require_free_space()
         self.assertIn("below 25 GiB", str(raised.exception))
 
+    def test_the_cross_build_is_told_the_revision_it_builds(self) -> None:
+        answers = {"rev-parse": "0123456789ab\n", "log": "2026-10-31\n"}
+
+        def git(argv, **_):
+            self.assertEqual(argv[:3], ["git", "-C", str(direct.ROOT)])
+            return subprocess.CompletedProcess(argv, 0, answers[argv[3]], "")
+
+        with mock.patch.object(direct, "run", side_effect=git), \
+                mock.patch.object(direct, "linker_wrapper", return_value=Path("/linker")):
+            environment = direct.build_environment()
+        self.assertEqual(environment["EVOCC_BUILD_COMMIT"], "0123456789ab")
+        self.assertEqual(environment["EVOCC_BUILD_DATE"], "2026-10-31")
+        self.assertEqual(environment["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"], "/linker")
+
     def test_the_container_gets_the_capability_for_binfmt_and_no_network(self) -> None:
         seen = {}
 

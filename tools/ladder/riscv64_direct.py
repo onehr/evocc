@@ -188,12 +188,28 @@ def linker_wrapper() -> Path:
     return wrapper
 
 
+def build_environment() -> dict[str, str]:
+    """The environment of the cross build.
+
+    The build script of the compiler watches the files of the git directory that
+    it finds. A linked worktree keeps its branch reference in the shared
+    directory, so a commit there leaves the watched files as they were and the
+    compiler would print the revision of an earlier build. The lane names the
+    revision, which makes a changed revision rebuild the compiler.
+    """
+    environment = dict(os.environ)
+    environment["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"] = str(linker_wrapper())
+    git = ["git", "-C", str(ROOT)]
+    environment["EVOCC_BUILD_COMMIT"] = run([*git, "rev-parse", "--short=12", "HEAD"]).stdout.strip()
+    environment["EVOCC_BUILD_DATE"] = run([*git, "log", "-1", "--format=%cs", "HEAD"]).stdout.strip()
+    return environment
+
+
 def linux_evocc(build: bool = True) -> Path:
     """The Linux ARM64 build of this repository's compiler, built when stale."""
     binary = ROOT / "target" / LINUX_TARGET / "release" / "evocc"
     if build:
-        environment = dict(os.environ)
-        environment["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"] = str(linker_wrapper())
+        environment = build_environment()
         built = subprocess.run(
             ["cargo", "build", "--release", "--offline", "--target", LINUX_TARGET, "-p", "evocc"],
             cwd=ROOT, env=environment, check=False)
