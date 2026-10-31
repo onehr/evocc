@@ -33,18 +33,19 @@ fn tag_workload(count: usize) -> Duration {
     started.elapsed()
 }
 
-fn best_of_three(count: usize) -> Duration {
-    (0..3)
+/// One sample takes about 500 microseconds, so a loaded host can preempt each of three.
+fn best_of_nine(count: usize) -> Duration {
+    (0..9)
         .map(|_| tag_workload(count))
         .min()
-        .expect("three samples are non-empty")
+        .expect("nine samples are non-empty")
 }
 
 #[test]
 fn tag_declaration_and_resolution_scale_near_linearly() {
     let _ = tag_workload(32);
-    let small = best_of_three(128);
-    let large = best_of_three(512);
+    let small = best_of_nine(128);
+    let large = best_of_nine(512);
     eprintln!("tag-lookup-elapsed: small={small:?} large={large:?}");
 
     assert!(
