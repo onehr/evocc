@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.5.0** | **Pinned ground truth**
+**Revision 3.7.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -4820,11 +4820,14 @@ A bit-field contributes `integer` to each eightbyte containing its bits.
 Zero-width bit-fields and zero-sized members contribute no class.
 An unaligned member is one whose offset is not a multiple of its type's
 ABI alignment, without a typedef alignment adjustment; bit-fields do not
-impose this check. On `x86_64-unknown-linux-gnu` and
-`riscv64-unknown-linux-gnu`, an unnamed bit-field does not raise record
-alignment. On these two targets, an explicit member alignment sets the bit
-position of a bit-field. On these two targets, a packed or unnamed union
-bit-field occupies its width rounded up to bytes, before record tail padding.
+impose this check.
+
+On every target, an explicit member alignment sets the bit position of a
+bit-field, and a packed or unnamed union bit-field occupies its width rounded
+up to bytes, before record tail padding. An unnamed bit-field raises the
+alignment of its record on `aarch64-unknown-linux-gnu` only. On
+`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and
+`riscv64-unknown-linux-gnu` it does not.
 
 **RISC-V64 record marks.** On `riscv64-unknown-linux-gnu` the front end writes
 no `hfa`, `hva` or `sysv` key. A named record parameter or result carries
@@ -9191,6 +9194,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.7.0, 2026-11-01.** On `aarch64-apple-darwin` an unnamed bit-field no longer raises record alignment. On both AArch64 targets an explicit member alignment sets the bit position of a bit-field, and a packed or unnamed union bit-field takes its width in bytes, as on the two other targets (10.1.3). Apple clang 21 lays out the Darwin records so, and GCC 14 and Clang 19 the Linux records. Of the 30 probe shapes of `crates/evocc/tests/bit_field_layout.rs`, 13 agreed on Darwin and 26 on AArch64 Linux before the change; all 30 agree on each of the four targets after it. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.5.0, 2026-10-31.** The replay of a certificate and the check of its extraction map move from `evocc-proofcheck` to the crate `evocc-replay`, which depends on `evocc-proof` only and which the producer does not share (11.5, 11.7). The registries, the certificate format, the exit statuses and the verdicts of the checker do not change. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
 

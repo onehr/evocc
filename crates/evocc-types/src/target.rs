@@ -421,12 +421,6 @@ impl Isa {
             (Self::X86_64, false) => "mfence",
         }
     }
-
-    /// Whether an unnamed bit-field raises the alignment of its record. GCC 14
-    /// sets `TARGET_ALIGN_ANON_BITFIELD` on AArch64 and on no other target.
-    pub const fn anonymous_bit_fields_align(self) -> bool {
-        matches!(self, Self::Aarch64)
-    }
 }
 
 impl RecordShape {
@@ -520,6 +514,13 @@ impl TargetPlatform {
         }
     }
 
+    /// Whether an unnamed bit-field raises the alignment of its record. GCC 14
+    /// and Clang 19 do so on AArch64 Linux. Apple clang on Darwin, and both
+    /// compilers on x86-64 and RISC-V64, do not (EvoIR 10.1.3).
+    pub const fn anonymous_bit_fields_align(self) -> bool {
+        matches!(self, Self::Aarch64UnknownLinuxGnu)
+    }
+
     pub const fn operating_system(self) -> OperatingSystem {
         match self {
             Self::Aarch64UnknownLinuxGnu
@@ -570,6 +571,10 @@ impl TargetDataLayout {
 
     pub const fn isa(&self) -> Isa {
         self.platform.isa()
+    }
+
+    pub const fn anonymous_bit_fields_align(&self) -> bool {
+        self.platform.anonymous_bit_fields_align()
     }
 
     pub const fn anonymous_arguments_on_stack(&self) -> bool {

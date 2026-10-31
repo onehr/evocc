@@ -2111,7 +2111,7 @@ impl<'a> LayoutContext<'a> {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let packed = attributes.packed || field.layout.packed;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                if self.target.isa().anonymous_bit_fields_align() || field.name.is_some() {
+                if self.target.anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }
                 if spec.width_bits == 0 && field.name.is_some() {
@@ -2130,8 +2130,8 @@ impl<'a> LayoutContext<'a> {
                     .size_bytes
                     .checked_mul(8)
                     .ok_or(LayoutError::ArithmeticOverflow)?;
-                // The AArch64 layout does not apply `aligned` to a bit-field.
-                if self.target.isa() != Isa::Aarch64 && field.layout.aligned.is_some() {
+                // An explicit alignment sets the bit position on every target.
+                if field.layout.aligned.is_some() {
                     cursor_bits =
                         checked_align_up(cursor_bits, u64::from(effective_layout.align_bytes) * 8)?;
                 }
@@ -2275,9 +2275,9 @@ impl<'a> LayoutContext<'a> {
             if let Some(spec) = field.bit_field {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                let compact = self.target.isa() != Isa::Aarch64
-                    && (field.name.is_none() || attributes.packed || field.layout.packed);
-                if self.target.isa().anonymous_bit_fields_align() || field.name.is_some() {
+                // A packed or unnamed member takes its width in bytes.
+                let compact = field.name.is_none() || attributes.packed || field.layout.packed;
+                if self.target.anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }
                 if spec.width_bits == 0 && field.name.is_some() {
