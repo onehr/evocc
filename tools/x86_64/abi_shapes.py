@@ -17,6 +17,7 @@ SCALARS = [
     ("ulong", "unsigned long", ["0", "9223372036854775808UL", "18446744073709551615UL"]),
     ("ll", "long long", ["(-9223372036854775807LL-1)", "-1", "9223372036854775807LL"]),
     ("ull", "unsigned long long", ["0", "18446744073709551615ULL"]),
+    ("signed_pair", "__int128", ["-((__int128)1<<126)-((__int128)1<<126)", "-1", "0", "(((__int128)1<<126)-1)+((__int128)1<<126)"]),
     ("pair", "unsigned __int128", ["0", "((unsigned __int128)1<<127)", "~(unsigned __int128)0"]),
 ]
 
@@ -45,6 +46,18 @@ def sources():
         reference += [f"long ref_args{count}({params}) {{ return {expression}; }}"]
         declarations += [f"extern long ev_args{count}({params});", f"extern int through_args{count}(void);"]
         checks += [f'if(ev_args{count}({values})!={expected} || through_args{count}()) {{ puts("FAIL arity {count}"); failed=1; }}']
+    for count in range(1, 5):
+        params = ",".join([*(f"long a{i}" for i in range(count)), "unsigned __int128 pair"])
+        wide = "(((unsigned __int128)0xfedcba9876543210UL<<64)|0x123456789abcdefUL)"
+        values = ",".join([*(str(i + 1) for i in range(count)), wide])
+        expression = "+".join(["pair", *(f"a{i}" for i in range(count))])
+        expected = f"({wide}+{sum(range(1, count + 1))})"
+        subject += [f"unsigned __int128 ev_pair{count}({params}) {{ return {expression}; }}",
+                    f"extern unsigned __int128 ref_pair{count}({params});",
+                    f"int through_pair{count}(void) {{ return ref_pair{count}({values})!={expected}; }}"]
+        reference += [f"unsigned __int128 ref_pair{count}({params}) {{ return {expression}; }}"]
+        declarations += [f"extern unsigned __int128 ev_pair{count}({params});", f"extern int through_pair{count}(void);"]
+        checks += [f'if(ev_pair{count}({values})!={expected} || through_pair{count}()) {{ puts("FAIL pair position {count}"); failed=1; }}']
     subject += ["long *ev_ptr(long *p) { return p; }", "extern long *ref_ptr(long *);",
                 "int through_ptr(void) { long x=11; return ref_ptr(&x)!=&x; }",
                 "typedef long (*fn)(long); fn ev_fn(fn f) { return f; }",
