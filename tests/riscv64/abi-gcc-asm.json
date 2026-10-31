@@ -409,6 +409,50 @@
       "expect": {
         "stdout_file": "abi/tls.expected"
       }
+    },
+    {
+      "name": "cplx-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "assembler": "gnu",
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      }
+    },
+    {
+      "name": "cplx-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "assembler": "llvm",
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      }
     }
   ]
 }

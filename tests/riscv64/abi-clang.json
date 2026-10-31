@@ -409,6 +409,52 @@
       "expect": {
         "stdout_file": "abi/tls.expected"
       }
+    },
+    {
+      "name": "cplx-clang-callee",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "compiler": "clang",
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      }
+    },
+    {
+      "name": "cplx-clang-driver",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "flags": [
+            "-O0"
+          ]
+        },
+        {
+          "path": "abi/cplx_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      }
     }
   ]
 }

@@ -57,6 +57,7 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
         "bitfields",
         "lifecycle",
         "tls",
+        "cplx",
     ] {
         let callee = root.join(format!("tests/riscv64/abi/{shape}_callee.c"));
         let unit = lane.write(&format!("{shape}_callee.s"), &assembly(&callee));

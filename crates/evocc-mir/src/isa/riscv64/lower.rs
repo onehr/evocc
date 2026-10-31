@@ -773,13 +773,19 @@ pub(crate) fn widen_results(target: Target, lowerer: &mut Lowerer) {
 #[derive(Clone, Copy)]
 struct Form(&'static str, &'static str);
 
+/// Whether `operation` is a part of a binary128 complex product or quotient.
+fn complex_quad(operation: &evocc_evoir::FloatingInst) -> bool {
+    operation.is_complex_helper()
+        && evocc_evoir::floating_kind(&operation.result.ty) == Some(evocc_types::FloatKind::F128)
+}
+
 const HALF: Form = Form(
     "half-precision floating point",
     "RV64GC has no half-precision register",
 );
 const COMPLEX: Form = Form(
-    "complex multiplication and division",
-    "the libgcc helpers are not measured",
+    "complex long double multiplication and division",
+    "libgcc's __multc3 and __divtc3 return the result through memory",
 );
 const FLOATING_RECORDS: Form = Form(
     "records with floating-point or vector members",
@@ -940,8 +946,8 @@ impl Scan<'_> {
             self.types(block, index, &value.ty);
         }
         let form = match inst {
-            Inst::Floating(operation) if operation.is_complex_helper() => COMPLEX,
-            Inst::StrictFloating(operation) if operation.instruction.is_complex_helper() => COMPLEX,
+            Inst::Floating(operation) if complex_quad(operation) => COMPLEX,
+            Inst::StrictFloating(operation) if complex_quad(&operation.instruction) => COMPLEX,
             Inst::Floating(_) | Inst::StrictFloating(_) => return,
             Inst::Vector(_) => return self.refuse(E4002, block, index, VECTORS),
             // An `asm goto` has no expansion: its edges need the allocator.

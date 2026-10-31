@@ -565,6 +565,72 @@
         "stdout_file": "abi/tls.expected"
       },
       "mode": "shared"
+    },
+    {
+      "name": "cplx-gcc",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      }
+    },
+    {
+      "name": "cplx-gcc-pie",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "cplx-gcc-shared",
+      "units": [
+        {
+          "path": "abi/cplx_callee.c",
+          "shared": true,
+          "flags": [
+            "-O0"
+          ]
+        },
+        "abi/cplx_driver.c"
+      ],
+      "headers": [
+        "abi/cplx.h"
+      ],
+      "link_flags": [
+        "-lm"
+      ],
+      "expect": {
+        "stdout_file": "abi/cplx.expected"
+      },
+      "mode": "shared"
     }
   ]
 }
