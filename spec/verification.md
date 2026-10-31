@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.0.2** | **Pinned ground truth**
+**Revision 2.0.3** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -86,11 +86,28 @@ source tree with the entry and its direct-call closure, callees first; each pipe
 exactly one selected entry (`Pipeline.selectEntry`). A selected internal function is retained
 through emission. Its argument domain must not be narrowed to constants from its C callers.
 Each function in the output must be an entry. A
-proposal is an untrusted file of loop cutpoints, `--proof-proposal=NAME=PATH`: `core-cutpoints-v1`
-or `-v2` (the entry) or `core-call-cutpoints-v1` (closure functions by symbol), with a budget from 1
-to 4096, read by `Core.Symbolic.readCutpoints` and `readCallCutpoints` (`Core/CutpointInput.lean`).
-Without a proposal, the request is finite, and a loop entry is rejected (exit 3). An undecodable
-proposal is unsupported (exit 4); the checker must not fall back to the finite request.
+proposal is an untrusted file of loop cutpoints: `core-cutpoints-v1` or `-v2` (the entry) or
+`core-call-cutpoints-v1` (closure functions by symbol), with a budget from 1 to 4096, read by
+`Core.Symbolic.readCutpoints` and `readCallCutpoints` (`Core/CutpointInput.lean`). Without a
+proposal, the request is finite, and a loop entry is rejected (exit 3). An undecodable proposal is
+unsupported (exit 4); the checker must not fall back to the finite request.
+
+`--proof-proposal=NAME=PATH` names the proposal file of an entry, and that file wins. For an entry
+with no file, the driver writes `inputs/proposal-NAME.json` if the lowering kept the head of a loop
+in the closure of the entry. The lowering records for each function the entry block and the head of
+each loop, with the key of each block parameter: a source local, the memory token or the world
+token. `crates/evocc/src/core_cutpoints.rs` numbers the sites as `Core.Symbolic.sourceSites` does,
+over the tree of `source-NAME.json`, and prints one row for the entry and one for each loop head.
+The proposal is `core-cutpoints-v1` or `-v2` if only the entry holds a loop head, and
+`core-call-cutpoints-v1` if a callee holds one. Its budget is 1024. A loop that the lowering removed
+has no row, and a closure with no loop head has no proposal. The checker decides a generated
+proposal as it decides a file.
+
+A row links a block parameter to a source local. A block parameter that holds the `uninitialized`
+value of a local with no value at the loop head has no local to link: the local has no initializer,
+or the source declares it after the loop. The row is incomplete, and the checker refuses the
+proposal. A loop under `if (0)` has no block and no row, and the checker refuses it with or without
+a proposal.
 
 ## 3. Semantics
 
@@ -419,7 +436,7 @@ The driver writes these files to `NEW_DIR/inputs/`; `ENTRY` is an entry, `NNN` a
 | File | Role | Content | Writer (Rust) | Reader (Lean) |
 |---|---|---|---|---|
 | `source-ENTRY.json` | `source` | Typed Core tree, `core-v1` | `core_export::export_core` (`crates/evocc/src/core_export.rs`) | `Core.Source.readProgram` (`Core/Source.lean`) |
-| `proposal-ENTRY.json` | `proposal` | Copy of the `--proof-proposal` file | `proof_required::export` | `Core.Symbolic.readCutpoints`, `readCallCutpoints` |
+| `proposal-ENTRY.json` | `proposal` | Copy of the `--proof-proposal` file, or the proposal of section 2.3 | `proof_required::export`, `proof_required::generated_proposals` (`crates/evocc/src/core_cutpoints.rs`) | `Core.Symbolic.readCutpoints`, `readCallCutpoints` |
 | `evoir.evo` | `ir` | EvoIR before the first step (`spec/evoir.md` section 9) | `evocc_evoir::render_module` | `Core.IR.Reader.readProgram` (`Core/IRReader.lean`) |
 | `rewrite-NNN.before.evo`, `rewrite-NNN.after.evo` | `before`, `after` | EvoIR before and after step `NNN` | `evocc_eqopt::ProofBundle` (`crates/evocc-eqopt/src/chain.rs`) | `Core.IR.Reader.readProgram` |
 | `rewrite-NNN.proof.evp` | `certificate` | `evp2` certificate (`spec/evoir.md` section 11.3) | `evocc_eqopt::ProofBundle` | `Rewrite.Reader.certificate` (`Rewrite/Certificate.lean`) |
@@ -608,6 +625,8 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.0.3 says that the driver writes the proposal of an entry with a loop when no file names the entry.
 
 Revision 2.0.2 adds the RISC-V64 target to that refusal.
 

@@ -190,6 +190,43 @@ $ jq '.checker_digest_pinned' proof-pinned/record.json
 true
 ```
 
+## Check a loop
+
+A loop has no fixed number of steps, so the checker cannot run it for every input. It needs one fact
+for the head of each loop: which variable of the C function each value of the EvoIR block holds.
+These facts are the *cutpoints*. EvoCC writes them for you, because the compiler knows which
+variable each block parameter holds. Make a file `loop.c`:
+
+```c
+int sum_to(int n) {
+    int total = 0;
+    for (int i = 1; i <= n; i++)
+        total += i;
+    return total;
+}
+```
+
+```console
+$ evo prove loop.c -o loop.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-29539-1793479670386606000/checked/record.json
+$ ln -s $TMPDIR/evo-proof-29539-1793479670386606000/checked proof-loop
+$ jq -r '.stages[] | .results[]?.report' proof-loop/record.json | head -n 1
+STAGE_ACCEPTED stage=source-to-evoir entry=sum_to route=loop scope=source-to-evoir
+$ cat proof-loop/inputs/proposal-sum_to.json
+["core-cutpoints-v1",1024,[
+  [0,"entry",[[1,"int",false,true]],[[0,1,"int"]]],
+  [2,"b1",[[3,"int",false,true],[2,"int",false,true],[1,"int",false,true]],[[5,2,"int"],[4,1,"int"],[3,3,"int"]]]
+]]
+```
+
+The first row is the entry of `sum_to`. The second row is the test of the `for` loop, in the block
+`b1`. A row lists the variables in scope, as `[symbol, type, const, has a value]`, and the block
+parameter that holds each variable, as `[parameter, symbol, type]`. The number `1024` bounds the
+steps of the check.
+
+The proposal is not trusted. The checker checks it, so a wrong proposal can make a check fail, but
+it cannot make a wrong result pass.
+
 ## See a refusal
 
 A refusal is a normal result. It means that a check did not succeed, so EvoCC publishes nothing.
@@ -218,44 +255,71 @@ $ ls proof-first
 ls: proof-first: No such file or directory
 ```
 
-A loop needs help. Make a file `loop.c`:
+A loop can still be refused. Make a file `unset.c`:
 
 ```c
-int sum_to(int n) {
-    int total = 0;
-    for (int i = 1; i <= n; i++)
-        total += i;
-    return total;
+int last(int n) {
+    int t;
+    for (int i = 0; i < n; i++)
+        t = i;
+    return n;
 }
 ```
 
 ```console
-$ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-loop \
-    --proof-checker="$(command -v evoir-sem)" --core-entry=sum_to -O0 -fno-builtin loop.c; echo "exit status $?"
-error: proof-required compilation refused: stage source-to-evoir for entry `sum_to` rejected: STAGE_REJECTED stage=source-to-evoir entry=sum_to no checked source-to-EvoIR correspondence; no output was written
+$ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-unset \
+    --proof-checker="$(command -v evoir-sem)" --core-entry=last -O0 -fno-builtin unset.c; echo "exit status $?"
+error: proof-required compilation refused: stage source-to-evoir for entry `last` rejected: STAGE_REJECTED stage=source-to-evoir entry=last no checked source-to-EvoIR correspondence; no output was written
   --> <command-line>:1:1
    |
- 1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-loop --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --core-entry=sum_to -O0 -fno-builtin loop.c
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: stage source-to-evoir for entry `sum_to` rejected: STAGE_REJECTED stage=source-to-evoir entry=sum_to no checked source-to-EvoIR correspondence; no output was written
+ 1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-unset --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --core-entry=last -O0 -fno-builtin unset.c
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: stage source-to-evoir for entry `last` rejected: STAGE_REJECTED stage=source-to-evoir entry=last no checked source-to-EvoIR correspondence; no output was written
    |
 exit status 3
-$ ls proof-loop proof-loop/checks
-proof-loop:
+$ ls proof-unset proof-unset/checks
+proof-unset:
 checks
 inputs
 
-proof-loop/checks:
-source-to-evoir-sum_to.err
-source-to-evoir-sum_to.out
+proof-unset/checks:
+source-to-evoir-last.err
+source-to-evoir-last.out
+$ cat proof-unset/inputs/proposal-last.json
+["core-cutpoints-v1",1024,[
+  [0,"entry",[[1,"int",false,true]],[[0,1,"int"]]],
+  [2,"b1",[[3,"int",false,true],[2,"int",false,false],[1,"int",false,true]],[[4,1,"int"],[3,3,"int"]]]
+]]
 ```
 
-`sum_to` is in the subset, but the Lean checker refused the first stage. A loop needs *cutpoints*:
-a statement of which values correspond at the head of each loop. You can give them in a proposal
-file with `--proof-proposal=sum_to=PATH`. The proposal is not trusted. The checker checks it, so a
-wrong proposal can make a check fail, but it cannot make a wrong result pass.
+`last` is in the subset, and EvoCC wrote a proposal, but the Lean checker refused the first stage.
+The local `t` has no value before the loop. The block of the loop head gets a parameter for `t` with
+the value `uninitialized`, and no variable of the C function holds that value. The row of `t` says
+`false` for "has a value" and has no link, so the row is incomplete, and the checker refuses it. The
+same happens to a variable that the source declares after the loop and uses after it. A loop under
+`if (0)` is also refused, because the compiler removes it and there is no block to name. After a
+refusal, `inputs/` and `checks/` stay for diagnosis, but there is no `output.s` and no
+`record.json`.
+
+To check a proposal of your own, pass `--proof-proposal=NAME=PATH` to `evocc`. The file replaces the
+proposal that EvoCC writes for `NAME`, and the checker decides it like any other. Here we change one
+link of the proposal of `sum_to`:
+
+```console
+$ sed 's/\[5,2,"int"\]/[5,1,"int"]/' proof-loop/inputs/proposal-sum_to.json > wrong.json
+$ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong-link \
+    --proof-checker="$(command -v evoir-sem)" --proof-proposal=sum_to=wrong.json \
+    --core-entry=sum_to -O0 -fno-builtin loop.c; echo "exit status $?"
+error: proof-required compilation refused: stage source-to-evoir for entry `sum_to` rejected: STAGE_REJECTED stage=source-to-evoir entry=sum_to no checked source-to-EvoIR correspondence; no output was written
+  --> <command-line>:1:1
+   |
+ 1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong-link --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --proof-proposal=sum_to=wrong.json --core-entry=sum_to -O0 -fno-builtin loop.c
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: stage source-to-evoir for entry `sum_to` rejected: STAGE_REJECTED stage=source-to-evoir entry=sum_to no checked source-to-EvoIR correspondence; no output was written
+   |
+exit status 3
+```
+
 [Section 2.3 of the verification contract](https://github.com/onehr/evocc/blob/main/spec/verification.md#23-entries-and-proposals)
-describes the format. After a refusal, `inputs/` and `checks/` stay for diagnosis, but there is no
-`output.s` and no `record.json`.
+describes the format of a proposal.
 
 A checker with the wrong digest does not run:
 
