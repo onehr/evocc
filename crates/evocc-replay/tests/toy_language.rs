@@ -1,14 +1,14 @@
 //! A second language on the generic replay: natural-number expressions.
 //!
-//! The module is a straight-line program. Each line is an input, a number, or an operator on two
-//! earlier lines. The language has one sort, `nat`, and the operators `add`, `mul`, `sub` and
-//! `div`, and `lt`, which has the sort `bool`. Its registry `nat.v1` has five rules. `div_mul` has a side condition, and `fold_add`
-//! has a builder.
+//! The module is a straight-line program. Each line is an input, a number, or an operator on
+//! two earlier lines. The sort `nat` has the operators `add`, `mul`, `sub` and `div`. The
+//! operator `lt` has the sort `bool`, and only the sort check of a merge uses it. The registry
+//! `nat.v1` has five rules. `div_mul` has a side condition, and `fold_add` has a builder.
 //!
-//! The language supplies five things to `evocc-replay`: the witness nodes of a region
-//! (`Nat::before`), the operator table (`Nat::node`), the registry (`Nat::rule`), the side
-//! conditions and builders (`Nat::semantic`), and the regions it can offer (`manifest`). The crate
-//! does the rest. The negative tests at the end each change one fact of a valid certificate.
+//! The language implements four methods of `Language`: `before` (the nodes of the witnesses),
+//! `node` (the operator table), `rule` (the registry) and `semantic` (the side conditions and
+//! the builders). The function `manifest` stands for eligibility: it offers the regions. The
+//! crate does the rest. The tests at the end each change one fact of a valid certificate.
 
 use std::collections::BTreeSet;
 
