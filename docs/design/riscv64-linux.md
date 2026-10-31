@@ -849,7 +849,7 @@ AArch64 identity and full gate pass. Unsupported helper/builtin shapes stay
 explicit refusals and cannot contribute to a PASS numerator. Complex
 multiplication and division, half precision and thread-local storage stay
 named refusals, and no PIE or shared-object run covers floating-point or
-variadic code.
+variadic code. R07f later changes the first three and the last.
 
 ### M4: corpus (R07e)
 
@@ -869,12 +869,44 @@ receipts retain identities, denominators and failures; AArch64 identity and
 full gate pass. An allowance is not permission to waive an exit.
 
 Section 5.7 holds the results. No corpus program needed an inline-assembly
-subset or thread-local storage. Neither was built, and both stay refused by
-name. The torture programs carry directives for the AArch64 board, and
+subset or thread-local storage. Neither was built at M4, and R07f builds them. The torture programs carry directives for the AArch64 board, and
 `csmith.py` has no RISC-V rung. Neither ran. SQLite ran the public `veryquick`
 permutation, not TH3 or the release configurations. The Lua suite loads five
 shared objects that EvoCC built. cJSON builds two shared libraries, and no test
 loads them.
+
+### R07f: forms beyond the corpus
+
+R07f admits the forms that M1 to M4 refused by name, and a GCC 14 and
+Clang 19 probe in the pinned image decides each one
+(`OUT/riscv-0.2.0/R07f/probes/`).
+
+| Form | Sequence | Test |
+|---|---|---|
+| Constructors and destructors | One `.init_array.NNNNN` or `.fini_array.NNNNN` entry (`.quad`, 8-byte aligned); a function without a priority has 65535 | `lifecycle` |
+| PIE and shared objects | No change of the code: it is position independent. The lane links `-pie`, or puts units into `libcase.so` | every `tests/riscv64/abi` program, three modes |
+| Thread-local storage | General dynamic in every link mode: `auipc` and `addi` with `%tls_gd_pcrel_hi`, then `call __tls_get_addr`. GCC and Clang use local-exec or initial-exec in an executable | `tls`, with a second thread |
+| Inline assembly | General-register, immediate and memory operands, tied inputs, early clobbers, and any instruction; `%0` to `%9`, `%[name]` and `%%` are replaced | `asm` |
+| Complex product and quotient | The libgcc helpers `__mulsc3`, `__muldc3`, `__divsc3` and `__divdc3`, as GCC does at -O0 | `cplx`, against the helper |
+| Binary16 | A conversion calls `__extendhfsf2`, `__truncsfhf2` or `__truncdfhf2` on a NaN-boxed half; memory access is `lhu` and `sh` | `half`, 65536 values |
+
+Four refusals stay, each with its reason in the diagnostic:
+
+- A binary128 complex product or quotient: `__multc3` and `__divtc3` return
+  32 bytes through memory, and the lowering models two result registers.
+- A volatile `long double` access: GCC 14 accesses the low half first and
+  Clang 19 the high half.
+- A binary16 parameter, result or call argument, and bfloat16: a half travels
+  NaN-boxed in a floating-point register at a boundary, which the lowering
+  does not form, and GCC 14 has no bfloat16 type without Zfbfmin.
+- An `asm` with a register clobber or a register variable: the EvoIR
+  vocabulary of clobbers and bindings names the AArch64 registers.
+
+GCC 14 at -O2 contracts a complex product into fused multiply-adds, and
+Clang 19 does not, so the two inline expansions differ from the helper.
+Clang 19 passes a record of a float, a zero-width bit-field and a second
+float in integer registers, and GCC 14 in floating-point registers; EvoCC
+follows GCC 14.
 
 ### Totals and work split
 
