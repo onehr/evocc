@@ -78,33 +78,25 @@ rule a second time.
 | Part | Where to look | What it does |
 |---|---|---|
 | Contract | [EvoIR registry](https://github.com/onehr/evocc/blob/main/spec/evoir.md#116-what-is-shared-and-what-is-not) | Gives the rule a stable ID, patterns and conditions. The registry has a version and digest. |
-| Producer | [`rewrite_opportunity`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/scalar_eq.rs) | Recognizes addition by zero and proposes an alias of the other operand. |
-| Certificate | [`exact_rule`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/evp1.rs) | Records `p0_001_add_zero_rhs` and the binding of `?x`. |
-| Independent replay | [`registry.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-proofcheck/src/registry.rs) | Holds the rule as a pattern. The replay of `evocc-replay` checks the operation, operand order, same-width zero and replacement without trusting the producer. |
+| Producer | [`registry_table.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/registry_table.rs) | Holds the rule as a row. `tools/registry_to_rust.py` writes the row from the registry. [`fire`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/registry.rs) matches it and proposes an alias of the other operand. |
+| Certificate | [`row_rewrite`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/evp1.rs) | Matches the row again against the region. Records `p0_001_add_zero_rhs` and the binding of `?x`. |
+| Independent replay | [`registry.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-proofcheck/src/registry.rs) | Holds the rule as a pattern, written by hand. The replay of `evocc-replay` checks the operation, operand order, same-width zero and replacement without trusting the producer. |
 | Theorem | [`sound_p0_001_add_zero_rhs`](https://github.com/onehr/evocc/blob/main/lean/EvoIR/Proofs/Rules.lean) | Proves `RuleCovered` for the registered rule. The example above expands its proof template. |
 
-For example, the producer's right-zero case proposes:
+The producer's row:
 
 ```rust
-if is_constant(right, facts, 0) {
-    alias(ScalarRewrite::AddZero, left)
-}
+Rule { name: "p0_001_add_zero_rhs", first: 0, lhs: Pat::Op("add", &[Pat::Var("x"), Pat::ConstLike("x", 0)]), rhs: Rhs::Class("x"), when: Cond::True },
 ```
 
-The checker separately uses `identity_binary` with `operation: "add"`, `constant_left: false`
-and `constant: 0`. It also checks the binding, types and replacement. The producer does not get
-to declare its own proposal correct.
+The checker's row, written by hand:
 
-For a new rule, first add a failing test. Add the rule to a new reviewed registry revision;
-keep previous IDs and meanings unchanged. Update the producer, certificate mapping, independent
-checker and registry digests. Generate `lean/EvoIR/Registry.lean` with
-[`registry_to_lean.py`](https://github.com/onehr/evocc/blob/main/tools/lean/registry_to_lean.py); do not edit that generated file. Add the
-`RuleCovered` theorem and tests that reject a wrong constant, width, binding or replacement.
-Keep `ScalarRewrite`, its admission checks and the rule-ID lists in sync. If the rule must also
-work in the proof-required Core path, its separate Lean certificate checker must support it.
-Update the specification pins as described in [Contributing](https://github.com/onehr/evocc/blob/main/CONTRIBUTING.md#specifications).
-Before accepting the rule, run both `tools/gate-changed.sh --full-workspace --offline` and
-`tools/gate-lean.sh`. A proof file alone does not install an optimization.
+```rust
+Rule::new("p0_001_add_zero_rhs", Pat::Op("add", &[X, ZERO]), Rhs::Class("x"), TRUE),
+```
+
+The checker also checks the binding, types and replacement. The producer does not get to declare
+its own proposal correct. [Add a rule](#5-add-a-rule) shows the whole change for a new rule.
 
 ## 4. See the change in a real program
 
@@ -189,7 +181,82 @@ The change removes four bytes of instructions from one function. Alignment and l
 the size of the executable, and the tutorial measures no speed. `-Oeq-scalar` checks the EvoIR
 rewrite chain only. It does not prove C lowering or machine-code emission; the
 [proof-required path](https://github.com/onehr/evocc/blob/main/spec/verification.md) checks those
-stages for its Core profile. A new rule needs its own producer code and its own independent checker
-code: EvoCC has no rule plugin and no generator of Rust matchers.
+stages for its Core profile.
 
 When you finish, remove the temporary directory `$out`. Generated files do not belong in Git.
+
+## 5. Add a rule
+
+A printed digest is frozen, so a new rule is a new registry revision. This example adds
+`p3_400_xor_self xor(?x,?x) => const_like(?x,0) when true` as `p0.scalar.v5`. The rule does not
+ship. The example changes these files, and the Lean gate rewrites the receipt:
+
+```text
+ crates/evocc-eqopt/src/policy.rs         | 12 ++++++++++--
+ crates/evocc-eqopt/src/registry_table.rs | 18 ++++++++++--------
+ crates/evocc-proofcheck/src/lib.rs       |  4 ++++
+ crates/evocc-proofcheck/src/registry.rs  |  9 +++++++++
+ lean/EvoIR/Proofs/Rules.lean             |  3 +++
+ lean/EvoIR/Registry.lean                 | 21 ++++++++++++++-------
+ lean/EvoIR/Rewrite/Rules.lean            |  6 +++++-
+ spec/evoir.md                            |  9 +++++++++
+ spec/pins.json                           |  2 +-
+ tests/contracts/lean-p0-receipt.json     | 36 +++++++++++++++++++++++++++---------
+ 10 files changed, 92 insertions(+), 28 deletions(-)
+```
+
+Print the block of the new revision in section 11.6 of `spec/evoir.md`, with the SHA-256 of the
+blocks of `p0.scalar.v1` to `p0.scalar.v5`, concatenated:
+
+```text
+p3_400_xor_self xor(?x,?x) => const_like(?x,0) when true
+```
+
+Write the producer's table, the Lean registry and the pin from the block. The tools take the widest
+printed revision:
+
+```sh
+python3 tools/registry_to_rust.py
+python3 tools/lean/registry_to_lean.py
+python3 tools/check-spec-pins.py --update
+```
+
+The compiler and the tests stop until the edits by hand exist:
+
+| Stop | Edit |
+|---|---|
+| The assertion `RegistryCeiling::ALL.len() == REGISTRIES.len()` does not compile | The variant `V5` of `RegistryCeiling` in `crates/evocc-eqopt/src/policy.rs` |
+| `the_default_ceiling_is_the_widest_p0_registry` fails | `RegistryCeiling::DEFAULT` names `V5` |
+| `match` in `Registry::tables` is not exhaustive; `the_checker_admits_each_registry_the_specification_prints` fails | In `crates/evocc-proofcheck`: the variant of `Registry`, its table with the row, `REGISTRY_V5_SHA256` and its arm in `admitted` |
+| `p0Covered_registry` is not `rfl` | The `p0Covered` line in `lean/EvoIR/Rewrite/Rules.lean` |
+| `Tests.lean` rejects `p0.scalar.v3` | A clause for `p0.scalar.v3` in `registryRules` of the same file |
+
+The proof is one theorem in `lean/EvoIR/Proofs/Rules.lean`:
+
+```lean
+theorem sound_p3_400_xor_self : RuleCovered rule_p3_400_xor_self := by
+  rule_one rule_p3_400_xor_self var "x"
+```
+
+`tools/gate-lean.sh` passes with 63 rule theorems, one more than before.
+
+Compile `int f(int x) { return x ^ x; }` as in section 4. The producer names the rule, and the
+checker accepts the certificate:
+
+```text
+registry p0.scalar.v5 b761b0bb42959f461b1febf2f99d14e7c11ebfbe2a25257bd67c94b965f9dce3
+rewrite 2 p3_400_xor_self c1 c2 c1 node:n0 node:n1 bind ?x:c0
+```
+
+```diff
+-    %v1 = xor.bits<32> %v0, %v0
++    %v1 = const.bits<32> 0
+```
+
+`evo-proofcheck` exits with 0 on this certificate. It exits with 3 when the registry line names `p0.scalar.v4`, which does not hold the rule.
+
+A rule with a new kind of side condition or a new builder also needs code in
+`tools/lean/registry_to_lean.py` (the decoder), `lean/EvoIR/Rule.lean` (the meaning),
+`crates/evocc-eqopt/src/registry.rs` (the producer's matcher) and
+`crates/evocc-proofcheck/src/rules.rs` (the checker). The checker does not read the producer's
+table.

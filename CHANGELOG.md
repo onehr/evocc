@@ -7,6 +7,7 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - Compile integer and pointer functions for `x86_64-unknown-linux-gnu`, with SysV scalar calls, global data and representation copies.
 - `evocc-checker` replays a certificate on `evocc-replay`, a generic replay crate. A language plugs in its operators, its rule registry and its side conditions. The crate holds a worked example of a second language, with a negative test for each way that a certificate can lie. The verdicts of `evocc-checker` do not change, with one exception: the extraction check no longer sums a cost, so a region of 70 nested doublings is accepted. The sum overflowed `usize` before, and the checker rejected that certificate.
+- `evocc-eqopt` reads its rule table from `crates/evocc-eqopt/src/registry_table.rs`, which `tools/registry_to_rust.py` writes from the registry in `spec/evoir.md`. A new rule is a new registry block, a row in the checker's own table, a Lean theorem and the lines that name the revision. The book chapter "Your First Proved Optimization" lists them. The certificates of the producer do not change.
 
 ## [0.1.0] - 2026-10-30
 
