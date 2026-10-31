@@ -20,7 +20,7 @@
     "tools/k1/selftest_full.py": 1571,
     "tools/k1/substitute.py": 1526,
     "tools/k1/tests/test_selftest_full.py": 1646,
-    "tools/lean/audit.py": 2164
+    "tools/lean/audit.py": 2161
   },
   "functions": {
     "crates/evocc-chir::-::c_hir_every_node_has_source_span": 233,
@@ -208,7 +208,7 @@
     "tools/ladder/musl.py::-::main": 218,
     "tools/ladder/subject.py::-::measure": 209,
     "tools/ladder/tinycc.py::-::main": 153,
-    "tools/lean/audit.py::-::main": 267
+    "tools/lean/audit.py::-::main": 262
   },
   "limits": {
     "file": 1500,

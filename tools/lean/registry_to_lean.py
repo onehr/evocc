@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Turn the reviewed registry block of the specification into Lean data.
 
-The block this reads is normative text: Section 11.6 prints the rules and the
-SHA-256 of their exact bytes, and Section 11.3 says the registry digest covers
-those bytes including the newline after the last rule.  This tool
+The block this reads is normative text: Section 11.6 prints the rules that
+each revision adds and the SHA-256 of the blocks of the family up to that
+revision, concatenated, and Section 11.3 says the registry digest covers those
+bytes including the newline after the last rule.  This tool
 
-  1. extracts the block for one registry name and for the revision it
-     revises,
+  1. extracts the bytes of one registry name and of the revision it revises,
   2. recomputes both digests and refuses to run when either differs from the
      digest the specification states beside its block,
-  3. checks byte for byte that the earlier registry's block is a prefix of the
+  3. checks byte for byte that the earlier registry's bytes are a prefix of the
      later one's, which is what makes a certificate naming the earlier
      registry covered by the proof of the later one by construction,
   4. decodes each line into a rule value,
@@ -386,6 +386,61 @@ def extract_block(spec: str, name: str) -> tuple[str, str]:
     return spec[body_start:end], digests[0]
 
 
+FAMILY = re.compile(r"(.*\.v)([0-9]+)")
+P0_FAMILY = "p0.scalar.v"
+
+
+def printed_registries(spec: str) -> list[str]:
+    """The registry names the specification prints, in the order it prints them."""
+    return re.findall(r"\*\*Reviewed registry `([^`]+)`\.\*\*", spec)
+
+
+def registry_chain(name: str) -> list[str]:
+    """The registries whose blocks the digest of `name` covers, the oldest first."""
+    match = FAMILY.fullmatch(name)
+    if not match:
+        return [name]
+    return [f"{match.group(1)}{number}" for number in range(1, int(match.group(2)) + 1)]
+
+
+def extract_registry(spec: str, name: str) -> tuple[str, str]:
+    """Return the bytes the digest of `name` covers and the digest stated beside its block.
+
+    Refuses when the bytes do not hash to that digest.
+    """
+    blocks = [extract_block(spec, member) for member in registry_chain(name)]
+    text, stated = "".join(block for block, _ in blocks), blocks[-1][1]
+    computed = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if computed != stated:
+        raise RegistryError(
+            f"registry digest mismatch for {name}:\n"
+            f"  specification states {stated}\n"
+            f"  bytes of the block   {computed}"
+        )
+    return text, stated
+
+
+def choose_registries(spec: str, registry: str | None, prefix: str | None) -> tuple[str, str]:
+    """The registry to read and the one it revises.
+
+    Without a name the registry is the widest printed P0 revision.  Without a
+    prefix the earlier registry is the revision before it, or the registry
+    itself when it has none.
+    """
+    if registry is None:
+        numbers = [
+            int(match.group(2))
+            for name in printed_registries(spec)
+            if (match := FAMILY.fullmatch(name)) and match.group(1) == P0_FAMILY
+        ]
+        if not numbers:
+            raise RegistryError("the specification prints no P0 registry")
+        registry = f"{P0_FAMILY}{max(numbers)}"
+    if prefix is None:
+        prefix = registry_chain(registry)[-2:][0]
+    return registry, prefix
+
+
 def lean_string(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
     return '"' + escaped + '"'
@@ -474,12 +529,14 @@ def emit(
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", default="spec/evoir.md")
-    parser.add_argument("--registry", default="p0.scalar.v4")
+    parser.add_argument(
+        "--registry",
+        help="the registry to read; the default is the widest printed P0 revision",
+    )
     parser.add_argument(
         "--prefix-registry",
-        default="p0.scalar.v3",
-        help="the revision the chosen registry revises; its block must be a "
-        "byte prefix of the chosen one's",
+        help="the revision the chosen registry revises; its bytes must be a "
+        "byte prefix of the chosen one's; the default is the revision before it",
     )
     parser.add_argument("--out", default="lean/EvoIR/Registry.lean")
     parser.add_argument("--namespace", default="EvoIR", choices=("EvoIR", "EvoIR.Guards"))
@@ -492,27 +549,14 @@ def main(argv: list[str]) -> int:
 
     spec_path = Path(args.spec)
     spec = spec_path.read_text(encoding="utf-8")
-    block, stated = extract_block(spec, args.registry)
-
-    computed = hashlib.sha256(block.encode("utf-8")).hexdigest()
-    if computed != stated:
-        print(
-            f"registry digest mismatch for {args.registry}:\n"
-            f"  specification states {stated}\n"
-            f"  bytes of the block   {computed}",
-            file=sys.stderr,
+    try:
+        args.registry, args.prefix_registry = choose_registries(
+            spec, args.registry, args.prefix_registry
         )
-        return 2
-
-    prefix_block, prefix_stated = extract_block(spec, args.prefix_registry)
-    prefix_computed = hashlib.sha256(prefix_block.encode("utf-8")).hexdigest()
-    if prefix_computed != prefix_stated:
-        print(
-            f"registry digest mismatch for {args.prefix_registry}:\n"
-            f"  specification states {prefix_stated}\n"
-            f"  bytes of the block   {prefix_computed}",
-            file=sys.stderr,
-        )
+        block, stated = extract_registry(spec, args.registry)
+        prefix_block, prefix_stated = extract_registry(spec, args.prefix_registry)
+    except RegistryError as error:
+        print(error, file=sys.stderr)
         return 2
     if not block.startswith(prefix_block):
         print(

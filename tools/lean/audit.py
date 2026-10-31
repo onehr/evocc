@@ -36,7 +36,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from registry_to_lean import extract_block, lean_ident, parse_rule  # noqa: E402
+from registry_to_lean import (  # noqa: E402
+    RegistryError, choose_registries, extract_registry, lean_ident, parse_rule
+)
 
 CORE_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -1891,8 +1893,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".")
     parser.add_argument("--spec", default="spec/evoir.md")
-    parser.add_argument("--registry", default="p0.scalar.v4")
-    parser.add_argument("--prefix-registry", default="p0.scalar.v3")
+    parser.add_argument("--registry", help="default: the widest printed P0 revision")
+    parser.add_argument("--prefix-registry", help="default: the revision before it")
     parser.add_argument("--out", default="tests/contracts/lean-p0-receipt.json")
     args = parser.parse_args(argv)
 
@@ -1901,22 +1903,17 @@ def main(argv: list[str]) -> int:
     spec = spec_path.read_text(encoding="utf-8")
 
     # -- step 5 material: what the receipt binds ---------------------------
-    block, digest = extract_block(spec, args.registry)
-    if hashlib.sha256(block.encode("utf-8")).hexdigest() != digest:
-        raise AuditFailure("the registry block does not hash to the stated digest")
-    prefix_block, prefix_digest = extract_block(spec, args.prefix_registry)
-    if hashlib.sha256(prefix_block.encode("utf-8")).hexdigest() != prefix_digest:
-        raise AuditFailure(
-            f"the {args.prefix_registry} block does not hash to the stated digest"
-        )
+    args.registry, args.prefix_registry = choose_registries(
+        spec, args.registry, args.prefix_registry
+    )
+    block, digest = extract_registry(spec, args.registry)
+    prefix_block, prefix_digest = extract_registry(spec, args.prefix_registry)
     if not block.startswith(prefix_block):
         raise AuditFailure(
             f"{args.prefix_registry} is not a byte prefix of {args.registry}"
         )
     rules = [parse_rule(line) for line in block.split("\n") if line]
-    guard_block, guard_digest = extract_block(spec, "g0.ub.v1")
-    if hashlib.sha256(guard_block.encode()).hexdigest() != guard_digest:
-        raise AuditFailure("the g0 registry digest does not match its rule text")
+    guard_block, guard_digest = extract_registry(spec, "g0.ub.v1")
     guard_rules = [parse_rule(line) for line in guard_block.splitlines()]
     prefix_rules = [parse_rule(line) for line in prefix_block.split("\n") if line]
     revision = next(
@@ -2159,6 +2156,6 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
-    except AuditFailure as failure:
+    except (AuditFailure, RegistryError) as failure:
         print(f"AUDIT FAILED: {failure}", file=sys.stderr)
         raise SystemExit(1)

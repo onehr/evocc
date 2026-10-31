@@ -6,8 +6,8 @@
       "sha256": "772ee506e130683c927d466519a809f993bf5234b7572a8cfaffc4f19c42d249"
     },
     "spec/evoir.md": {
-      "revision": "3.4.0",
-      "sha256": "47fb9852463a51384253cb8a0942b12c6968456dc7673683bd2fee3652f2c5f7"
+      "revision": "3.6.0",
+      "sha256": "ca8783e7c3064c792edd6911321d24bdc8915126a88b47c82d97858aeff0b8c2"
     },
     "spec/evomir.md": {
       "revision": "1.21.0",
