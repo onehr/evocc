@@ -66,7 +66,7 @@ pub(crate) fn admit(arg: &str) -> Result<bool, String> {
     // M1 emits no debug information, and an object without it must not pass
     // for one with it.
     if matches!(arg, "-g" | "-gdwarf-4") {
-        return refuse("requests debug information, which RISC-V64 M2 does not emit".to_owned());
+        return refuse("requests debug information, which RISC-V64 M3 does not emit".to_owned());
     }
     if AARCH64_OPTIONS.contains(&arg)
         || AARCH64_PREFIXES

@@ -154,10 +154,20 @@ pub fn case_linked(
     link_flags: &[&str],
     expect: &str,
 ) -> String {
+    case_timed(name, (units, headers), link_flags, (expect, 20))
+}
+
+/// A linked case with its own run timeout in seconds.
+pub fn case_timed(
+    name: &str,
+    (units, headers): (&[String], &[String]),
+    link_flags: &[&str],
+    (expect, timeout): (&str, u32),
+) -> String {
     let headers: Vec<String> = headers.iter().map(|header| json(header)).collect();
     let flags: Vec<String> = link_flags.iter().map(|flag| json(flag)).collect();
     format!(
-        "{{\"name\": {}, \"units\": [{}], \"headers\": [{}], \"link_flags\": [{}], \"timeout\": 20, \"expect\": {expect}}}",
+        "{{\"name\": {}, \"units\": [{}], \"headers\": [{}], \"link_flags\": [{}], \"timeout\": {timeout}, \"expect\": {expect}}}",
         json(name),
         units.join(", "),
         headers.join(", "),

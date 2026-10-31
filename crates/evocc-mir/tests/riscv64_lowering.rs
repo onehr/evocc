@@ -11,9 +11,9 @@ use evocc_evoir::{parse_section9_module, Module};
 use evocc_mir::emit::CodegenOptions;
 use evocc_mir::regalloc::{checked_out_of_ssa, is_scratch};
 use evocc_mir::{
-    allocate_for, compile_module_with_options, inst_defs, inst_uses, lower_module_for, term_uses,
-    verify_allocation_for, ExtOp, MFunction, MInst, MTerm, NativeStop, RegClass, RelocationModel,
-    Target,
+    allocate_for, compile_module_for, compile_module_with_options, inst_defs, inst_uses,
+    lower_module_for, term_uses, verify_allocation_for, ExtOp, MFunction, MInst, MTerm, NativeStop,
+    RegClass, RelocationModel, Target,
 };
 
 const RISCV64: Target = Target::LinuxRiscv64;
@@ -290,7 +290,7 @@ fn stack_pieces_follow_the_lp64d_registers_after_allocation() {
 fn refusals(text: &str) -> Vec<(String, String)> {
     let module = module(text);
     lower_module_for(RISCV64, &module, &|_| false)
-        .expect_err("outside M2")
+        .expect_err("outside the scope")
         .into_iter()
         .map(|refusal| (refusal.code.to_owned(), refusal.detail))
         .collect()
@@ -306,7 +306,7 @@ fn assert_refused(text: &str, code: &str, subject: &str) {
     assert!(
         found.iter().any(|(found, detail)| found == code
             && detail.contains(subject)
-            && detail.contains("RISC-V64 M2")),
+            && detail.contains("RISC-V64 M3")),
         "expected {code} naming {subject}: {found:?}"
     );
 }
@@ -459,7 +459,6 @@ func @leaf(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all
 
 #[test]
 fn forms_outside_the_scope_are_refused_by_name() {
-    assert_refused(BINARY128, "E4009", "binary128 floating point");
     assert_refused(HALF, "E4009", "half-precision floating point");
     assert_refused(
         COMPLEX_PRODUCT,
@@ -470,40 +469,105 @@ fn forms_outside_the_scope_are_refused_by_name() {
     let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
     assert_refused(&patchable, "E4009", "patchable function entry");
     // The same functions lower for AArch64 Linux.
-    for text in [BINARY128, HALF, FLOATING_RECORD, &patchable] {
+    for text in [HALF, FLOATING_RECORD, &patchable] {
         assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
     }
 }
 
-/// Binary32 and binary64 scalars, the records that LP64D passes by their
-/// pieces and a variadic function are inside M3.
+/// Binary32, binary64 and binary128 scalars, the records that LP64D passes
+/// by their pieces and a variadic function are inside M3.
 #[test]
-fn scalar_floating_point_piece_records_and_varargs_are_admitted() {
-    for text in [FLOATING, LP64D_RECORD, VARIADIC] {
+fn floating_point_piece_records_and_varargs_are_admitted() {
+    for text in [FLOATING, BINARY128, LP64D_RECORD, VARIADIC] {
         assert!(lowers(text), "{text}");
         assert_eq!(
-            outside_m2(text, &CodegenOptions::default()),
+            outside_scope(text, &CodegenOptions::default()),
             Vec::<String>::new()
         );
     }
 }
 
-/// Globals, integer records and the stack protector are inside M2.
+const BINARY128_FMA: &str = "\
+func @fused(%arg0: f128, %arg1: f128, %arg2: f128, %arg3: mem<all>, %arg4: world) -> (f128, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f128, %v1: f128, %v2: f128, %v3: mem<all>, %v4: world):
+    %v5 = fp.fma %v0, %v1, %v2 : f128
+    ret %v5, %v3, %v4
+}
+";
+
+/// No register holds a binary128 value: it is two general registers, and an
+/// operation on it is a call of the libgcc helper that the target measures.
+#[test]
+fn binary128_is_a_pair_of_general_registers_and_a_helper_call() {
+    for (text, helper) in [(BINARY128, "__addtf3"), (BINARY128_FMA, "fmal")] {
+        let assembly = compile_module_for(RISCV64, &module(text), &|_| true).unwrap();
+        assert!(assembly.contains(&format!("call {helper}")), "{assembly}");
+        // The register operands of every instruction are general registers.
+        for operand in ["fa0", "fa1", "ft0", "ft10", "fs0"] {
+            assert!(!assembly.contains(operand), "{operand} in\n{assembly}");
+        }
+    }
+    // The same module keeps its vector register on AArch64 Linux.
+    let aarch64 = compile_module_for(Target::Linux, &module(BINARY128), &|_| true).unwrap();
+    assert!(
+        aarch64.contains("bl __addtf3") && aarch64.contains("v0.16b"),
+        "{aarch64}"
+    );
+}
+
+/// The interpreter runs the helper call of a lowered binary128 operation on
+/// the pairs of the integer convention, with the model of RISC-V64.
+#[test]
+fn the_interpreter_runs_binary128_helpers_on_pairs_of_integers() {
+    use evocc_mir::{interp::interpret_module_with_target, MirLimits, MirValue};
+    let machine = lower_module_for(RISCV64, &module(BINARY128), &|_| false).unwrap();
+    let target = evocc_types::TargetDataLayout::riscv64_unknown_linux_gnu();
+    let run = |bits: u128| {
+        let arguments = [
+            MirValue::Int(bits as u64),
+            MirValue::Int((bits >> 64) as u64),
+        ];
+        interpret_module_with_target(
+            &machine,
+            "twice",
+            &arguments,
+            &target,
+            MirLimits::new(1_000),
+        )
+        .unwrap()
+        .results
+    };
+    let one = 0x3fff_0000_0000_0000_0000_0000_0000_0000;
+    let quiet = 0x7fff_8000_0000_0000_0000_0000_0000_0123;
+    assert_eq!(
+        run(one),
+        vec![MirValue::Int(0), MirValue::Int(0x4000_0000_0000_0000)]
+    );
+    // libgcc's __addtf3 returns the quiet NaN without payload.
+    assert_eq!(
+        run(quiet),
+        vec![MirValue::Int(0), MirValue::Int(0x7fff_8000_0000_0000)]
+    );
+}
+
+/// Globals, integer records and the stack protector are inside M3.
 #[test]
 fn globals_integer_records_and_the_stack_protector_are_admitted() {
     let protected = LEAF.replacen("target_default", "target_default stack_protect", 1);
     for text in [GLOBAL, RECORDS, &protected] {
         assert_eq!(
-            outside_m2(text, &CodegenOptions::default()),
+            outside_scope(text, &CodegenOptions::default()),
             Vec::<String>::new()
         );
         assert!(lowers(text), "{text}");
     }
 }
 
-/// The details of the refusals that name a form outside M2; none when the
+/// The details of the refusals that name a form outside M3; none when the
 /// native path emits the module.
-fn outside_m2(text: &str, options: &CodegenOptions) -> Vec<String> {
+fn outside_scope(text: &str, options: &CodegenOptions) -> Vec<String> {
     match compile_module_with_options(
         RISCV64,
         &module(text),
@@ -515,14 +579,14 @@ fn outside_m2(text: &str, options: &CodegenOptions) -> Vec<String> {
         Err(NativeStop::Lowering(refusals)) => refusals
             .into_iter()
             .map(|refusal| refusal.detail)
-            .filter(|detail| detail.contains("outside RISC-V64 M2"))
+            .filter(|detail| detail.contains("outside RISC-V64 M3"))
             .collect(),
         Err(other) => panic!("expected a named refusal: {other:?}"),
     }
 }
 
 fn compile_refusals(options: &CodegenOptions) -> Vec<String> {
-    outside_m2(LEAF, options)
+    outside_scope(LEAF, options)
 }
 
 /// A word in a 4-byte-aligned frame slot and a word at offset 1 of a packed
@@ -572,12 +636,12 @@ func @get(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>
 fn frame_accesses_are_admitted_at_every_alignment() {
     let options = CodegenOptions::default();
     for text in [FRAME_WORDS, CALLS, PACKED_WORD] {
-        assert_eq!(outside_m2(text, &options), Vec::<String>::new());
+        assert_eq!(outside_scope(text, &options), Vec::<String>::new());
     }
 }
 
 #[test]
-fn code_generation_options_outside_m2_are_refused_by_name() {
+fn code_generation_options_outside_the_scope_are_refused_by_name() {
     type Setting = fn(&mut CodegenOptions);
     let cases: [(&str, Setting); 8] = [
         ("function sections", |o| o.function_sections = true),
@@ -604,7 +668,7 @@ fn code_generation_options_outside_m2_are_refused_by_name() {
         assert!(
             details
                 .iter()
-                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M2")),
+                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M3")),
             "{subject}: {details:?}"
         );
     }

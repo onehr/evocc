@@ -1,11 +1,11 @@
 //! C programs through the driver on RISC-V64 (`docs/design/riscv64-linux.md`,
 //! Section 6, M2 and M3): data and addresses, memory copies and unaligned
 //! accesses, volatile accesses, dynamic frames, block addresses, atomics, the
-//! stack protector, scalar floating point, the strict environment and
-//! variadic functions. GCC 14 compiles each program too, and both builds must
-//! end with the exit status the program states, so that the number is GCC's and
-//! not EvoCC's. Each EvoCC unit is assembled by GNU as and by the LLVM
-//! assembler.
+//! stack protector, scalar and binary128 floating point, the strict
+//! environment and variadic functions. GCC 14 compiles each program too, and
+//! both builds must end with the exit status the program states, so that the
+//! number is GCC's and not EvoCC's. Each EvoCC unit is assembled by GNU as and
+//! by the LLVM assembler.
 
 #[path = "../../evocc-mir/tests/support/riscv64_lane.rs"]
 mod lane;
@@ -45,7 +45,7 @@ struct Program {
     expect: &'static str,
 }
 
-const PROGRAMS: [Program; 10] = [
+const PROGRAMS: [Program; 11] = [
     Program {
         name: "globals",
         units: &["globals.c", "globals_extern.c"],
@@ -108,6 +108,13 @@ const PROGRAMS: [Program; 10] = [
         options: &[],
         link: &[],
         expect: "{\"exit\": 234}",
+    },
+    Program {
+        name: "quad",
+        units: &["quad.c"],
+        options: &["-O0"],
+        link: &["-lm"],
+        expect: "{\"exit\": 54}",
     },
     // glibc ends the program with SIGABRT when the canary is gone.
     Program {

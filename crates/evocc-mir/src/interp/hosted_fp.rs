@@ -1,13 +1,18 @@
 //! Executable models of qualified numeric helper calls; all state is explicit.
 use super::*;
-use evocc_types::{floating::FpRounding, EvoIRType};
+use evocc_types::{
+    floating::{FpModel, FpRounding},
+    EvoIRType,
+};
 
 pub(super) fn execute(
     symbol: &str,
     args: &[MirValue],
-    world: &mut WorldState,
+    (world, model): (&mut WorldState, FpModel),
     fp_mode: Option<crate::FpCallMode>,
 ) -> Result<Option<Vec<MirValue>>, MirError> {
+    // RISC-V64 passes and returns a binary128 value as two integer registers.
+    let pair = model == FpModel::Riscv64;
     let Some(helper) = crate::floating::helpers::qualified(symbol) else {
         return Ok(None);
     };
@@ -26,7 +31,10 @@ pub(super) fn execute(
     let mut values = Vec::new();
     for ty in helper.argument_types() {
         let bits = match (&ty, remaining) {
-            (EvoIRType::Bits(128), [MirValue::Int(lo), MirValue::Int(hi), rest @ ..]) => {
+            (
+                EvoIRType::Bits(128) | EvoIRType::F128,
+                [MirValue::Int(lo), MirValue::Int(hi), rest @ ..],
+            ) if pair || ty == EvoIRType::Bits(128) => {
                 remaining = rest;
                 u128::from(*lo) | (u128::from(*hi) << 64)
             }
@@ -83,12 +91,16 @@ pub(super) fn execute(
         }
         return Ok(Some(outputs));
     }
-    let result = helper.evaluate(&values, rounding);
+    let result = helper.evaluate(model, &values, rounding);
     if strict {
         *world = world.with_fp_environment(environment.raised(result.status));
     }
     let outputs = match helper.result_type() {
         EvoIRType::Bits(128) => vec![
+            MirValue::Int(result.value as u64),
+            MirValue::Int((result.value >> 64) as u64),
+        ],
+        EvoIRType::F128 if pair => vec![
             MirValue::Int(result.value as u64),
             MirValue::Int((result.value >> 64) as u64),
         ],

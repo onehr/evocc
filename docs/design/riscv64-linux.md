@@ -206,10 +206,20 @@ to and from 32-, 64- and 128-bit integers. Symbol presence alone is not an
 acceptance test. The arithmetic/fenv probes call only the measured helpers.
 
 `floating.c` directly calls add, multiply and divide helpers under four modes;
-`tiny_boundary.c` measures their underflow boundary. Remaining operations,
-conversion status, `sqrtl`, `fmal` and NaN-sensitive comparison contracts need
-R07d tests. Until audited, a corresponding builtin lowering must refuse rather
-than guess a helper. Ordinary C libm calls remain library calls.
+`tiny_boundary.c` measures their underflow boundary. `riscv64_quad` audits the
+rest by operation. One C program runs add, subtract, multiply, divide, `fmal`,
+negate, the conversions to and from binary32, binary64 and the integers of 32,
+64 and 128 bits, and ten comparisons, in all four modes on generated operands.
+GCC 14 and EvoCC, assembled by GNU as and by the LLVM assembler, print the
+bits and the flags that the model predicts. libgcc narrows every NaN to the
+canonical NaN and extends a NaN with its sign and leading payload bits.
+`sqrtl` is a library call, and a helper that no test audits stays an explicit
+refusal.
+
+A binary128 value is a pair of general registers, low half first, and an
+operation is a call of its helper with uses, definitions and clobbers
+(`isa/riscv64/quad.rs`). A conversion to an integer tests the range first and
+passes zero to the helper where the C value is undefined.
 
 ### 3.5 Predefined macros and feature queries
 
@@ -776,7 +786,10 @@ passes; strict values/status agree in all four modes; both tininess probes,
 NaN boxing and quiet/signaling comparisons pass; f128 helpers and conversions
 are audited by operation, not symbol presence; all variadic cross-calls pass;
 AArch64 identity and full gate pass. Unsupported helper/builtin shapes stay
-explicit refusals and cannot contribute to a PASS numerator.
+explicit refusals and cannot contribute to a PASS numerator. Complex
+multiplication and division, half precision and thread-local storage stay
+named refusals, and no PIE or shared-object run covers floating-point or
+variadic code.
 
 ### M4: corpus (R07e)
 

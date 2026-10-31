@@ -213,6 +213,7 @@ fn lower_module_with_guard_control(
     anonymous_on_stack: bool,
     strict_alignment: bool,
 ) -> Result<MModule, Vec<Refusal>> {
+    let _quad = crate::isa::riscv64::quad::scope(target);
     let mut refusals = Vec::new();
     for function in &module.functions {
         scan_function(
@@ -396,6 +397,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
         EvoIRType::F16 | EvoIRType::BF16 => Ok(RegClass::Gpr32),
         EvoIRType::F32 => Ok(RegClass::Simd32),
         EvoIRType::F64 => Ok(RegClass::Simd64),
+        EvoIRType::F128 if crate::isa::riscv64::quad::in_general_registers() => Ok(RegClass::Gpr64),
         EvoIRType::F128 => Ok(RegClass::Simd128),
         EvoIRType::Vec { .. } => match vector_bytes(ty) {
             Some(1 | 2 | 4) => Ok(RegClass::Gpr32),
@@ -410,7 +412,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
 
 /// Whether a type is the one Section 2 represents as a register pair.
 pub(crate) fn is_pair(ty: &EvoIRType) -> bool {
-    matches!(ty, EvoIRType::Bits(128))
+    matches!(ty, EvoIRType::Bits(128)) || crate::isa::riscv64::quad::pair(ty)
 }
 
 pub(crate) fn vector_bytes(ty: &EvoIRType) -> Option<u64> {
@@ -419,7 +421,7 @@ pub(crate) fn vector_bytes(ty: &EvoIRType) -> Option<u64> {
 }
 
 /// The number of significant bits a value carries: Section 3's `N`.
-fn significant_bits(ty: &EvoIRType) -> u16 {
+pub(crate) fn significant_bits(ty: &EvoIRType) -> u16 {
     match ty {
         EvoIRType::Bits(width) => *width,
         EvoIRType::F16 | EvoIRType::BF16 => 16,
@@ -430,7 +432,7 @@ fn significant_bits(ty: &EvoIRType) -> u16 {
     }
 }
 
-fn width_of(class: RegClass) -> Width {
+pub(crate) fn width_of(class: RegClass) -> Width {
     match class {
         RegClass::Gpr64 => Width::X,
         _ => Width::W,
@@ -1528,7 +1530,7 @@ impl Lowerer {
 
     /// `cmp` of two registers followed by the `cset` its condition names, the
     /// shape every boolean row of Section 5 ends in.
-    fn compare_into(
+    pub(crate) fn compare_into(
         &mut self,
         insts: &mut Vec<MInst>,
         lhs: VReg,
@@ -2840,7 +2842,7 @@ fn lower_floating(
         .chain(std::iter::once(result))
         .any(|v| v.ty == EvoIRType::F128)
     {
-        return quad::lower(lowerer, insts, operation, strict);
+        return quad::lower_for_target(lowerer, insts, operation, strict);
     }
     if operation
         .arguments
@@ -3379,7 +3381,7 @@ fn lower_complex_parts(
     Ok(Some(1 + usize::from(second.is_some())))
 }
 
-fn floating_select_zero(
+pub(crate) fn floating_select_zero(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,
     value: VReg,

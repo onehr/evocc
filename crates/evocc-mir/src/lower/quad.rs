@@ -143,6 +143,20 @@ fn raise_invalid(l: &mut Lowerer, out: &mut Vec<MInst>, valid: VReg) {
     });
 }
 
+/// Lower an operation on binary128 values for the target being lowered. A
+/// target without a 128-bit register calls the helpers with integer registers.
+pub(super) fn lower_for_target(
+    l: &mut Lowerer,
+    out: &mut Vec<MInst>,
+    operation: &FloatingInst,
+    strict: bool,
+) -> Result<(), String> {
+    if crate::isa::riscv64::quad::in_general_registers() {
+        return crate::isa::riscv64::quad::lower_operation(l, out, operation, strict);
+    }
+    lower(l, out, operation, strict)
+}
+
 pub(super) fn lower(
     l: &mut Lowerer,
     out: &mut Vec<MInst>,

@@ -773,7 +773,6 @@ pub(crate) fn widen_results(target: Target, lowerer: &mut Lowerer) {
 #[derive(Clone, Copy)]
 struct Form(&'static str, &'static str);
 
-const BINARY128: Form = Form("binary128 floating point", "design milestone M3");
 const HALF: Form = Form(
     "half-precision floating point",
     "RV64GC has no half-precision register",
@@ -784,9 +783,9 @@ const COMPLEX: Form = Form(
 );
 const FLOATING_RECORDS: Form = Form(
     "records with floating-point or vector members",
-    "design milestone M3",
+    "RISC-V64 marks them by lp64d pieces, not by hfa or hva",
 );
-const TLS: Form = Form("thread-local storage", "design milestone M2");
+const TLS: Form = Form("thread-local storage", "not implemented");
 const MODULE_ASSEMBLY: Form = Form("file-scope assembly", "design milestone M4");
 const VECTORS: Form = Form("vectors", "outside R07");
 const PATCHABLE: Form = Form("a patchable function entry", "");
@@ -794,12 +793,12 @@ const SECTIONS: Form = Form("an explicit section", "");
 const ALIASES: Form = Form("symbol aliases", "");
 const LIFECYCLE: Form = Form("constructors and destructors", "");
 
-/// The refusal detail of a form outside the admitted scope, M2.
+/// The refusal detail of a form outside the admitted scope, M3.
 pub(crate) fn outside(subject: &str, admitted: &str) -> String {
     if admitted.is_empty() {
-        format!("outside RISC-V64 M2: {subject}")
+        format!("outside RISC-V64 M3: {subject}")
     } else {
-        format!("outside RISC-V64 M2: {subject} ({admitted})")
+        format!("outside RISC-V64 M3: {subject} ({admitted})")
     }
 }
 
@@ -818,7 +817,7 @@ fn result_registers<'a>(types: impl IntoIterator<Item = &'a EvoIRType>) -> (usiz
     )
 }
 
-/// Refuse every form outside RISC-V64 M2 by name, before lowering. The shared
+/// Refuse every form outside RISC-V64 M3 by name, before lowering. The shared
 /// scan already refuses more than two result values (`E4013`); this one also
 /// counts a pair as two registers.
 pub(crate) fn scan_module(target: Target, module: &Module, refusals: &mut Vec<Refusal>) {
@@ -890,10 +889,8 @@ impl Scan<'_> {
     }
 
     fn types(&mut self, block: u32, index: usize, ty: &EvoIRType) {
-        match evocc_evoir::floating_kind(ty) {
-            Some(evocc_types::FloatKind::F128) => self.refuse(E4009, block, index, BINARY128),
-            Some(kind) if kind.is_half() => self.refuse(E4009, block, index, HALF),
-            _ => {}
+        if evocc_evoir::floating_kind(ty).is_some_and(evocc_types::FloatKind::is_half) {
+            self.refuse(E4009, block, index, HALF);
         }
         if matches!(ty, EvoIRType::Vec(..)) {
             self.refuse(E4002, block, index, VECTORS);

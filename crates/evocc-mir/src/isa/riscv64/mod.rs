@@ -14,5 +14,6 @@ mod insts;
 pub(crate) mod lower;
 mod memory;
 pub(crate) mod native;
+pub(crate) mod quad;
 pub mod regfile;
 pub(crate) mod variadic;

@@ -31,7 +31,7 @@ pub(crate) fn compile_module(
         return Err(NativeStop::Lowering(refused));
     }
     // Section 8 drops an internal function that nothing references. Drop it
-    // before lowering, so that an unused header helper outside M2 is not
+    // before lowering, so that an unused header helper outside the scope is not
     // refused.
     let emitted = crate::linkage::emitted_functions_with_entries(module, entries);
     let mut reachable = module.clone();
@@ -205,7 +205,7 @@ fn registers(mut regs: impl Iterator<Item = VReg>, place: &str, floating: bool) 
     .then(|| {
         outside(
             &format!("a floating-point or vector register in {place}"),
-            "design milestone M3",
+            "",
         )
     })
 }
@@ -283,11 +283,11 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         MInst::FrameAddress {
             place: FramePlace::RegisterSaveTop,
             ..
-        } => ("a variadic save area", "design milestone M3"),
+        } => ("the AArch64 variadic save area", ""),
         MInst::Atomic { kind, .. }
             if !kind.is_integer() && !matches!(kind, LoadKind::P | LoadKind::Pf) =>
         {
-            ("a floating-point access", "design milestone M3")
+            ("a floating-point atomic access", "")
         }
         MInst::AtomicRmw { kind, .. } if !matches!(kind.size_bytes(), 4 | 8) => {
             ("atomic read-modify-write of fewer than four bytes", "")
@@ -295,7 +295,7 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         MInst::AtomicRmw { kind, .. }
             if !kind.is_integer() && !matches!(kind, LoadKind::P | LoadKind::Pf) =>
         {
-            ("a floating-point access", "design milestone M3")
+            ("a floating-point atomic access", "")
         }
         MInst::Asm(body) => (
             super::atomics::unsupported_assembly(body)?,
@@ -317,7 +317,7 @@ fn access(
     volatile: bool,
 ) -> Option<(&'static str, &'static str)> {
     if !general {
-        Some(("a half or binary128 access", "design milestone M3"))
+        Some(("a half-precision or 128-bit vector access", ""))
     } else if volatile && !aligned(size, align) {
         Some(("unaligned volatile accesses", ""))
     } else {

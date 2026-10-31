@@ -1,6 +1,7 @@
 //! The RISC-V64 scope in the driver (`docs/design/riscv64-linux.md`,
-//! Section 6): a C source with a form outside M2 stops before emission with a
-//! named refusal, and an option that M2 does not implement is refused by name.
+//! Section 6): a C source with a form outside the admitted scope stops before
+//! emission with a named refusal, and an option that the backend does not
+//! implement is refused by name.
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -32,20 +33,19 @@ fn assert_refused(options: &[&str], source: &str, code: &str, subject: &str) {
     assert!(
         stderr.lines().any(|line| line.contains(code)
             && line.contains(subject)
-            && line.contains("RISC-V64 M2")),
+            && line.contains("RISC-V64 M3")),
         "expected {code} naming {subject}:\n{stderr}"
     );
 }
 
 #[test]
-fn source_forms_outside_m2_are_refused_by_name() {
+fn source_forms_outside_the_scope_are_refused_by_name() {
     let cases = [
         (
             "double _Complex product(double _Complex a, double _Complex b) { return a * b; }",
             "E4009",
             "complex multiplication and division",
         ),
-        ("long double same(long double x) { return x; }", "E4009", "floating point"),
         ("_Thread_local int t; int get(void) { return t; }", "E4009", "thread-local storage"),
         (
             "typedef int v4 __attribute__((vector_size(16)));\nv4 add(v4 a, v4 b) { return a + b; }",
@@ -94,10 +94,10 @@ fn source_forms_outside_m2_are_refused_by_name() {
 }
 
 /// A record that LP64D passes in floating-point registers, a record of
-/// integers, a union with a floating member and a pointer to a record are
-/// inside M3.
+/// integers, a union with a floating member, a pointer to a record and a
+/// binary128 value are inside M3.
 #[test]
-fn records_with_floating_members_are_admitted() {
+fn records_with_floating_members_and_long_double_are_admitted() {
     for source in [
         "struct mix { double d; long l; };\nlong take(struct mix m) { return m.l; }",
         "struct pair { float a, b; };\nstruct pair make(float x) { struct pair p = { x, x }; return p; }",
@@ -106,6 +106,8 @@ fn records_with_floating_members_are_admitted() {
         "union num { double d; long l; };\nlong take(union num n) { return n.l; }",
         "struct three { float a, b, c; };\nlong take(struct three t) { return (long)sizeof t; }",
         "double _Complex twice(double _Complex z) { return z + z; }",
+        "long double same(long double x) { return x; }",
+        "long double scaled(long double x) { return x * 2.0L + (long double)(int)x; }",
     ] {
         assert!(compile(&[], source).status.success(), "{source}");
     }
@@ -129,7 +131,7 @@ fn the_stack_protector_is_admitted_and_patchable_entries_are_refused_by_name() {
 }
 
 #[test]
-fn options_outside_m2_are_refused_by_name() {
+fn options_outside_the_scope_are_refused_by_name() {
     let source = "int same(int x) { return x; }\n";
     for (option, subject) in [
         ("-ffunction-sections", "function sections"),
@@ -149,7 +151,7 @@ fn debug_information_is_refused_by_name() {
         assert_eq!(output.status.code(), Some(1), "{option}: {stderr}");
         assert!(output.stdout.is_empty(), "{option}: assembly was written");
         assert!(
-            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M2"),
+            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M3"),
             "{option}: {stderr}"
         );
     }
@@ -208,8 +210,8 @@ fn a_used_static_function_is_emitted_or_refused_and_never_dropped() {
     assert!(!text.contains("dropped"), "{text}");
     assert_refused(
         &[],
-        "static __attribute__((used)) long double scaled(long double x) { return x * 2.0L; }\n",
+        "static __attribute__((used)) double _Complex product(double _Complex a, double _Complex b) { return a * b; }\n",
         "E4009",
-        "binary128 floating point",
+        "complex multiplication and division",
     );
 }
