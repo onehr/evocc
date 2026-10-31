@@ -58,6 +58,35 @@ fn assembler_uses_the_selected_linux_machine() {
 }
 
 #[test]
+fn character_defaults_and_overrides_follow_each_target() {
+    for (target, default_signed) in [
+        ("--target=aarch64-apple-darwin", true),
+        ("--target=aarch64-unknown-linux-gnu", false),
+        (TARGET, true),
+    ] {
+        for (flags, signed) in [
+            (vec![], default_signed),
+            (vec!["-fsigned-char"], true),
+            (vec!["-funsigned-char"], false),
+            (vec!["-fsigned-char", "-funsigned-char"], false),
+            (vec!["-funsigned-char", "-fsigned-char"], true),
+        ] {
+            let source = format!(
+                "#if {}defined(__CHAR_UNSIGNED__)\n#error char macro\n#endif\n_Static_assert(((char)-1 < 0) == {}, \"char type\");\nint main(void){{return 0;}}\n",
+                if signed { "" } else { "!" },
+                u8::from(signed)
+            );
+            let mut args = vec!["--check", target];
+            args.extend(&flags);
+            args.push("/dev/stdin");
+            let output = run(&args, &source);
+            assert!(output.status.success(), "{target} {flags:?}: {output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("main returned 0"));
+        }
+    }
+}
+
+#[test]
 fn character_and_extended_storage_macros_match_the_source_layout() {
     let source = concat!(
         "#if !defined(__x86_64__) || defined(__aarch64__) || defined(__ARM_SIZEOF_WCHAR_T)\n#error target\n#endif\n",

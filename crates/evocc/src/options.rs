@@ -995,9 +995,7 @@ impl OptionParser {
                 .gnu_inline
                 .unwrap_or(self.language.legacy_declarations()),
             short_wchar: self.short_wchar,
-            signed_char: self
-                .signed_char
-                .unwrap_or(target.platform().layout().plain_char_is_signed()),
+            signed_char: self.signed_char.unwrap_or(target.default_signed_char()),
             // Darwin code is always position independent, and Apple's compiler
             // defines the PIC macros but not the PIE macros.
             position_independence: self.position_independence.unwrap_or(if target.is_darwin() {

@@ -81,6 +81,13 @@ impl DriverTarget {
         self == Self::X86_64UnknownLinuxGnu
     }
 
+    pub(super) fn default_signed_char(self) -> bool {
+        match self {
+            Self::Aarch64AppleDarwin | Self::X86_64UnknownLinuxGnu => true,
+            Self::Aarch64UnknownLinuxGnu => false,
+        }
+    }
+
     pub(super) fn linux_multiarch(self) -> &'static str {
         if self.is_x86_64() {
             "x86_64-linux-gnu"
