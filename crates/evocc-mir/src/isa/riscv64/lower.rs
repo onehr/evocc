@@ -785,7 +785,6 @@ const FLOATING_RECORDS: Form = Form(
     "records with floating-point or vector members",
     "RISC-V64 marks them by lp64d pieces, not by hfa or hva",
 );
-const TLS: Form = Form("thread-local storage", "not implemented");
 const MODULE_ASSEMBLY: Form = Form("file-scope assembly", "not implemented");
 const VECTORS: Form = Form("vectors", "outside R07");
 const PATCHABLE: Form = Form("a patchable function entry", "");
@@ -829,7 +828,6 @@ pub(crate) fn scan_module(target: Target, module: &Module, refusals: &mut Vec<Re
         seen: BTreeSet::new(),
     };
     for (present, form) in [
-        (!module.tls.is_empty(), TLS),
         (!module.aliases.is_empty(), ALIASES),
         (!module.assembly.is_empty(), MODULE_ASSEMBLY),
     ] {
@@ -946,7 +944,6 @@ impl Scan<'_> {
             Inst::StrictFloating(operation) if operation.instruction.is_complex_helper() => COMPLEX,
             Inst::Floating(_) | Inst::StrictFloating(_) => return,
             Inst::Vector(_) => return self.refuse(E4002, block, index, VECTORS),
-            Inst::TlsAddr(_) => TLS,
             // An `asm goto` has no expansion: its edges need the allocator.
             Inst::AsmGoto { .. } => Form("asm goto", "outside R07"),
             Inst::Call {

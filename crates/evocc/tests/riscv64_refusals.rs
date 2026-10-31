@@ -46,7 +46,6 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "E4009",
             "complex multiplication and division",
         ),
-        ("_Thread_local int t; int get(void) { return t; }", "E4009", "thread-local storage"),
         (
             "typedef int v4 __attribute__((vector_size(16)));\nv4 add(v4 a, v4 b) { return a + b; }",
             "E4002",
@@ -111,6 +110,18 @@ fn records_with_floating_members_and_long_double_are_admitted() {
     ] {
         assert!(compile(&[], source).status.success(), "{source}");
     }
+}
+
+/// Thread-local storage is general dynamic in every link mode.
+#[test]
+fn thread_local_storage_is_admitted_as_general_dynamic() {
+    let text = assembly(
+        &[],
+        "_Thread_local int t = 3;\nint get(void) { return t; }\nint *where(void) { return &t; }\n",
+    );
+    assert!(text.contains(".section .tdata,\"awT\",%progbits"), "{text}");
+    assert!(text.contains("%tls_gd_pcrel_hi(t)"), "{text}");
+    assert!(text.contains("    call __tls_get_addr\n"), "{text}");
 }
 
 /// A constructor or a destructor is an entry of `.init_array` or
