@@ -1,0 +1,833 @@
+use std::fmt::Write as _;
+
+use super::{conditions::Family, regfile};
+use crate::{
+    Allocated, BinOp, CarryOp, Cond, ExtOp, FlagOp, FramePlace, LoadKind, MInst, MTerm, RegClass,
+    StoreKind, Target, UnaryOp, VReg, WideMul, Width,
+};
+
+fn suffix(bits: u16) -> &'static str {
+    match bits {
+        8 => "b",
+        16 => "w",
+        32 => "l",
+        64 => "q",
+        _ => unreachable!(),
+    }
+}
+
+fn physical(number: u8, bits: u16) -> String {
+    let view = match bits {
+        8 => regfile::GPR8_VIEW,
+        16 => regfile::GPR16_VIEW,
+        32 => regfile::GPR32_VIEW,
+        64 => regfile::GPR64_VIEW,
+        _ => unreachable!(),
+    };
+    format!("%{}", view.spell(number))
+}
+
+pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
+    crate::verify_allocation_for(Target::LinuxX86_64, allocated)
+        .map_err(|error| format!("{}: {}", error.code, error.detail))?;
+    if allocated.assignment.iter().any(|(id, number)| {
+        *number >= 16
+            && allocated
+                .blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .flat_map(|i| crate::inst_defs(i).into_iter().chain(crate::inst_uses(i)))
+                .any(|r| r.id == *id && r.class != RegClass::Flags)
+    }) {
+        return Err("x86-64 integer emission requires general registers".into());
+    }
+    let frame = crate::emit::frame_of_for(Target::LinuxX86_64, allocated);
+    if frame.dynamic
+        || frame.register_save.is_some()
+        || frame.size > i32::MAX as u64
+        || frame.alignment > i32::MAX as u64
+        || allocated.indirect_result
+    {
+        return Err("x86-64 emission does not admit this frame".into());
+    }
+    let mut emitter = Emitter {
+        allocated,
+        frame,
+        text: String::new(),
+        flags: None,
+        next_label: 0,
+    };
+    emitter.function()?;
+    Ok(emitter.text)
+}
+
+struct Emitter<'a> {
+    allocated: &'a Allocated,
+    frame: crate::emit::Frame,
+    text: String,
+    flags: Option<(VReg, Family)>,
+    next_label: usize,
+}
+
+impl Emitter<'_> {
+    fn line(&mut self, line: impl AsRef<str>) {
+        let _ = writeln!(self.text, "    {}", line.as_ref());
+    }
+
+    fn reg(&self, reg: VReg, bits: u16) -> String {
+        physical(self.allocated.assignment[&reg.id], bits)
+    }
+
+    fn bits(reg: VReg) -> Result<u16, String> {
+        Width::for_class(reg.class)
+            .map(Width::bits)
+            .ok_or_else(|| "x86-64 integer emission requires a general register".into())
+    }
+
+    fn label(&self, block: u32) -> String {
+        format!(".L{}.{}", self.allocated.name, block)
+    }
+
+    fn local_label(&mut self) -> String {
+        let label = format!(".L{}.expand.{}", self.allocated.name, self.next_label);
+        self.next_label += 1;
+        label
+    }
+
+    fn copy(&mut self, src: &str, dst: &str, bits: u16) {
+        // A 32-bit self move still clears the upper half of the register.
+        if src != dst || bits == 32 {
+            self.line(format!("mov{} {src}, {dst}", suffix(bits)));
+        }
+    }
+
+    fn immediate(&mut self, dst: u8, value: u64, bits: u16) {
+        if bits == 32 || value <= u64::from(u32::MAX) {
+            self.line(format!("movl ${}, {}", value as u32, physical(dst, 32)));
+        } else if (value as i64) == i64::from(value as i32) {
+            self.line(format!("movq ${}, {}", value as i64, physical(dst, 64)));
+        } else {
+            self.line(format!("movabsq ${value}, {}", physical(dst, 64)));
+        }
+    }
+
+    fn function(&mut self) -> Result<(), String> {
+        let name = self.allocated.name.clone();
+        self.text.push_str(".text\n");
+        if !self.allocated.internal {
+            let _ = writeln!(self.text, ".globl {name}");
+        }
+        let _ = writeln!(self.text, ".type {name}, @function\n{name}:");
+        self.line("pushq %rbp");
+        self.line("movq %rsp, %rbp");
+        if self.frame.size != 0 {
+            self.line(format!("subq ${}, %rsp", self.frame.size));
+        }
+        if self.frame.alignment > 16 {
+            self.line(format!("andq $-{}, %rsp", self.frame.alignment));
+        }
+        for (number, offset) in self.frame.saved.clone() {
+            self.line(format!("movq {}, {offset}(%rsp)", physical(number, 64)));
+        }
+        for block in &self.allocated.blocks {
+            let _ = writeln!(self.text, "{}:", self.label(block.id));
+            self.flags = None;
+            for inst in &block.insts {
+                self.instruction(inst)?;
+                if let Some(producer) = Family::producer(inst) {
+                    self.flags = Some(producer);
+                } else if !Self::preserves_flags(inst) {
+                    self.flags = None;
+                }
+            }
+            self.terminator(&block.term)?;
+        }
+        let _ = writeln!(self.text, ".size {name}, .-{name}");
+        Ok(())
+    }
+
+    fn preserves_flags(inst: &MInst) -> bool {
+        matches!(
+            inst,
+            MInst::Mov { .. }
+                | MInst::MovImm { .. }
+                | MInst::Load { .. }
+                | MInst::Store { .. }
+                | MInst::SpillStore { .. }
+                | MInst::SpillReload { .. }
+                | MInst::IncomingArg { .. }
+                | MInst::OutgoingArg { .. }
+                | MInst::FrameSlot { .. }
+                | MInst::FrameAddress { .. }
+                | MInst::Cset { .. }
+                | MInst::Csel { .. }
+                | MInst::Extend { .. }
+        )
+    }
+
+    fn family(&self, flags: VReg) -> Result<Family, String> {
+        self.flags
+            .filter(|(value, _)| *value == flags)
+            .map(|(_, family)| family)
+            .ok_or_else(|| "x86-64 flags consumer has no matching producer".into())
+    }
+
+    fn instruction(&mut self, inst: &MInst) -> Result<(), String> {
+        match *inst {
+            MInst::Mov { dst, src } => {
+                let bits = Self::bits(dst)?.min(Self::bits(src)?);
+                self.copy(&self.reg(src, bits), &self.reg(dst, bits), bits);
+            }
+            MInst::MovImm { dst, imm } => {
+                self.immediate(self.allocated.assignment[&dst.id], imm, Self::bits(dst)?)
+            }
+            MInst::Binary {
+                op,
+                dst,
+                lhs,
+                rhs,
+                width,
+            } => self.binary(op, dst, lhs, rhs, width),
+            MInst::BinaryImm {
+                op,
+                dst,
+                lhs,
+                imm,
+                width,
+            } => self.binary_immediate(op, dst, lhs, imm, width)?,
+            MInst::FlagBinary {
+                op,
+                dst,
+                lhs,
+                rhs,
+                width,
+                ..
+            } => self.alu(
+                if op == FlagOp::Adds { "add" } else { "sub" },
+                false,
+                dst,
+                lhs,
+                rhs,
+                width,
+            ),
+            MInst::WideMultiply { op, dst, lhs, rhs } => self.wide(op, dst, lhs, rhs),
+            MInst::Madd {
+                dst,
+                n,
+                m,
+                a,
+                width,
+            }
+            | MInst::Msub {
+                dst,
+                n,
+                m,
+                a,
+                width,
+            } => {
+                self.multiply_accumulate(matches!(inst, MInst::Msub { .. }), dst, [n, m, a], width);
+            }
+            MInst::CarryBinary {
+                op,
+                dst,
+                flags,
+                lhs,
+                rhs,
+                width,
+            } => {
+                self.carry(op, flags, lhs, rhs, width)?;
+                self.copy(
+                    &physical(10, width.bits()),
+                    &self.reg(dst, width.bits()),
+                    width.bits(),
+                );
+            }
+            MInst::AddCarryFlags {
+                flags_in,
+                lhs,
+                rhs,
+                width,
+                ..
+            } => self.carry(CarryOp::Adc, flags_in, lhs, rhs, width)?,
+            MInst::SubCarryFlags {
+                flags_in,
+                lhs,
+                rhs,
+                width,
+                ..
+            } => self.carry(CarryOp::Sbc, flags_in, lhs, rhs, width)?,
+            MInst::Cmp {
+                lhs, rhs, width, ..
+            } => self.line(format!(
+                "cmp{} {}, {}",
+                suffix(width.bits()),
+                self.reg(rhs, width.bits()),
+                self.reg(lhs, width.bits())
+            )),
+            MInst::CmpImm {
+                lhs, imm, width, ..
+            } => self.test_immediate("cmp", lhs, imm, width),
+            MInst::TstImm {
+                lhs, imm, width, ..
+            } => self.test_immediate("test", lhs, imm, width),
+            MInst::Cset { dst, flags, cond } => {
+                let cc = self.family(flags)?.condition(cond)?;
+                self.line(format!("set{cc} {}", self.reg(dst, 8)));
+                self.line(format!(
+                    "movzbl {}, {}",
+                    self.reg(dst, 8),
+                    self.reg(dst, 32)
+                ));
+            }
+            MInst::Csel {
+                dst,
+                flags,
+                lhs,
+                rhs,
+                cond,
+                width,
+            } => self.select(dst, flags, lhs, rhs, cond, width)?,
+            MInst::Unary {
+                op,
+                dst,
+                src,
+                width,
+            } => self.unary(op, dst, src, width),
+            MInst::Extend { op, dst, src } => self.extend(op, dst, src)?,
+            MInst::Bfx {
+                signed,
+                dst,
+                src,
+                lsb,
+                bits,
+                width,
+            } => {
+                let n = width.bits();
+                let s = suffix(n);
+                let d = self.reg(dst, n);
+                self.copy(&self.reg(src, n), &d, n);
+                if n != lsb + bits {
+                    self.line(format!("shl{s} ${}, {d}", n - lsb - bits));
+                }
+                if n != bits {
+                    self.line(format!(
+                        "{}{s} ${}, {d}",
+                        if signed { "sar" } else { "shr" },
+                        n - bits
+                    ));
+                }
+            }
+            _ => self.memory_or_call(inst)?,
+        }
+        Ok(())
+    }
+
+    fn alu(&mut self, op: &str, commutative: bool, dst: VReg, lhs: VReg, rhs: VReg, width: Width) {
+        let bits = width.bits();
+        let s = suffix(bits);
+        let (d, n, m) = (
+            self.reg(dst, bits),
+            self.reg(lhs, bits),
+            self.reg(rhs, bits),
+        );
+        if d == n {
+            self.line(format!("{op}{s} {m}, {d}"));
+        } else if d == m && commutative {
+            self.line(format!("{op}{s} {n}, {d}"));
+        } else {
+            let out = if d == m {
+                physical(10, bits)
+            } else {
+                d.clone()
+            };
+            self.copy(&n, &out, bits);
+            self.line(format!("{op}{s} {m}, {out}"));
+            self.copy(&out, &d, bits);
+        }
+    }
+
+    fn multiply_accumulate(&mut self, subtract: bool, dst: VReg, args: [VReg; 3], width: Width) {
+        let [n, m, a] = args;
+        let bits = width.bits();
+        let s = suffix(bits);
+        let t = physical(10, bits);
+        self.copy(&self.reg(n, bits), &t, bits);
+        self.line(format!("imul{s} {}, {t}", self.reg(m, bits)));
+        if subtract {
+            self.line(format!("neg{s} {t}"));
+        }
+        self.line(format!("add{s} {}, {t}", self.reg(a, bits)));
+        self.copy(&t, &self.reg(dst, bits), bits);
+    }
+
+    fn binary(&mut self, op: BinOp, dst: VReg, lhs: VReg, rhs: VReg, width: Width) {
+        match op {
+            BinOp::Add => self.alu("add", true, dst, lhs, rhs, width),
+            BinOp::Sub => self.alu("sub", false, dst, lhs, rhs, width),
+            BinOp::Mul => self.alu("imul", true, dst, lhs, rhs, width),
+            BinOp::And => self.alu("and", true, dst, lhs, rhs, width),
+            BinOp::Orr => self.alu("or", true, dst, lhs, rhs, width),
+            BinOp::Eor => self.alu("xor", true, dst, lhs, rhs, width),
+            BinOp::SDiv | BinOp::UDiv => self.divide(op == BinOp::SDiv, dst, lhs, rhs, width),
+            BinOp::Lsl | BinOp::Lsr | BinOp::Asr => {
+                let bits = width.bits();
+                let d = self.reg(dst, bits);
+                self.copy(&self.reg(rhs, 32), "%ecx", 32);
+                self.copy(&self.reg(lhs, bits), &d, bits);
+                self.line(format!("{}{} %cl, {d}", Self::shift(op), suffix(bits)));
+            }
+        }
+    }
+
+    fn shift(op: BinOp) -> &'static str {
+        match op {
+            BinOp::Lsl => "shl",
+            BinOp::Lsr => "shr",
+            BinOp::Asr => "sar",
+            _ => unreachable!(),
+        }
+    }
+
+    fn binary_immediate(
+        &mut self,
+        op: BinOp,
+        dst: VReg,
+        lhs: VReg,
+        imm: u64,
+        width: Width,
+    ) -> Result<(), String> {
+        let bits = width.bits();
+        let d = self.reg(dst, bits);
+        let s = suffix(bits);
+        let mnemonic = match op {
+            BinOp::Add => "add",
+            BinOp::Sub => "sub",
+            BinOp::And => "and",
+            BinOp::Orr => "or",
+            BinOp::Eor => "xor",
+            BinOp::Lsl | BinOp::Lsr | BinOp::Asr => Self::shift(op),
+            _ => return Err("x86-64 immediate form is unsupported".into()),
+        };
+        let shift = matches!(op, BinOp::Lsl | BinOp::Lsr | BinOp::Asr);
+        let value = if shift {
+            imm % u64::from(bits)
+        } else {
+            imm & width.mask()
+        };
+        let operand = if bits == 64 && !shift && value as i64 != i64::from(value as i32) {
+            self.immediate(10, value, bits);
+            physical(10, bits)
+        } else {
+            format!(
+                "${}",
+                if bits == 32 {
+                    i64::from(value as u32)
+                } else {
+                    value as i64
+                }
+            )
+        };
+        self.copy(&self.reg(lhs, bits), &d, bits);
+        self.line(format!("{mnemonic}{s} {operand}, {d}"));
+        Ok(())
+    }
+
+    fn divide(&mut self, signed: bool, dst: VReg, lhs: VReg, rhs: VReg, width: Width) {
+        let bits = width.bits();
+        let s = suffix(bits);
+        let a = physical(0, bits);
+        let m = self.reg(rhs, bits);
+        let zero = self.local_label();
+        let done = self.local_label();
+        let divide = self.local_label();
+        self.copy(&self.reg(lhs, bits), &a, bits);
+        self.line(format!("test{s} {m}, {m}"));
+        self.line(format!("je {zero}"));
+        if signed {
+            // Negation also handles MIN/-1 without an x86 division exception.
+            self.line(format!("cmp{s} $-1, {m}"));
+            self.line(format!("jne {divide}"));
+            self.line(format!("neg{s} {a}"));
+            self.line(format!("jmp {done}"));
+            let _ = writeln!(self.text, "{divide}:");
+            self.line(if bits == 64 { "cqto" } else { "cltd" });
+            self.line(format!("idiv{s} {m}"));
+        } else {
+            self.line("xorl %edx, %edx");
+            self.line(format!("div{s} {m}"));
+        }
+        self.line(format!("jmp {done}"));
+        let _ = writeln!(self.text, "{zero}:");
+        self.line("xorl %eax, %eax");
+        let _ = writeln!(self.text, "{done}:");
+        self.copy(&a, &self.reg(dst, bits), bits);
+    }
+
+    fn wide(&mut self, op: WideMul, dst: VReg, lhs: VReg, rhs: VReg) {
+        if op == WideMul::Smull {
+            self.line(format!("movslq {}, %r10", self.reg(rhs, 32)));
+            self.line(format!(
+                "movslq {}, {}",
+                self.reg(lhs, 32),
+                self.reg(dst, 64)
+            ));
+            self.line(format!("imulq %r10, {}", self.reg(dst, 64)));
+        } else {
+            self.copy(&self.reg(lhs, 64), "%rax", 64);
+            self.line(format!(
+                "{}q {}",
+                if op == WideMul::Smulh { "imul" } else { "mul" },
+                self.reg(rhs, 64)
+            ));
+            self.copy("%rdx", &self.reg(dst, 64), 64);
+        }
+    }
+
+    fn carry(
+        &mut self,
+        op: CarryOp,
+        flags: VReg,
+        lhs: VReg,
+        rhs: VReg,
+        width: Width,
+    ) -> Result<(), String> {
+        if self.family(flags)?.invert_carry(op) {
+            self.line("cmc");
+        }
+        let bits = width.bits();
+        let t = physical(10, bits);
+        self.copy(&self.reg(lhs, bits), &t, bits);
+        self.line(format!(
+            "{}{} {}, {t}",
+            if op == CarryOp::Adc { "adc" } else { "sbb" },
+            suffix(bits),
+            self.reg(rhs, bits)
+        ));
+        Ok(())
+    }
+
+    fn test_immediate(&mut self, op: &str, lhs: VReg, imm: u64, width: Width) {
+        let bits = width.bits();
+        let value = imm & width.mask();
+        let operand = if bits == 64 && value as i64 != i64::from(value as i32) {
+            self.immediate(10, value, bits);
+            physical(10, bits)
+        } else {
+            format!(
+                "${}",
+                if bits == 32 {
+                    i64::from(value as u32)
+                } else {
+                    value as i64
+                }
+            )
+        };
+        self.line(format!(
+            "{op}{} {operand}, {}",
+            suffix(bits),
+            self.reg(lhs, bits)
+        ));
+    }
+
+    fn select(
+        &mut self,
+        dst: VReg,
+        flags: VReg,
+        lhs: VReg,
+        rhs: VReg,
+        cond: Cond,
+        width: Width,
+    ) -> Result<(), String> {
+        let bits = width.bits();
+        let (d, n, m) = (
+            self.reg(dst, bits),
+            self.reg(lhs, bits),
+            self.reg(rhs, bits),
+        );
+        let family = self.family(flags)?;
+        let cc = family.condition(if d == n { cond.inverted() } else { cond })?;
+        let src = if d == n {
+            m
+        } else {
+            self.copy(&m, &d, bits);
+            n
+        };
+        self.line(format!("cmov{cc}{} {src}, {d}", suffix(bits)));
+        Ok(())
+    }
+
+    fn extend(&mut self, op: ExtOp, dst: VReg, src: VReg) -> Result<(), String> {
+        let bits = Self::bits(dst)?;
+        let from = op.source_bits();
+        if !op.is_signed() {
+            self.line(format!(
+                "movz{}l {}, {}",
+                suffix(from),
+                self.reg(src, from),
+                self.reg(dst, 32)
+            ));
+        } else if from == bits {
+            self.copy(&self.reg(src, bits), &self.reg(dst, bits), bits);
+        } else {
+            self.line(format!(
+                "movs{}{} {}, {}",
+                suffix(from),
+                suffix(bits),
+                self.reg(src, from),
+                self.reg(dst, bits)
+            ));
+        }
+        Ok(())
+    }
+
+    fn unary(&mut self, op: UnaryOp, dst: VReg, src: VReg, width: Width) {
+        let bits = width.bits();
+        let d = self.reg(dst, bits);
+        let n = self.reg(src, bits);
+        let s = suffix(bits);
+        if op == UnaryOp::Clz {
+            self.line(format!("bsr{s} {n}, {d}"));
+            self.immediate(10, u64::from(2 * bits - 1), bits);
+            self.line(format!("cmovz{s} {}, {d}", physical(10, bits)));
+            self.line(format!("xor{s} ${}, {d}", bits - 1));
+            return;
+        }
+        self.copy(&n, &d, bits);
+        match op {
+            UnaryOp::Rev => self.line(format!("bswap{s} {d}")),
+            UnaryOp::Rev16 if bits == 32 => {
+                self.line(format!("bswapl {d}"));
+                self.line(format!("roll $16, {d}"));
+            }
+            UnaryOp::Rev16 => self.swap_groups(&d, 64, 8, 0x00ff00ff00ff00ff),
+            UnaryOp::Rbit => {
+                self.line(format!("bswap{s} {d}"));
+                for (shift, mask) in [
+                    (4, 0x0f0f0f0f0f0f0f0f),
+                    (2, 0x3333333333333333),
+                    (1, 0x5555555555555555),
+                ] {
+                    self.swap_groups(&d, bits, shift, mask & width.mask());
+                }
+            }
+            UnaryOp::Clz => unreachable!(),
+        }
+    }
+
+    fn swap_groups(&mut self, dst: &str, bits: u16, shift: u8, mask: u64) {
+        let s = suffix(bits);
+        let t = physical(10, bits);
+        let operand = if bits == 64 {
+            self.immediate(0, mask, bits);
+            "%rax".into()
+        } else {
+            format!("${mask}")
+        };
+        self.copy(dst, &t, bits);
+        self.line(format!("shr{s} ${shift}, {t}"));
+        self.line(format!("and{s} {operand}, {t}"));
+        self.line(format!("and{s} {operand}, {dst}"));
+        self.line(format!("shl{s} ${shift}, {dst}"));
+        self.line(format!("or{s} {t}, {dst}"));
+    }
+
+    fn address(&mut self, base: VReg, offset: i64) -> String {
+        let n = self.reg(base, 64);
+        if i32::try_from(offset).is_ok() {
+            format!("{offset}({n})")
+        } else {
+            self.immediate(10, offset as u64, 64);
+            self.line(format!("leaq ({n},%r10), %r10"));
+            "(%r10)".into()
+        }
+    }
+
+    fn memory_or_call(&mut self, inst: &MInst) -> Result<(), String> {
+        match inst {
+            MInst::Load {
+                dst,
+                base,
+                offset,
+                kind,
+                ..
+            } => {
+                let address = self.address(*base, *offset);
+                self.load(*dst, *kind, &address)?;
+            }
+            MInst::Store {
+                src,
+                base,
+                offset,
+                kind,
+                ..
+            } => {
+                let address = self.address(*base, *offset);
+                self.store(*src, *kind, &address)?;
+            }
+            MInst::SpillReload { dst, slot } => {
+                let offset = self.frame.spills[slot];
+                let bits = Self::bits(*dst)?;
+                self.line(format!(
+                    "mov{} {offset}(%rsp), {}",
+                    suffix(bits),
+                    self.reg(*dst, bits)
+                ));
+            }
+            MInst::SpillStore { src, slot } => {
+                let offset = self.frame.spills[slot];
+                let bits = Self::bits(*src)?;
+                self.line(format!(
+                    "mov{} {}, {offset}(%rsp)",
+                    suffix(bits),
+                    self.reg(*src, bits)
+                ));
+            }
+            MInst::IncomingArg { dst, slot } => {
+                let offset = 16 + 8 * u64::from(*slot);
+                let bits = Self::bits(*dst)?;
+                self.line(format!(
+                    "mov{} {offset}(%rbp), {}",
+                    suffix(bits),
+                    self.reg(*dst, bits)
+                ));
+            }
+            MInst::OutgoingArg { src, slot } => self.line(format!(
+                "movq {}, {}(%rsp)",
+                self.reg(*src, 64),
+                8 * u64::from(*slot)
+            )),
+            MInst::FrameSlot { dst, origin, .. } => self.line(format!(
+                "leaq {}(%rsp), {}",
+                self.frame.slots[origin],
+                self.reg(*dst, 64)
+            )),
+            MInst::FrameAddress { dst, place } => self.frame_address(*dst, *place)?,
+            MInst::Bl {
+                symbol,
+                fp_mode: None,
+                ..
+            } => {
+                self.line("movl $0, %eax");
+                self.line(format!("call {symbol}@PLT"));
+            }
+            MInst::Blr { target, .. } => {
+                self.copy(&self.reg(*target, 64), "%r10", 64);
+                self.line("movl $0, %eax");
+                self.line("call *%r10");
+            }
+            _ => return Err(format!("x86-64 integer emission does not admit {inst:?}")),
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, dst: VReg, kind: LoadKind, address: &str) -> Result<(), String> {
+        let bits = Self::bits(dst)?;
+        let (op, bits) = match kind {
+            LoadKind::B => ("movzbl", 32),
+            LoadKind::H => ("movzwl", 32),
+            LoadKind::W => ("movl", 32),
+            LoadKind::X | LoadKind::P | LoadKind::Pf => ("movq", 64),
+            LoadKind::Sb => (if bits == 64 { "movsbq" } else { "movsbl" }, bits),
+            LoadKind::Sh => (if bits == 64 { "movswq" } else { "movswl" }, bits),
+            LoadKind::Sw => (if bits == 64 { "movslq" } else { "movl" }, bits),
+            _ => return Err("x86-64 integer emission requires a scalar load".into()),
+        };
+        self.line(format!("{op} {address}, {}", self.reg(dst, bits)));
+        Ok(())
+    }
+
+    fn store(&mut self, src: VReg, kind: StoreKind, address: &str) -> Result<(), String> {
+        let bits = match kind {
+            StoreKind::B => 8,
+            StoreKind::H => 16,
+            StoreKind::W => 32,
+            StoreKind::X | StoreKind::P => 64,
+            _ => return Err("x86-64 integer emission requires a scalar store".into()),
+        };
+        self.line(format!(
+            "mov{} {}, {address}",
+            suffix(bits),
+            self.reg(src, bits)
+        ));
+        Ok(())
+    }
+
+    fn frame_address(&mut self, dst: VReg, place: FramePlace) -> Result<(), String> {
+        let d = self.reg(dst, 64);
+        match place {
+            FramePlace::IncomingStack => self.line(format!("leaq 16(%rbp), {d}")),
+            FramePlace::SavedLinkRegister => self.line(format!("movq 8(%rbp), {d}")),
+            FramePlace::FramePointer => self.copy("%rbp", &d, 64),
+            FramePlace::AncestorFrame(depth) => {
+                self.copy("%rbp", &d, 64);
+                for _ in 0..depth.get() {
+                    self.line(format!("movq ({d}), {d}"));
+                }
+            }
+            FramePlace::RegisterSaveTop => {
+                return Err("x86-64 variadic frame emission is not available".into())
+            }
+        }
+        Ok(())
+    }
+
+    fn terminator(&mut self, term: &MTerm) -> Result<(), String> {
+        match term {
+            MTerm::B { target, .. } => self.line(format!("jmp {}", self.label(*target))),
+            MTerm::BCond {
+                flags,
+                cond,
+                taken,
+                untaken,
+                ..
+            } => {
+                let cc = self.family(*flags)?.condition(*cond)?;
+                self.branch(cc, *taken, *untaken);
+            }
+            MTerm::Cb {
+                src,
+                nonzero,
+                taken,
+                untaken,
+                ..
+            } => {
+                let bits = Self::bits(*src)?;
+                let n = self.reg(*src, bits);
+                self.line(format!("test{} {n}, {n}", suffix(bits)));
+                self.branch(if *nonzero { "ne" } else { "e" }, *taken, *untaken);
+            }
+            MTerm::Tb {
+                src,
+                bit,
+                nonzero,
+                taken,
+                untaken,
+                ..
+            } => {
+                let bits = Self::bits(*src)?;
+                self.line(format!(
+                    "bt{} ${bit}, {}",
+                    suffix(bits),
+                    self.reg(*src, bits)
+                ));
+                self.branch(if *nonzero { "c" } else { "nc" }, *taken, *untaken);
+            }
+            MTerm::Indirect { target, .. } => self.line(format!("jmp *{}", self.reg(*target, 64))),
+            MTerm::Ret { .. } => {
+                for (number, offset) in self.frame.saved.clone() {
+                    self.line(format!("movq {offset}(%rsp), {}", physical(number, 64)));
+                }
+                self.line("leave");
+                self.line("ret");
+            }
+            MTerm::Brk { imm } => self.line(format!("ud1l {imm}(%eax), %eax")),
+            MTerm::AsmGoto { .. } => return Err("x86-64 asm goto is not supported".into()),
+        }
+        Ok(())
+    }
+
+    fn branch(&mut self, cc: &str, taken: u32, untaken: u32) {
+        self.line(format!("j{cc} {}", self.label(taken)));
+        self.line(format!("jmp {}", self.label(untaken)));
+    }
+}
