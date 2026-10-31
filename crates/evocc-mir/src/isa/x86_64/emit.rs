@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::{conditions::Family, regfile};
@@ -28,6 +29,14 @@ fn physical(number: u8, bits: u16) -> String {
 }
 
 pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
+    emit_function_with_symbols(allocated, &BTreeSet::new(), 1)
+}
+
+pub(crate) fn emit_function_with_symbols(
+    allocated: &Allocated,
+    defined: &BTreeSet<String>,
+    alignment: u32,
+) -> Result<String, String> {
     crate::verify_allocation_for(Target::LinuxX86_64, allocated)
         .map_err(|error| format!("{}: {}", error.code, error.detail))?;
     if allocated.assignment.iter().any(|(id, number)| {
@@ -56,6 +65,8 @@ pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
         text: String::new(),
         flags: None,
         next_label: 0,
+        defined,
+        alignment,
     };
     emitter.function()?;
     Ok(emitter.text)
@@ -67,6 +78,8 @@ struct Emitter<'a> {
     text: String,
     flags: Option<(VReg, Family)>,
     next_label: usize,
+    defined: &'a BTreeSet<String>,
+    alignment: u32,
 }
 
 impl Emitter<'_> {
@@ -117,7 +130,11 @@ impl Emitter<'_> {
         if !self.allocated.internal {
             let _ = writeln!(self.text, ".globl {name}");
         }
-        let _ = writeln!(self.text, ".type {name}, @function\n{name}:");
+        let _ = writeln!(self.text, ".type {name}, @function");
+        if self.alignment > 1 {
+            let _ = writeln!(self.text, ".balign {}", self.alignment);
+        }
+        let _ = writeln!(self.text, "{name}:");
         self.line("pushq %rbp");
         self.line("movq %rsp, %rbp");
         if self.frame.size != 0 {
@@ -644,6 +661,24 @@ impl Emitter<'_> {
 
     fn memory_or_call(&mut self, inst: &MInst) -> Result<(), String> {
         match inst {
+            MInst::Adrp {
+                dst,
+                symbol,
+                kind: crate::SymbolKind::Function,
+            } => {
+                let d = self.reg(*dst, 64);
+                if self.defined.contains(symbol) {
+                    self.line(format!("leaq {symbol}(%rip), {d}"));
+                } else {
+                    self.line(format!("movq {symbol}@GOTPCREL(%rip), {d}"));
+                }
+            }
+            MInst::AddPageOff {
+                dst,
+                src,
+                kind: crate::SymbolKind::Function,
+                ..
+            } => self.copy(&self.reg(*src, 64), &self.reg(*dst, 64), 64),
             MInst::Load {
                 dst,
                 base,
@@ -708,7 +743,14 @@ impl Emitter<'_> {
                 ..
             } => {
                 self.line("movl $0, %eax");
-                self.line(format!("call {symbol}@PLT"));
+                self.line(format!(
+                    "call {symbol}{}",
+                    if self.defined.contains(symbol) {
+                        ""
+                    } else {
+                        "@PLT"
+                    }
+                ));
             }
             MInst::Blr { target, .. } => {
                 self.copy(&self.reg(*target, 64), "%r10", 64);

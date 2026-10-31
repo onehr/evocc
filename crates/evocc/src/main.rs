@@ -1681,12 +1681,10 @@ fn assemble(
         DriverTarget::Aarch64AppleDarwin => {
             (MirTarget::Darwin, RelocationModel::PositionIndependent)
         }
-        DriverTarget::X86_64UnknownLinuxGnu => {
-            options
-                .error_format
-                .usage("x86-64 native emission is not available");
-            return Err(ExitCode::from(1));
-        }
+        DriverTarget::X86_64UnknownLinuxGnu => (
+            MirTarget::LinuxX86_64,
+            options.position_independence.relocation(),
+        ),
     };
     let entries = if options.proof.is_some() {
         options

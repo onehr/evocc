@@ -82,10 +82,10 @@ fn unsupported_boundaries_do_not_use_the_arm_plan() {
 
 #[test]
 fn native_entry_does_not_return_arm_assembly_for_x86_64() {
-    let error =
+    let assembly =
         evocc_mir::native::compile_module_for(Target::LinuxX86_64, &identity(&[64], 0), &|_| true)
-            .unwrap_err();
-    assert!(error
-        .detail()
-        .contains("x86-64 native emission is not available"));
+            .unwrap();
+    assert!(assembly.contains("pushq %rbp"));
+    assert!(assembly.contains("x86_64-unknown-linux-gnu"));
+    assert!(!assembly.contains("stp x29"));
 }

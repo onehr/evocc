@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 fn emit(args: &[String]) -> Result<String, String> {
     if args.len() < 3 {
-        return Err("usage: evo-ir-asm (darwin-arm64|linux-aarch64) SHA256 INPUT.evo [--emit=asm|mir-ssa-json|mir-post-ssa-json] [--ub-checks=checked|unchecked] [--frame-opt=LIST] [--isel-opt=constants,local,extensions,controls] [--regalloc-opt=copy-hints,reload-reuse] [--retain-dead-computations] [--dce-report]".into());
+        return Err("usage: evo-ir-asm (darwin-arm64|linux-aarch64|linux-x86_64) SHA256 INPUT.evo [--emit=asm|mir-ssa-json|mir-post-ssa-json] [--ub-checks=checked|unchecked] [--frame-opt=LIST] [--isel-opt=constants,local,extensions,controls] [--regalloc-opt=copy-hints,reload-reuse] [--retain-dead-computations] [--dce-report]".into());
     }
     let mut profile = evocc_mir::UbCheckProfile::Checked;
     let mut frame = evocc_mir::emit::FrameVariants::OFF;
@@ -44,11 +44,7 @@ fn emit(args: &[String]) -> Result<String, String> {
             return Err("unknown backend option".into());
         }
     }
-    let target = match args[0].as_str() {
-        "darwin-arm64" => evocc_mir::Target::Darwin,
-        "linux-aarch64" => evocc_mir::Target::Linux,
-        _ => return Err("unsupported target".into()),
-    };
+    let target = evocc_mir::Target::parse(&args[0]).ok_or("unsupported target")?;
     let bytes = std::fs::read(&args[2]).map_err(|e| e.to_string())?;
     if evocc_proof::sha256_hex(&bytes) != args[1] {
         return Err("codegen input digest mismatch".into());
@@ -61,7 +57,7 @@ fn emit(args: &[String]) -> Result<String, String> {
     if let Some(mode) = machine_mode {
         // This export exposes the existing, always-on native transformations.
         // It must not silently choose a diagnostic or optional optimizer path.
-        if !target.is_elf()
+        if target != evocc_mir::Target::Linux
             || profile != evocc_mir::UbCheckProfile::Checked
             || seen
                 .iter()

@@ -154,3 +154,52 @@ fn arm_options_are_not_silently_accepted_for_x86_64() {
     let output = run(&["-E", TARGET, "-mcmodel=small", "/dev/stdin"], "int x;");
     assert!(output.status.success(), "{:?}", output);
 }
+
+#[test]
+fn integer_c_runs_with_calls_frames_and_a_checked_trap() {
+    let directory = std::env::temp_dir().join(format!("evocc-x86-c-{}", std::process::id()));
+    assert!(!directory.exists());
+    std::fs::create_dir(&directory).unwrap();
+    let sources = [
+        ("calls", "long sum(long a,long b,long c,long d,long e,long f,long g,long h) { return a+b+c+d+e+f+g+h; } long indirect(long (*f)(long,long,long,long,long,long,long,long)) { return f(1,2,3,4,5,6,7,8); } int main(void) { long a[3]={1,2,3}; for(int i=0;i<3;++i)a[i]+=i; return indirect(sum)==36 && a[2]==5 ? 0:1; }"),
+        ("pair", "unsigned __int128 f(unsigned __int128 a,unsigned __int128 b) { return (a+b)*(a-b); } int main(void) { unsigned __int128 a=((unsigned __int128)1<<90)+3,b=9; return f(a,b)==a*a-b*b ? 0:1; }"),
+        ("trap", "int divide(int a,int b){return a/b;} int main(void){return divide(7,0);}"),
+    ];
+    for (name, source) in sources {
+        if name != "trap" {
+            let checked = run(&["--check", TARGET, "/dev/stdin"], source);
+            assert!(checked.status.success(), "{name}: {checked:?}");
+        }
+        let output = run(&[TARGET, "--emit=asm", "/dev/stdin"], source);
+        assert!(output.status.success(), "{name}: {output:?}");
+        assert_eq!(
+            run(&[TARGET, "--emit=asm", "/dev/stdin"], source).stdout,
+            output.stdout
+        );
+        let assembly = String::from_utf8(output.stdout).unwrap();
+        assert!(assembly.contains("x86_64-unknown-linux-gnu"));
+        assert!(assembly.contains(concat!(
+            ".ident \"EvoCC ",
+            env!("CARGO_PKG_VERSION"),
+            " x86_64-unknown-linux-gnu\""
+        )));
+        assert!(!assembly.contains("brk #"));
+        if name == "trap" {
+            assert!(assembly.contains("ud1l 3002(%eax), %eax"));
+        }
+        std::fs::write(directory.join(format!("{name}.s")), assembly).unwrap();
+    }
+    let output = Command::new("/usr/local/bin/container")
+        .args(["run", "--rm", "--platform", "linux/amd64", "--network", "none", "--cpus", "2", "--memory", "2G", "-v"])
+        .arg(format!("{}:/work", directory.display()))
+        .args(["-w", "/work", "evo-nexlab-amd64:sealed", "sh", "-ec",
+            "for name in calls pair trap; do gcc-14 \"$name.s\" -o \"$name\"; done; ./calls; ./pair; set +e; ./trap; status=$?; echo trap=$status; test $status -eq 132"])
+        .output().unwrap();
+    assert!(
+        output.status.success(),
+        "{output:?}; retained {}",
+        directory.display()
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("trap=132"));
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -512,7 +512,7 @@ impl Target {
     }
 
     /// ELF retains the producer note in `.comment`; Mach-O has no counterpart.
-    const fn producer_ident(self) -> Option<&'static str> {
+    pub(crate) const fn producer_ident(self) -> Option<&'static str> {
         match self {
             Self::Darwin => None,
             Self::Linux => Some(concat!(
@@ -768,7 +768,9 @@ fn emit_unit(
 ) -> String {
     let prefix = target.symbol_prefix();
     if target.isa() == Isa::X86_64 {
-        return ".error \"x86-64 native emission is not available\"\n".into();
+        return crate::isa::x86_64::module::emit_unit(
+            functions, globals, assembly, module, options,
+        );
     }
     let mut text = String::new();
     text.push_str(target.text_section());
@@ -827,9 +829,7 @@ fn emit_unit(
             };
             let _ = writeln!(text, "{directive} {prefix}{name}");
         }
-        // A definition in this translation unit is not an ELF component
-        // binding promise. Default-visible PIC definitions use the GOT too;
-        // the final linker, not this module, decides interposition/relaxation.
+        // Only the final linker can bind a default-visible PIC definition locally.
         indirect_addresses.extend(module_symbols(module).filter_map(
             |(name, visibility, linkage, kind, defined)| {
                 ((!defined || target.is_elf())
