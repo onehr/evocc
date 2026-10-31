@@ -1,7 +1,7 @@
 # EvoCC remaining work
 
-Updated **2026-10-31**, initially audited against `8fbced8`; current clauses are
-EvoIR **3.5.0** and EvoMIR **1.22.0** (pinned in `spec/`). This is the Git-tracked execution
+Updated **2026-11-01**, initially audited against `8fbced8`; current clauses are
+EvoIR **3.7.0** and EvoMIR **1.22.0** (pinned in `spec/`). This is the Git-tracked execution
 backlog, not a new test run.
 Task IDs are stable: update or split an item with cross-references; do not recycle
 IDs or silently delete unresolved work. Historical review IDs remain in their
@@ -1315,6 +1315,7 @@ statement that the work is idle. Follow the plan's working agreement: frozen
 plan, RED, flag, gates, one-page note, TODO update in the same commit.
 
 - [x] **D34 — Refuse an allocation that uses a reserved register** — `DONE`, P1. `2401598b`.
+- [x] **D35 — Lay out bit-fields on AArch64 as the reference compilers do** — `DONE`, P1. `6d5c0fc2`, `23c9c47a`.
 - [x] **N01 — Size-gap attribution census** — `DONE`. [History](docs/archive/todo-0.1.0.md#n01).
 - [x] **N02 — Pass framework, translation validation and pass telemetry** — `DONE`. [History](docs/archive/todo-0.1.0.md#n02).
 - [x] **N03 — Codegen improvements, bounded batch** — `DONE`. [History](docs/archive/todo-0.1.0.md#n03).

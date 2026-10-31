@@ -5,6 +5,7 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 ## [0.2.0] - Unreleased
 
+- Bit-fields on `aarch64-apple-darwin` and `aarch64-unknown-linux-gnu` have the size and alignment that Apple clang 21 and GCC 14 give: of 30 measured record shapes, 13 agreed on Darwin and 26 on AArch64 Linux before, and all 30 agree on both targets now. An unnamed bit-field raises the alignment of its record on Linux only, and a bit-field with an explicit alignment or in a packed or unnamed union follows the references on both targets.
 - Compile integer and pointer functions for `x86_64-unknown-linux-gnu`, with SysV scalar calls, global data and representation copies.
 - Compile C for `riscv64-unknown-linux-gnu` (RV64GC, LP64D), with the full LP64D calling convention, floating point and variadic calls. A record with an unnamed bit-field has the size and alignment that GCC 14 gives for this target. Programs link static, as a PIE or as a shared object, and constructors and destructors, thread-local storage, inline assembly with operands, float and double complex products and quotients, and binary16 in memory compile.
 - `evocc-checker` replays a certificate on `evocc-replay`, a generic replay crate. A language plugs in its operators, its rule registry and its side conditions. The crate holds a worked example of a second language, with a negative test for each way that a certificate can lie. The verdicts of `evocc-checker` do not change.
