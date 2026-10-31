@@ -1,0 +1,253 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "sqlite",
+ "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261031T141615Z",
+ "target": "riscv64-unknown-linux-gnu",
+ "pin": "3.53.4 public source + testfixture",
+ "url": "https://www.sqlite.org/2026/sqlite-src-3530400.zip",
+ "tarballSha256": "d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "134fc382723df8d3750ef0729bc7284edfc231b92774c6a602ecd94f3fae6a0e",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "77d7a82c54971ad644587d7a36aab30a674e9f80",
+  "dirtyTree": true,
+  "driver": "evocc --target=riscv64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-riscv64-probe:20261028",
+   "digest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-riscv64-unknown-linux-gnu.json",
+   "contractSha256": "0ce2e0c7d54d4cd8a9a95c095b39a82a7a0a16eb44bbbee18ea0e3e41bbcb7e2",
+   "headers": 1466,
+   "imageDigest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/arm64",
+   "--network none",
+   "--cpus 4",
+   "--memory 8G",
+   "--cap-add CAP_SYS_ADMIN"
+  ],
+  "root": "tools/ladder/riscv64_root/environment.sh",
+  "shims": []
+ },
+ "commands": {
+  "prepare": "(cd /work/harness/tcl8.6.16/unix && ./configure --prefix=/work/harness/tcl --disable-shared CC=riscv64-linux-gnu-gcc-14 && make -j2 binaries libraries && make install-binaries install-libraries install-headers) && (cd /work/harness/zlib-1.3.2 && CC=riscv64-linux-gnu-gcc-14 ./configure --prefix=/work/harness/zlib --static && make -j2 && make install)",
+  "build": "./configure CC=\"$CC\" CFLAGS=\"-g -O2 -I/work/harness/zlib/include\" --with-tcl=/work/harness/tcl/lib --disable-shared LDFLAGS=\"-L/work/harness/zlib/lib\" && make -j2 testfixture",
+  "test": "(cp -a . /tmp/sqlite-test && chown -R nobody:nogroup /tmp/sqlite-test && cd /tmp/sqlite-test && runuser -u nobody -- ./testfixture test/testrunner.tcl --jobs 2 veryquick; runner_status=$?; python3 /opt/ladder/sqlite_fixture.py --test-verdict /tmp/sqlite-test/testrunner.db \"$runner_status\")"
+ },
+ "units": {
+  "compileCommands": 1,
+  "sources": 86,
+  "files": [
+   "/work/src/sqlite-src-3530400/ext/expert/sqlite3expert.c",
+   "/work/src/sqlite-src-3530400/ext/expert/test_expert.c",
+   "/work/src/sqlite-src-3530400/ext/fts3/fts3_term.c",
+   "/work/src/sqlite-src-3530400/ext/fts3/fts3_test.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_tcl.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_test_mi.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_test_tok.c",
+   "/work/src/sqlite-src-3530400/ext/intck/sqlite3intck.c",
+   "/work/src/sqlite-src-3530400/ext/intck/test_intck.c",
+   "/work/src/sqlite-src-3530400/ext/misc/amatch.c",
+   "/work/src/sqlite-src-3530400/ext/misc/appendvfs.c",
+   "/work/src/sqlite-src-3530400/ext/misc/basexx.c",
+   "/work/src/sqlite-src-3530400/ext/misc/cksumvfs.c",
+   "/work/src/sqlite-src-3530400/ext/misc/closure.c",
+   "/work/src/sqlite-src-3530400/ext/misc/csv.c",
+   "/work/src/sqlite-src-3530400/ext/misc/decimal.c",
+   "/work/src/sqlite-src-3530400/ext/misc/eval.c",
+   "/work/src/sqlite-src-3530400/ext/misc/explain.c",
+   "/work/src/sqlite-src-3530400/ext/misc/fileio.c",
+   "/work/src/sqlite-src-3530400/ext/misc/fuzzer.c",
+   "/work/src/sqlite-src-3530400/ext/misc/ieee754.c",
+   "/work/src/sqlite-src-3530400/ext/misc/mmapwarm.c",
+   "/work/src/sqlite-src-3530400/ext/misc/nextchar.c",
+   "/work/src/sqlite-src-3530400/ext/misc/normalize.c",
+   "/work/src/sqlite-src-3530400/ext/misc/prefixes.c",
+   "/work/src/sqlite-src-3530400/ext/misc/qpvtab.c",
+   "/work/src/sqlite-src-3530400/ext/misc/randomjson.c",
+   "/work/src/sqlite-src-3530400/ext/misc/regexp.c",
+   "/work/src/sqlite-src-3530400/ext/misc/remember.c",
+   "/work/src/sqlite-src-3530400/ext/misc/series.c",
+   "/work/src/sqlite-src-3530400/ext/misc/spellfix.c",
+   "/work/src/sqlite-src-3530400/ext/misc/stmtrand.c",
+   "/work/src/sqlite-src-3530400/ext/misc/totype.c",
+   "/work/src/sqlite-src-3530400/ext/misc/unionvtab.c",
+   "/work/src/sqlite-src-3530400/ext/misc/wholenumber.c",
+   "/work/src/sqlite-src-3530400/ext/misc/zipfile.c",
+   "/work/src/sqlite-src-3530400/ext/rbu/test_rbu.c",
+   "/work/src/sqlite-src-3530400/ext/recover/dbdata.c",
+   "/work/src/sqlite-src-3530400/ext/recover/sqlite3recover.c",
+   "/work/src/sqlite-src-3530400/ext/recover/test_recover.c",
+   "/work/src/sqlite-src-3530400/ext/rtree/test_rtreedoc.c",
+   "/work/src/sqlite-src-3530400/ext/session/test_session.c",
+   "/work/src/sqlite-src-3530400/src/test1.c",
+   "/work/src/sqlite-src-3530400/src/test2.c",
+   "/work/src/sqlite-src-3530400/src/test3.c",
+   "/work/src/sqlite-src-3530400/src/test4.c",
+   "/work/src/sqlite-src-3530400/src/test5.c",
+   "/work/src/sqlite-src-3530400/src/test6.c",
+   "/work/src/sqlite-src-3530400/src/test8.c",
+   "/work/src/sqlite-src-3530400/src/test9.c",
+   "/work/src/sqlite-src-3530400/src/test_autoext.c",
+   "/work/src/sqlite-src-3530400/src/test_backup.c",
+   "/work/src/sqlite-src-3530400/src/test_bestindex.c",
+   "/work/src/sqlite-src-3530400/src/test_blob.c",
+   "/work/src/sqlite-src-3530400/src/test_btree.c",
+   "/work/src/sqlite-src-3530400/src/test_config.c",
+   "/work/src/sqlite-src-3530400/src/test_delete.c",
+   "/work/src/sqlite-src-3530400/src/test_demovfs.c",
+   "/work/src/sqlite-src-3530400/src/test_devsym.c",
+   "/work/src/sqlite-src-3530400/src/test_fs.c",
+   "/work/src/sqlite-src-3530400/src/test_func.c",
+   "/work/src/sqlite-src-3530400/src/test_hexio.c",
+   "/work/src/sqlite-src-3530400/src/test_init.c",
+   "/work/src/sqlite-src-3530400/src/test_intarray.c",
+   "/work/src/sqlite-src-3530400/src/test_journal.c",
+   "/work/src/sqlite-src-3530400/src/test_malloc.c",
+   "/work/src/sqlite-src-3530400/src/test_md5.c",
+   "/work/src/sqlite-src-3530400/src/test_multiplex.c",
+   "/work/src/sqlite-src-3530400/src/test_mutex.c",
+   "/work/src/sqlite-src-3530400/src/test_onefile.c",
+   "/work/src/sqlite-src-3530400/src/test_osinst.c",
+   "/work/src/sqlite-src-3530400/src/test_pcache.c",
+   "/work/src/sqlite-src-3530400/src/test_quota.c",
+   "/work/src/sqlite-src-3530400/src/test_rtree.c",
+   "/work/src/sqlite-src-3530400/src/test_schema.c",
+   "/work/src/sqlite-src-3530400/src/test_superlock.c",
+   "/work/src/sqlite-src-3530400/src/test_syscall.c",
+   "/work/src/sqlite-src-3530400/src/test_tclsh.c",
+   "/work/src/sqlite-src-3530400/src/test_tclvar.c",
+   "/work/src/sqlite-src-3530400/src/test_thread.c",
+   "/work/src/sqlite-src-3530400/src/test_vdbecov.c",
+   "/work/src/sqlite-src-3530400/src/test_vfs.c",
+   "/work/src/sqlite-src-3530400/src/test_window.c",
+   "/work/src/sqlite-src-3530400/src/test_wsd.c",
+   "sqlite3.c",
+   "tclsqlite-ex.c"
+  ]
+ },
+ "audit": {
+  "units": 86,
+  "status": "0",
+  "totals": {
+   "objects": 86,
+   "instructions": 1289929,
+   "compressed_instructions": 0,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 86
+   },
+   "arch": [
+    "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0"
+   ],
+   "failed_commands": 0,
+   "identical_to_build": 0,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 86 objects, 1289929 instructions, 0 offenses, producers {'evocc': 86}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -static",
+  "status": {
+   "prepare-status": "0",
+   "build-status": "0",
+   "build-seconds": "88",
+   "test-status": "0",
+   "test-seconds": "441"
+  },
+  "seconds": 625,
+  "tools": [
+   "evocc 0.1.0 (1fa4b417fd89 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "2140f7c12f1e9e5b793b0224849767ccb051acc63bf8cf747c16995c126253c4",
+   "prepare.log": "b62f04cb9ffbc8dc615a8d34fbaa2c91721df158c59890760a43087f61ae30b0",
+   "test.log": "1f6de91aa49d45ebc9d2f591d3faabdc49ab141fd08e89afd0ec73545e09499a"
+  },
+  "suite": {
+   "verdict": {
+    "errors": 0,
+    "failedJobs": [],
+    "jobs": 1238,
+    "passed": true,
+    "status": 0,
+    "tests": 329803
+   }
+  },
+  "buildTail": ".c:(.text+0x44c): warning: Using 'gethostbyaddr_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetHostByName':\ntclUnixCompat.c:(.text+0x3e6): warning: Using 'gethostbyname_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetPwNam':\ntclUnixCompat.c:(.text+0x104): warning: Using 'getpwnam_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetPwUid':\ntclUnixCompat.c:(.text+0x1c2): warning: Using 'getpwuid_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclIOSock.o): in function `TclSockGetPort':\ntclIOSock.c:(.text+0x3a): warning: Using 'getservbyname' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n",
+  "testTail": "                        \n06:48 tcl(1163/1238) r2 ETC 00:48                                              \n06:50 tcl(1163/1238) r2 ETC 00:49                                              \n06:52 tcl(1163/1238) r2 ETC 00:49                                              \n06:54 tcl(1165/1238) r2 ETC 00:46                                              \n06:56 tcl(1166/1238) r2 ETC 00:28                                              \n06:58 tcl(1182/1238) r2 ETC 00:24                                              \n07:00 tcl(1193/1238) r2 ETC 00:16                                              \n07:02 tcl(1205/1238) r2 ETC 00:13                                              \n07:04 tcl(1220/1238) r2 ETC 00:05                                              \n07:06 tcl(1227/1238) r2 ETC 00:05                                              \n07:08 tcl(1227/1238) r2 ETC 00:05                                              \n07:10 tcl(1227/1238) r2 ETC 00:05                                              \n07:12 tcl(1232/1238) r2 ETC 00:02                                              \n07:14 tcl(1238/1238) ETC 00:00                                                 \nTest database is /tmp/sqlite-test/testrunner.db\nTest log is /tmp/sqlite-test/testrunner.log\n0 errors out of 329803 tests in 07:14 on 57b4fac8-437a-488f-98c5-cbdba42ee1e3 Linux 64-bit\nSQLite 2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b3\n{\"errors\": 0, \"failedJobs\": [], \"jobs\": 1238, \"passed\": true, \"status\": 0, \"tests\": 329803}\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=riscv64-unknown-linux-gnu -static",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "88",
+   "test-status": "0",
+   "test-seconds": "710"
+  },
+  "seconds": 804,
+  "tools": [
+   "evocc 0.1.0 (1fa4b417fd89 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "437c5a9535dcd6594ba46afdc09892b4660fd7682806a453eab2523bfe0666c5",
+   "test.log": "4826c0acab089a12aadd25b45a51f7efbef04a79071a2466d95f2ea028bf3b1c"
+  },
+  "suite": {
+   "verdict": {
+    "errors": 0,
+    "failedJobs": [],
+    "jobs": 1238,
+    "passed": true,
+    "status": 0,
+    "tests": 329803
+   }
+  },
+  "buildTail": "ked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetHostByName':\ntclUnixCompat.c:(.text+0x3e6): warning: Using 'gethostbyname_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetPwNam':\ntclUnixCompat.c:(.text+0x104): warning: Using 'getpwnam_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclUnixCompat.o): in function `TclpGetPwUid':\ntclUnixCompat.c:(.text+0x1c2): warning: Using 'getpwuid_r' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\n/usr/lib/gcc-cross/riscv64-linux-gnu/14/../../../../riscv64-linux-gnu/bin/ld: /work/harness/tcl/lib/libtcl8.6.a(tclIOSock.o): in function `TclSockGetPort':\ntclIOSock.c:(.text+0x3a): warning: Using 'getservbyname' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking\nmake: warning:  Clock skew detected.  Your build may be incomplete.\n",
+  "testTail": "                        \n11:21 tcl(1206/1238) r2 ETC 00:20                                              \n11:23 tcl(1209/1238) r2 ETC 00:16                                              \n11:25 tcl(1211/1238) r2 ETC 00:14                                              \n11:27 tcl(1218/1238) r2 ETC 00:09                                              \n11:30 tcl(1222/1238) r2 ETC 00:08                                              \n11:32 tcl(1227/1238) r2 ETC 00:08                                              \n11:34 tcl(1227/1238) r2 ETC 00:08                                              \n11:36 tcl(1227/1238) r2 ETC 00:08                                              \n11:38 tcl(1227/1238) r2 ETC 00:08                                              \n11:40 tcl(1227/1238) r2 ETC 00:08                                              \n11:42 tcl(1227/1238) r2 ETC 00:08                                              \n11:44 tcl(1230/1238) r2 ETC 00:04                                              \n11:46 tcl(1235/1238) r2 ETC 00:01                                              \n11:46 tcl(1238/1238) ETC 00:00                                                 \nTest database is /tmp/sqlite-test/testrunner.db\nTest log is /tmp/sqlite-test/testrunner.log\n0 errors out of 329803 tests in 11:46 on b166e3a0-7538-46d3-bb5d-5ac4c7e0dbfd Linux 64-bit\nSQLite 2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b3\n{\"errors\": 0, \"failedJobs\": [], \"jobs\": 1238, \"passed\": true, \"status\": 0, \"tests\": 329803}\n",
+  "containerStderr": ""
+ },
+ "harness": [
+  {
+   "name": "Tcl 8.6.16",
+   "sha256": "91cb8fa61771c63c262efb553059b7c7ad6757afa5857af6265e4b0bdc2a14a5",
+   "role": "the library of testfixture and the tclsh of the code generation",
+   "builtBy": "reference GCC"
+  },
+  {
+   "name": "zlib 1.3.2",
+   "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+   "role": "the zipfile extension of testfixture",
+   "builtBy": "reference GCC"
+  }
+ ],
+ "notes": [
+  "The public veryquick permutation through upstream testrunner.tcl, run as nobody on a copy of the built tree, as in the AArch64 rung; the verdict reads upstream testrunner.db.",
+  "The default CFLAGS of configure, -g -O2, reach the compiler; zlib comes from the harness prefix because the image has no RISC-V zlib."
+ ],
+ "linkMode": "static",
+ "passed": true,
+ "summaryLine": "sqlite: 86 units by EvoCC in a passing direct build for riscv64-unknown-linux-gnu; 86 objects audited, 0 offenses"
+}

@@ -1,0 +1,199 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "lua",
+ "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261031T134413Z",
+ "target": "riscv64-unknown-linux-gnu",
+ "pin": "5.5.1",
+ "url": "https://www.lua.org/ftp/lua-5.5.1.tar.gz",
+ "tarballSha256": "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "134fc382723df8d3750ef0729bc7284edfc231b92774c6a602ecd94f3fae6a0e",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "77d7a82c54971ad644587d7a36aab30a674e9f80",
+  "dirtyTree": false,
+  "driver": "evocc --target=riscv64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-riscv64-probe:20261028",
+   "digest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-riscv64-unknown-linux-gnu.json",
+   "contractSha256": "0ce2e0c7d54d4cd8a9a95c095b39a82a7a0a16eb44bbbee18ea0e3e41bbcb7e2",
+   "headers": 1466,
+   "imageDigest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/arm64",
+   "--network none",
+   "--cpus 2",
+   "--memory 4G",
+   "--cap-add CAP_SYS_ADMIN"
+  ],
+  "root": "tools/ladder/riscv64_root/environment.sh",
+  "shims": [
+   "errno",
+   "readline"
+  ]
+ },
+ "commands": {
+  "prepare": "",
+  "build": "(make linux CC=\"$CC -std=gnu99\" -j2 && make -C ../lua-5.5.1-tests/libs CC=\"$CC\" LUA_DIR=../../lua-5.5.1/src)",
+  "test": "(ln -sf lua-5.5.1/src/lua ../lua && cd ../lua-5.5.1-tests && : | ../lua-5.5.1/src/lua all.lua > ../lua-tests.out 2>&1; s=$?; cat ../lua-tests.out; test \"$s\" = 0 && grep -q \"final OK\" ../lua-tests.out)"
+ },
+ "units": {
+  "compileCommands": 41,
+  "sources": 39,
+  "files": [
+   "lapi.c",
+   "lauxlib.c",
+   "lbaselib.c",
+   "lcode.c",
+   "lcorolib.c",
+   "lctype.c",
+   "ldblib.c",
+   "ldebug.c",
+   "ldo.c",
+   "ldump.c",
+   "lfunc.c",
+   "lgc.c",
+   "lib1.c",
+   "lib11.c",
+   "lib2.c",
+   "lib21.c",
+   "lib22.c",
+   "linit.c",
+   "liolib.c",
+   "llex.c",
+   "lmathlib.c",
+   "lmem.c",
+   "loadlib.c",
+   "lobject.c",
+   "lopcodes.c",
+   "loslib.c",
+   "lparser.c",
+   "lstate.c",
+   "lstring.c",
+   "lstrlib.c",
+   "ltable.c",
+   "ltablib.c",
+   "ltm.c",
+   "lua.c",
+   "luac.c",
+   "lundump.c",
+   "lutf8lib.c",
+   "lvm.c",
+   "lzio.c"
+  ]
+ },
+ "audit": {
+  "units": 39,
+  "status": "0",
+  "totals": {
+   "objects": 39,
+   "instructions": 681520,
+   "compressed_instructions": 0,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 39
+   },
+   "arch": [
+    "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0"
+   ],
+   "failed_commands": 0,
+   "identical_to_build": 31,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 39 objects, 681520 instructions, 0 offenses, producers {'evocc': 39}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "4",
+   "test-status": "0",
+   "test-seconds": "38"
+  },
+  "seconds": 43,
+  "tools": [
+   "evocc 0.1.0 (1fa4b417fd89 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "640b46e1f7b4737d7c2aff3829242b6f16359bd5dae66cd6b2119b0f6e1326c3",
+   "test.log": "4384c9c45fc6570bd79d525745d394d0cc154537a85fb1f079c351b747c889da"
+  },
+  "suite": {
+   "markers": [
+    "final OK"
+   ]
+  },
+  "buildTail": "o ldump.o lfunc.o lgc.o llex.o lmem.o lobject.o lopcodes.o lparser.o lstate.o lstring.o ltable.o ltm.o lundump.o lvm.o lzio.o lauxlib.o lbaselib.o lcorolib.o ldblib.o liolib.o lmathlib.o loadlib.o loslib.o lstrlib.o ltablib.o lutf8lib.o linit.o \nar: `u' modifier ignored since `D' is the default (see `U')\nranlib liblua.a\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -std=gnu99 -o lua   lua.o liblua.a -lm -Wl,-E -ldl \nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -std=gnu99 -o luac   luac.o liblua.a -lm -Wl,-E -ldl \nmake[2]: Leaving directory '/work/src/lua-5.5.1/src'\nmake[1]: Leaving directory '/work/src/lua-5.5.1/src'\n+ make -C ../lua-5.5.1-tests/libs CC=riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie LUA_DIR=../../lua-5.5.1/src\nmake: Entering directory '/work/src/lua-5.5.1-tests/libs'\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib1.so lib1.c\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib11.so lib11.c\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib2.so lib2.c\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib21.so lib21.c\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib2-v2.so lib22.c\ntouch all\nmake: Leaving directory '/work/src/lua-5.5.1-tests/libs'\n",
+  "testTail": "ble library\ntesting 'table.create'\n..testing unpack\ntesting pack\ntesting sort\nsorting 50000 random elements in 157.15 msec.\nre-sorting 50000 sorted elements in 132.63 msec.\nInvert-sorting other 50000 elements in 451.05 msec., with 842845 comparisons\nsorting 50000 equal elements in 342.83 msec.\n............OK\n    ---- total memory: 688.7K, max memory: 64.3M ----\n\ntime: 28.2499 (+1.35236)\n\n***** FILE 'bitwise.lua'*****\ntesting bitwise operations\n+\ntesting bitwise library\n+\n+\nOK\n    ---- total memory: 754.7K, max memory: 64.3M ----\n\ntime: 28.2564 (+0.006517)\n\n***** FILE 'verybig.lua'*****\ntesting RK\ntesting large programs (>64k)\n+\nOK\n.    ---- total memory: 607.6K, max memory: 64.3M ----\n\ntime: 29.5776 (+1.32121)\n\n***** FILE 'files.lua'*****\ntesting i/o\n.+\n............................................................................................................................+\n.+\ntesting flush\n..+\n+\n..testing large files (> BUFSIZ)\ntesting popen/pclose and execute\n\n(some error messages are expected now)\nsh: 1: not-to-be-found-command: not found\nsh: 1: not-to-be-found-command: not found\nHangup\nHangup\n(done)\n+\ntesting date/time\n  8-byte time_t\ntest done on 31/10/2026, at 13:44:56\nLua 5.5\n(there should be two warnings now)\nLua warning: #This is an expected warning\nLua warning: #This is another one\n64-bit integers, 64-bit floats\ncleaning all!!!!\n......    ---- total memory: 56.4K, max memory: 64.3M ----\n\n\n\ntotal time: 29.74s (wall time: 38s)\n\nfinal OK !!!\n.>>> closing state <<<\n\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=riscv64-unknown-linux-gnu -pie",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "45",
+   "test-status": "0",
+   "test-seconds": "93"
+  },
+  "seconds": 141,
+  "tools": [
+   "evocc 0.1.0 (1fa4b417fd89 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "d71d6c808a76b96d395d047750626c818f6c263d64d84d6dc0ccfee8260f414f",
+   "test.log": "e0f345ef79eb187d39b43720c93b69c8759aac661a00eb9947f41f8738e56092"
+  },
+  "suite": {
+   "markers": [
+    "final OK"
+   ]
+  },
+  "buildTail": "t=riscv64-unknown-linux-gnu -pie LUA_DIR=../../lua-5.5.1/src\nmake: Entering directory '/work/src/lua-5.5.1-tests/libs'\nevocc --target=riscv64-unknown-linux-gnu -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib1.so lib1.c\nevocc --target=riscv64-unknown-linux-gnu -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib11.so lib11.c\nevocc --target=riscv64-unknown-linux-gnu -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib2.so lib2.c\nevocc --target=riscv64-unknown-linux-gnu -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib21.so lib21.c\nevocc --target=riscv64-unknown-linux-gnu -pie -Wall -O2 -I../../lua-5.5.1/src -fPIC -shared -o lib2-v2.so lib22.c\nwarning[W0002]: unused parameter\n  --> lib22.c:21:31\n    |\n 21 | static void *t_freestr (void *ud, void *ptr, size_t osize, size_t nsize) {\n    |                               ^^ unused parameter\n    |\n   = help: use the parameter or mark it __attribute__((unused))\n   = help: use the parameter or mark it __attribute__((unused)); replace with \" (void)ud;\"\nwarning[W0002]: unused parameter\n  --> lib22.c:21:67\n    |\n 21 | static void *t_freestr (void *ud, void *ptr, size_t osize, size_t nsize) {\n    |                                                                   ^^^^^ unused parameter\n    |\n   = help: use the parameter or mark it __attribute__((unused))\n   = help: use the parameter or mark it __attribute__((unused)); replace with \" (void)nsize;\"\ntouch all\nmake: Leaving directory '/work/src/lua-5.5.1-tests/libs'\n",
+  "testTail": "e library\ntesting 'table.create'\n..testing unpack\ntesting pack\ntesting sort\nsorting 50000 random elements in 333.49 msec.\nre-sorting 50000 sorted elements in 204.95 msec.\nInvert-sorting other 50000 elements in 3099.58 msec., with 838803 comparisons\nsorting 50000 equal elements in 1345.49 msec.\n............OK\n    ---- total memory: 688.7K, max memory: 64.3M ----\n\ntime: 77.1732 (+6.88204)\n\n***** FILE 'bitwise.lua'*****\ntesting bitwise operations\n+\ntesting bitwise library\n+\n+\nOK\n    ---- total memory: 754.7K, max memory: 64.3M ----\n\ntime: 77.2343 (+0.061156)\n\n***** FILE 'verybig.lua'*****\ntesting RK\ntesting large programs (>64k)\n+\nOK\n.    ---- total memory: 607.6K, max memory: 64.3M ----\n\ntime: 81.1243 (+3.89001)\n\n***** FILE 'files.lua'*****\ntesting i/o\n.+\n............................................................................................................................+\n.+\ntesting flush\n..+\n+\n..testing large files (> BUFSIZ)\ntesting popen/pclose and execute\n\n(some error messages are expected now)\nsh: 1: not-to-be-found-command: not found\nsh: 1: not-to-be-found-command: not found\nHangup\nHangup\n(done)\n+\ntesting date/time\n  8-byte time_t\ntest done on 31/10/2026, at 13:47:17\nLua 5.5\n(there should be two warnings now)\nLua warning: #This is an expected warning\nLua warning: #This is another one\n64-bit integers, 64-bit floats\ncleaning all!!!!\n......    ---- total memory: 56.4K, max memory: 64.3M ----\n\n\n\ntotal time: 81.44s (wall time: 92s)\n\nfinal OK !!!\n.>>> closing state <<<\n\n",
+  "containerStderr": ""
+ },
+ "harness": [
+  {
+   "name": "libreadline.so",
+   "role": "stand-in for the REPL test of main.lua",
+   "source": "tools/ladder/riscv64_root/readline_shim.c",
+   "builtBy": "reference GCC"
+  },
+  {
+   "name": "libqemu-errno.so",
+   "role": "restores errno after system and popen under qemu-user",
+   "source": "tools/ladder/riscv64_root/errno_shim.c",
+   "builtBy": "reference GCC"
+  }
+ ],
+ "notes": [
+  "The unmodified public all.lua with the build of the release Makefile; the five dlopen helper libraries are built by the compiler under test.",
+  "qemu-user has no clone3, which leaves errno at ENOSYS after system and popen and fails files.lua; the errno shim of the container root restores it, for both compilers.",
+  "The container has no RISC-V libreadline; a stand-in with the two symbols of lua.c is the library that the REPL test opens.",
+  "Standard input is an empty pipe, as in the AArch64 rung."
+ ],
+ "linkMode": "pie",
+ "passed": true,
+ "summaryLine": "lua: 39 units by EvoCC in a passing direct build for riscv64-unknown-linux-gnu; 39 objects audited, 0 offenses"
+}
