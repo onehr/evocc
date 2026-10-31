@@ -375,11 +375,12 @@ impl<'a> FunctionLowerer<'a> {
         for (index, expected) in parameter_types.iter().enumerate() {
             let mark = if index >= fixed_parameter_count && self.is_aggregate_type(expected.source)
             {
-                ParamMark::ByVal(super::signatures::record_shape(
+                ParamMark::ByVal(mark_shape(
                     self.unit.types(),
                     self.target,
                     expected.source,
                     span,
+                    false,
                 )?)
             } else {
                 ParamMark::None

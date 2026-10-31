@@ -7,6 +7,10 @@ use std::sync::OnceLock;
 
 use crate::{DriverOptions, DriverTarget, SearchPath};
 
+/// The GCC 14 cross driver of RISC-V64 Debian. The sealed image of the target
+/// (`DriverTarget::container_image`) holds it on a host that has none.
+const RISCV64_DRIVER: &str = "riscv64-linux-gnu-gcc-14";
+
 /// Select one header root. A named root must work; never hide a bad override
 /// by combining it with headers from another installation. Native Linux keeps
 /// its system root when no explicit, packaged or source-checkout root exists.
@@ -73,6 +77,53 @@ pub(crate) fn linux_sysroot(
         })
 }
 
+/// The header root of a RISC-V64 Linux compilation: the named root, the
+/// bundled or source-checkout `sysroot/riscv64-unknown-linux-gnu`, or `/` on
+/// a RISC-V64 Linux host. `EVOCC_SYSROOT` names AArch64 headers only.
+pub(crate) fn riscv64_sysroot(explicit: Option<&str>) -> Result<String, String> {
+    let valid = |root: &Path| root.join("usr/include/stdio.h").is_file();
+    let selected = match explicit {
+        Some(root) => Some(PathBuf::from(root)).filter(|root| valid(root)),
+        None => {
+            let executable = std::env::current_exe().ok();
+            let directory = executable.as_deref().and_then(Path::parent);
+            let bundled = directory
+                .and_then(Path::parent)
+                .map(|prefix| prefix.join("sysroot/riscv64-unknown-linux-gnu"));
+            let source = directory.and_then(|directory| {
+                directory
+                    .ancestors()
+                    .find(|root| root.join("Cargo.toml").is_file() && root.join("lean").is_dir())
+                    .map(|root| root.join("sysroot/riscv64-unknown-linux-gnu"))
+            });
+            let native = (cfg!(target_os = "linux") && cfg!(target_arch = "riscv64"))
+                .then(|| PathBuf::from("/"));
+            [bundled, source, native]
+                .into_iter()
+                .flatten()
+                .find(|root| valid(root))
+        }
+    };
+    selected
+        .and_then(|root| root.canonicalize().ok())
+        .and_then(|root| root.to_str().map(str::to_owned))
+        .ok_or_else(|| {
+            "RISC-V64 sysroot is missing or invalid; use --sysroot=DIR or install sysroot/riscv64-unknown-linux-gnu beside the bin directory".to_owned()
+        })
+}
+
+/// The header root of `target`'s C library.
+pub(crate) fn target_sysroot(
+    target: DriverTarget,
+    explicit: Option<&str>,
+) -> Result<String, String> {
+    if target.is_riscv64() {
+        riscv64_sysroot(explicit)
+    } else {
+        linux_sysroot(target, explicit)
+    }
+}
+
 /// The header directories of a target. Apple clang searches the user ones
 /// after the command line's -I and -F directories and before its -isystem
 /// and -iframework directories; the system ones follow every directory that
@@ -117,6 +168,10 @@ pub(crate) fn target_system_directories(options: &DriverOptions) -> Option<Targe
                 None => None,
             }
         }
+        DriverTarget::Riscv64UnknownLinuxGnu => options
+            .system_root
+            .as_ref()
+            .map(|root| linux(Path::new(root))),
     }
 }
 
@@ -277,6 +332,13 @@ pub(crate) fn resource_headers(
                 .map(PathBuf::from)
                 .find(|path| path.join("stddef.h").is_file())
         }
+        DriverTarget::Riscv64UnknownLinuxGnu => {
+            let root = riscv64_sysroot(root)?;
+            linux_directories(Path::new(&root), target)
+                .into_iter()
+                .map(PathBuf::from)
+                .find(|path| path.join("stddef.h").is_file())
+        }
     };
     headers.ok_or_else(|| "compiler resource headers are missing".to_owned())
 }
@@ -361,6 +423,19 @@ pub(crate) fn select(
             (if on_path("gcc") { "gcc" } else { "cc" }, false)
         }
         DriverTarget::Aarch64UnknownLinuxGnu | DriverTarget::X86_64UnknownLinuxGnu => ("gcc", true),
+        DriverTarget::Riscv64UnknownLinuxGnu => {
+            let default = riscv64_default()?;
+            return Ok(Tools {
+                assembler: match assembler_override {
+                    Some(command) => Tool::parse(&command, false, target)?,
+                    None => default.clone(),
+                },
+                linker: match linker_override {
+                    Some(command) => Tool::parse(&command, false, target)?,
+                    None => default,
+                },
+            });
+        }
     };
     Ok(Tools {
         assembler: match assembler_override {
@@ -372,6 +447,35 @@ pub(crate) fn select(
             None => Tool::parse(default, sealed, target)?,
         },
     })
+}
+
+/// The RISC-V64 compiler driver with the admitted ISA and ABI. A RISC-V64
+/// Linux host runs its own driver; another Linux host needs a cross driver on
+/// the path; macOS runs the cross driver of the RISC-V image. The host's own
+/// AArch64 tools never assemble or link RISC-V code.
+fn riscv64_default() -> Result<Tool, String> {
+    use evocc_mir::isa::riscv64::expansions::{MABI, MARCH};
+    let program = if cfg!(target_os = "linux") && cfg!(target_arch = "riscv64") {
+        Some(if on_path("gcc") { "gcc" } else { "cc" })
+    } else if cfg!(target_os = "linux") {
+        ["riscv64-linux-gnu-gcc", RISCV64_DRIVER]
+            .into_iter()
+            .find(|program| on_path(program))
+    } else {
+        None
+    };
+    let sealed = program.is_none();
+    if sealed && !cfg!(target_os = "macos") {
+        return Err(
+            "no RISC-V64 assembler: install riscv64-linux-gnu-gcc or use --assembler=COMMAND"
+                .into(),
+        );
+    }
+    let command = format!(
+        "{} -march={MARCH} -mabi={MABI}",
+        program.unwrap_or(RISCV64_DRIVER)
+    );
+    Tool::parse(&command, sealed, DriverTarget::Riscv64UnknownLinuxGnu)
 }
 
 fn on_path(program: &str) -> bool {

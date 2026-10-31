@@ -1,0 +1,312 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Integer ABI cross-calls. Clang 19 compiles one unit and GCC 14 the other.",
+  "cases": [
+    {
+      "name": "args-clang-callee",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "compiler": "clang"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "args-clang-driver",
+      "units": [
+        "abi/args_callee.c",
+        {
+          "path": "abi/args_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "narrow-clang-callee",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "compiler": "clang"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "narrow-clang-driver",
+      "units": [
+        "abi/narrow_callee.c",
+        {
+          "path": "abi/narrow_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "wide-clang-callee",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "compiler": "clang"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "wide-clang-driver",
+      "units": [
+        "abi/wide_callee.c",
+        {
+          "path": "abi/wide_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "saved-clang-callee",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "compiler": "clang"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "saved-clang-driver",
+      "units": [
+        "abi/saved_callee.c",
+        {
+          "path": "abi/saved_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "records-clang-callee",
+      "units": [
+        {
+          "path": "abi/records_callee.c",
+          "compiler": "clang"
+        },
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
+    },
+    {
+      "name": "records-clang-driver",
+      "units": [
+        "abi/records_callee.c",
+        {
+          "path": "abi/records_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
+    },
+    {
+      "name": "floats-clang-callee",
+      "units": [
+        {
+          "path": "abi/floats_callee.c",
+          "compiler": "clang"
+        },
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "floats-clang-driver",
+      "units": [
+        "abi/floats_callee.c",
+        {
+          "path": "abi/floats_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "varargs-clang-callee",
+      "units": [
+        {
+          "path": "abi/varargs_callee.c",
+          "compiler": "clang"
+        },
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "varargs-clang-driver",
+      "units": [
+        "abi/varargs_callee.c",
+        {
+          "path": "abi/varargs_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "mixed-clang-callee",
+      "units": [
+        {
+          "path": "abi/mixed_callee.c",
+          "compiler": "clang"
+        },
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
+    },
+    {
+      "name": "mixed-clang-driver",
+      "units": [
+        "abi/mixed_callee.c",
+        {
+          "path": "abi/mixed_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
+    },
+    {
+      "name": "quad-clang-callee",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "compiler": "clang"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    },
+    {
+      "name": "quad-clang-driver",
+      "units": [
+        "abi/quad_callee.c",
+        {
+          "path": "abi/quad_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    }
+  ]
+}

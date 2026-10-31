@@ -434,13 +434,20 @@ pub(crate) struct Rewrites {
     pub checker_sha256: String,
 }
 
+/// The checked path covers `core-v1` on AArch64 Linux. A proof-required
+/// compilation for another instruction set is refused after option parsing,
+/// before any source is read and before any export, certificate or output
+/// exists (decision D11 of the RISC-V design).
 pub(crate) fn refuse_target(options: &DriverOptions) -> Option<ExitCode> {
-    if options.proof.is_some() && options.target.is_x86_64() {
-        options.error_format.usage("proof-required compilation does not support x86_64-unknown-linux-gnu; no output was written");
-        Some(ExitCode::from(6))
-    } else {
-        None
+    if options.proof.is_none() || options.target.platform().isa() == evocc_types::Isa::Aarch64 {
+        return None;
     }
+    options.error_format.usage(&format!(
+        "proof-required compilation refused: {} is outside core-v1, which covers {}; no output was written",
+        options.target.triple(),
+        crate::SUPPORTED_TARGET
+    ));
+    Some(ExitCode::from(Failure::Unsupported as u8))
 }
 
 /// Compile in proof-required mode. `module` is the module that the backend

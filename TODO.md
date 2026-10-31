@@ -1,7 +1,7 @@
 # EvoCC remaining work
 
-Updated **2026-10-30**, initially audited against `8fbced8`; current clauses are
-EvoIR **3.0.0** and EvoMIR **1.16.1** (pinned in `spec/`). This is the Git-tracked execution
+Updated **2026-10-31**, initially audited against `8fbced8`; current clauses are
+EvoIR **3.3.0** and EvoMIR **1.21.0** (pinned in `spec/`). This is the Git-tracked execution
 backlog, not a new test run.
 Task IDs are stable: update or split an item with cross-references; do not recycle
 IDs or silently delete unresolved work. Historical review IDs remain in their
@@ -137,10 +137,10 @@ was found in the read-only process check at this planning checkpoint.
 | KERNEL | K01, K02, K03, K04, K10, K11, K11f, K12, N08, N09, N11 | Start with K02/K03's existing current-Image profiles; produce a cause-backed hot-path reduction, then address BPF/pidfd budgets and intermittent sched_ext/ublk failures. |
 | APPLICATION | L11a, P17a, P22 | P21 completed 144 registered sessions: P1-P3 held; P4 and the earlier control penalty did not. P23 (experiment 8): P2 and P3 held for three chat models, P1 for Qwen3.8 27B only. P22's pilot of 2026-10-20 failed two go criteria on a false escape record. P01 through P20 retain their completed scope: P20 had no repair-count advantage; P18 stopped at the provider key limit. Existing application tasks keep separate exits. |
 | REVIEW |  | No rule decision is open. The 2026-10-13 decisions for K07, L03 to L10 and L11a to L11c are in docs/archive/notebook/rules-20261013/DECISIONS.md. |
-| AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
+| AUDIT | D33, D34 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
-| RELEASE | R04, R07 | Target backends. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, R07b, R07c, R07d, R07e, V09, V10, V11, V12, V13, E01, E02, E03 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| RELEASE | R04 | Target backends. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E01, E02, E03, R07f, T06 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -157,31 +157,17 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **Q03 — Split the long functions of the backend path** — `DONE`, P1. `704f5a1b`.
 - [x] **Q04 — Compiler architecture and crate interfaces** — `DONE`, P1. `91f1f5ac`.
 - [x] **Q05 — Keep active work in the tracker, and inventory the tools** — `DONE`, P2. `2ff5cf38`.
-- [ ] **R07 — RISC-V (RV64GC) Linux userspace backend** — `OPEN`, P1.
-  The same shared EvoMIR as x86-64 (R04). The proof-required path refuses RISC-V.
-  - [x] **R07a — Design** — `DONE`, P1, 2026-10-29.
-    [Design](docs/design/riscv64-linux.md): RV64GC/LP64D, measured GCC 14/QEMU environment,
-    every current machine form, software flags, binary128, fenv and ABI boundaries. The local
-    probe image and sources/results are in `OUT/riscv-design/` of the foundation goal.
-    This is a design, not an implemented backend. No compiler behavior changes.
-  - [ ] **R07b — Integer-only functions and calls** — `LATER`, P1.
-    Estimate: 3,000 production/tooling and 1,600 test lines, plus target tables. Exit: every
-    integer expansion passes GNU/LLVM assembly and QEMU execution; scalar/pair ABI calls pass
-    both ways; 256 integer seeds agree; proof-required RISC-V refuses with exit 6 before output;
-    checked traps, AArch64 full-object identity and the full gate pass. See design Section 6 M1.
-  - [ ] **R07c — Memory, records, globals and the full LP64D convention** — `LATER`, P1.
-    Estimate: 2,300 production/tooling and 1,600 test lines. Exit: record/hidden-result ABI,
-    bank exhaustion, original 128-/256-case corpus populations, PIC/TLS, memory and atomics pass;
-    grammar, allocation-negative tests, AArch64 identity and the full gate pass. See Section 6 M2.
-  - [ ] **R07d — Floating point and variadic calls** — `LATER`, P1.
-    Estimate: 2,200 production/tooling and 1,500 test lines. Exit: strict values/status in all
-    four modes, both tininess boundaries, NaN boxing, audited binary128 helpers/conversions
-    and variadic cross-calls pass; AArch64 identity and the full gate pass. See Section 6 M3.
-  - [ ] **R07e — Run the corpus on RISC-V** — `LATER`, P1. Exit: c-testsuite, cJSON, zlib,
-    Lua and SQLite pass their own tests with `CC=evocc` under `qemu-riscv64`.
-    Estimate: 800 production/tooling and 500 test lines, plus a 500-line defect allowance.
-    Keep pinned inputs/flags and every counted EvoCC object; no reference rebuild. Baseline ISA
-    audit, AArch64 identity and the full gate pass. See design Section 6 M4.
+- [x] **R07 — RISC-V (RV64GC) Linux userspace backend** — `DONE`, P1. [Design](docs/design/riscv64-linux.md).
+  - [x] **R07a — Design** — `DONE`, P1. `0f86553e`.
+  - [x] **R07b — Integer-only functions and calls** — `DONE`, P1. `6ea96167`, `988468e8`, `69cfe9fa`, `343bb2dc`.
+  - [x] **R07c — Memory, records, globals and the full LP64D convention** — `DONE`, P1. `7df7ac2a`, `72ea4eb7`, `164a9b88`.
+  - [x] **R07d — Floating point and variadic calls** — `DONE`, P1. `fab8f5ed`, `71fb9701`, `3f8b3e36`, `2dd4d284`.
+  - [x] **R07e — Run the corpus on RISC-V** — `DONE`, P1. `b330135b`, `5998a0dd`.
+  - [ ] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `LATER`, P2.
+    The RISC-V lane links static executables. TLS, inline assembly other than `fence`,
+    constructors and destructors, complex multiplication and division, half precision and
+    volatile `long double` are refused by name. Exit: PIE and shared-object runs of the corpus,
+    and a named test for each form that becomes admitted.
 - [ ] **V09 — Propose loop cutpoints automatically** — `LATER`, P1.
   `evo prove` makes the cutpoint proposal that a loop needs today by hand. The proposal stays
   untrusted. Exit: the `core-v1` pilot loops pass with no hand-written proposal.
@@ -1002,6 +988,11 @@ explicit; [the research brief][semantics] supplies the detailed probe contracts.
   - [x] **T05b — Run the workspace gate for manifest-only changes** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05b).
   - [x] **T05c — Reject partial or unlinked toybox acceptance** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05c).
   - [x] **T05d — Select Rust tests when their external fixtures change** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05d).
+- [ ] **T06 — Watch the branch of a linked worktree in `crates/evocc/build.rs`** — `LATER`, P2.
+  In a linked worktree, `build.rs` does not watch the branch file, so `evocc --version` can
+  name an older commit until a clean build. The RISC-V lanes pass `EVOCC_BUILD_COMMIT` and
+  `EVOCC_BUILD_DATE` instead. Exit: a commit in a linked worktree changes the printed version
+  without a clean build, with a test.
   - [x] **T05e — Show new kernel attempts beside historical acceptance** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05e).
   - [x] **T05f — Reject stale archives and incomplete musl runtime evidence** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05f).
   - [x] **T05g — Isolate the zlib benchmark from Python's standard codec** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05g).
@@ -1325,6 +1316,12 @@ claim follows from these items. `LATER` is the tracker's roadmap state, not a
 statement that the work is idle. Follow the plan's working agreement: frozen
 plan, RED, flag, gates, one-page note, TODO update in the same commit.
 
+- [ ] **D34 — Refuse an allocation that uses a reserved register** — `OPEN`, P1.
+  The allocation verifier (`crates/evocc-mir/src/generic/allocverify.rs`) checks only that a
+  value sits in a register of its bank. The AArch64 bank holds x0 to x30, x18, x29 and x30
+  among them, and the RISC-V64 bank holds `sp`, so a wrong assignment to a reserved register
+  passes the verifier. Exit: the verifier refuses a value outside the target's allocatable
+  registers, a negative test for each target, and the AArch64 identity check.
 - [x] **N01 — Size-gap attribution census** — `DONE`. [History](docs/archive/todo-0.1.0.md#n01).
 - [x] **N02 — Pass framework, translation validation and pass telemetry** — `DONE`. [History](docs/archive/todo-0.1.0.md#n02).
 - [x] **N03 — Codegen improvements, bounded batch** — `DONE`. [History](docs/archive/todo-0.1.0.md#n03).

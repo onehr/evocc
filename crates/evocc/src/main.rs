@@ -535,8 +535,8 @@ fn is_development_invocation(args: &[String]) -> bool {
 
 /// Run the action that `options` selects.
 fn run_options(options: &DriverOptions) -> ExitCode {
-    if let Some(refusal) = proof_required::refuse_target(options) {
-        return refusal;
+    if let Some(code) = proof_required::refuse_target(options) {
+        return code;
     }
     match options.mode {
         DriverMode::Preprocess => run_preprocess(options),
@@ -558,14 +558,7 @@ fn parse_options(args: &[String], lenient: bool) -> Result<DriverOptions, String
 }
 
 fn parse_target(value: &str) -> Result<DriverTarget, String> {
-    match value {
-        SUPPORTED_TARGET => Ok(DriverTarget::Aarch64UnknownLinuxGnu),
-        DARWIN_TARGET => Ok(DriverTarget::Aarch64AppleDarwin),
-        "x86_64-unknown-linux-gnu" => Ok(DriverTarget::X86_64UnknownLinuxGnu),
-        _ => Err(format!(
-            "unsupported target `{value}`; supported targets are `{SUPPORTED_TARGET}`, `{DARWIN_TARGET}` and `x86_64-unknown-linux-gnu`"
-        )),
-    }
+    DriverTarget::parse(value)
 }
 
 fn set_target(slot: &mut Option<DriverTarget>, target: DriverTarget) -> Result<(), String> {
@@ -1681,20 +1674,14 @@ fn assemble(
         DriverTarget::Aarch64AppleDarwin => {
             (MirTarget::Darwin, RelocationModel::PositionIndependent)
         }
+        DriverTarget::Riscv64UnknownLinuxGnu => target::riscv64_code(options),
         DriverTarget::X86_64UnknownLinuxGnu => (
             MirTarget::LinuxX86_64,
             options.position_independence.relocation(),
         ),
     };
-    let entries = if options.proof.is_some() {
-        options
-            .core_entries
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
+    let roots = target::native_roots(options, unit);
+    let entries = roots.iter().map(String::as_str).collect::<Vec<_>>();
     let mut text = match compile_module_with_entries(
         target,
         module,

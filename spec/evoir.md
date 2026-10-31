@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.2.0** | **Pinned ground truth**
+**Revision 3.3.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -3979,12 +3979,14 @@ signature       := "(" sig_param_list ")->(" type_list ")"
 sig_param_list  := ε | sig_param_item (", " sig_param_item)*
 sig_param_item  := sig_param | "..."
 sig_param       := type [record_mark | " sext"]
-record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark | sysv_mark] ")"
-byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_mark] ")"
+record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] ")"
+byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] ")"
 hfa_mark        := ", hfa=" integer "x" ("f16" | "f32" | "f64" | "f128") [", abi_align=16"]
 hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive_int ">>"
 sysv_mark       := ", sysv=" ("empty" | "memory" | sysv_class ["." sysv_class])
 sysv_class      := "none" | "integer" | "sse"
+lp64d_mark      := ", lp64d=" lp64d_piece ["+" lp64d_piece]
+lp64d_piece     := ("f32" | "f64" | "i8" | "i16" | "i32" | "i64") "@" integer
 address_space   := "generic" | "global" | "stack" | "threadlocal"
 
 function        := "func " symbol "(" param_list ")"
@@ -4092,7 +4094,7 @@ inst_body :=
   | "(" result_list ") = va_start " value_name ", " value_name ", " value_name
   | "(" result_list ") = va_arg." type " " value_name ", " value_name ", " value_name
   | "(" result_list ") = va_arg.byval " value_name ", " value_name ", " value_name
-        ", " value_name " [size=" integer ", align=" integer [hva_mark | hfa_mark] "]"
+        ", " value_name " [size=" integer ", align=" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] "]"
   | "(" result_list ") = va_end " value_name ", " value_name ", " value_name
   | "(" result_list ") = asm" volatile_marker " " asm_payload
 
@@ -4797,9 +4799,12 @@ signature; the attribute is part of the signature for equality. `size` and
 alignment-filler registers. The machine maps these to the platform
 convention (EvoMIR Section 6), which can keep a small record in registers.
 
-For `x86_64-unknown-linux-gnu`, each record mark must carry `sysv=` instead
-of `hfa=` or `hva=`. `empty` requires size zero. `memory` requires nonzero
-size. Otherwise one class describes bytes 0 to 7 for sizes 1 to 8, and two
+A record mark carries at most one of the keys `hva=`, `hfa=`, `sysv=` and
+`lp64d=`.
+
+For `x86_64-unknown-linux-gnu`, each record mark must carry `sysv=`. `empty`
+requires size zero. `memory` requires nonzero size. Otherwise one class
+describes bytes 0 to 7 for sizes 1 to 8, and two
 classes describe successive eightbytes for sizes 9 to 16. `none` denotes
 padding only; at least one class must differ from `none`. These requirements
 apply to definitions, declarations, function-pointer signatures, anonymous
@@ -4819,6 +4824,21 @@ impose this check. On this target an unnamed
 bit-field does not raise record alignment. An explicit member alignment
 still sets its bit position. A packed or unnamed union bit-field occupies
 its width rounded up to bytes, before record tail padding.
+
+**RISC-V64 record marks.** On `riscv64-unknown-linux-gnu` the front end writes
+no `hfa`, `hva` or `sysv` key. A named record parameter or result carries
+`, lp64d=` and one or two pieces when LP64D can pass it in floating-point
+registers. The front end finds the pieces as GCC 14 does. It flattens a
+`struct`, a complex type, a nested `struct`, an array and a bit-field into
+scalars in member order, and it ignores a zero-width bit-field. A union, a
+pointer, a `__int128`, a `long double` or a third scalar stops the flattening;
+the record then carries no key and travels in integer registers. A piece is
+`f32`, `f64`, `i8`, `i16`, `i32` or `i64`, then `@` and its byte offset in the
+record. At least one piece is a float, the pieces do not overlap, and they lie
+in member order inside the record. An anonymous argument carries no key,
+because anonymous operands use the integer convention. `E3049` reports a
+record with a zero-length array (GCC 14 and Clang 19 differ) or a binary16
+member (RV64GC has no register for it).
 
 **Narrow integers across calls on Darwin.** The Apple arm64 convention has a
 caller extend an integer argument narrower than 32 bits, and a callee such a
@@ -9167,10 +9187,22 @@ to the signature spelling.
 
 ## Revision
 
-**Revision 3.2.0.** Record marks carry SysV eightbyte classes on x86-64.
+**Revision 3.3.0, 2026-10-31.** A record mark can carry `sysv=`, the SysV
+eightbyte classes that x86-64 passes a record by (9.3, 10.1.3). It stands beside
+the `lp64d=` key of RISC-V64, and a mark carries at most one key. No registry,
+row of the Section 6.3 table or proved Core domain changes.
 
-**Revision 3.1.0.** Section 3.13.7 defines x86-64 extended storage and the
-`E2970` refusal for its value operations.
+**Revision 3.2.0, 2026-10-31.** Joins the two changes that the RISC-V64 and
+x86-64 branches each made at revision 3.1.0. No registry, row of the Section
+6.3 table or proved Core domain changes.
+
+**Revision 3.1.0, 2026-10-31 (RISC-V64 branch).** A record mark can carry
+`lp64d=`, the one or two scalars that RISC-V LP64D passes in floating-point
+registers (9.3, 10.1.3). The key is valid wherever `hva` and `hfa` are. No
+registry, row of the Section 6.3 table or proved Core domain changes.
+
+**Revision 3.1.0 (x86-64 branch).** Section 3.13.7 defines x86-64 extended
+storage and the `E2970` refusal for its value operations.
 
 **Revision 3.0.0, 2026-10-30.** The specification now states the implemented
 rules where its text disagreed with them. Pointer equality in 3.7 compares

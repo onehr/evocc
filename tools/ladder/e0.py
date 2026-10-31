@@ -31,6 +31,7 @@ import collections
 import datetime as dt
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -625,11 +626,33 @@ def classify_program(row: dict, source: Path, reviewed: dict) -> dict:
     return {'disposition': 'PASS' if row['outcome'] == 'pass' else 'compiler-failure'}
 
 
+def riscv64_direct():
+    """The direct builds for RISC-V64 Linux, loaded only when ``--target`` asks for them."""
+    spec = importlib.util.spec_from_file_location(
+        "ladder_riscv64_direct", Path(__file__).with_name("riscv64_direct.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def main() -> int:
+    chosen = argparse.ArgumentParser(add_help=False)
+    chosen.add_argument("--target", default=TARGET)
+    if chosen.parse_known_args()[0].target != TARGET:
+        # Only c-testsuite has a RISC-V64 rung: the torture programs carry
+        # dg- directives for the AArch64 board.
+        direct = riscv64_direct()
+        ap = argparse.ArgumentParser(description="rung E0 for RISC-V64: c-testsuite")
+        ap.add_argument("--suite", default="ctest", choices=["ctest"])
+        ap.add_argument("--run-id")
+        direct.add_arguments(ap)
+        return 0 if direct.ctest(ap.parse_args())["passed"] else 1
     ap = argparse.ArgumentParser()
     ap.add_argument("--suite", default="all", choices=["all", "ctest", "torture"])
     ap.add_argument("--limit", type=int)
     ap.add_argument("--evocc", default=str(ROOT / "target" / "release" / "evocc"))
+    ap.add_argument("--target", default=TARGET, choices=[TARGET])
     args = ap.parse_args()
     evocc = Path(args.evocc)
     if not evocc.exists():

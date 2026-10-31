@@ -607,6 +607,9 @@ pub(super) fn lower_calls(
     inst: &Inst,
     external: &dyn Fn(&str) -> bool,
 ) -> Result<(), String> {
+    if crate::isa::riscv64::lower::lower_call(target, signatures, lowerer, insts, inst)? {
+        return Ok(());
+    }
     match inst {
         Inst::Call {
             results,
@@ -981,4 +984,65 @@ pub(super) fn lower_shift_predicates(
         _ => unreachable!(),
     }
     Ok(())
+}
+
+/// A record result of at most sixteen bytes, loaded out of the destination at
+/// `base` into the registers that the target returns it in: the vector
+/// registers of an AArch64 homogeneous aggregate, the pieces that LP64D
+/// returns in registers, or eight-byte chunks.
+pub(super) fn record_result_registers(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    base: VReg,
+    shape: RecordShape,
+) -> Vec<VReg> {
+    let mut results = Vec::new();
+    if let Some((count, size)) = shape.simd_members() {
+        for member in 0..count {
+            let chunk = lowerer.fresh(simd_class(size));
+            insts.push(MInst::Load {
+                align: shape.align.min(size as u32),
+                dst: chunk,
+                base,
+                offset: i64::from(member) * size as i64,
+                kind: simd_load(size),
+                volatile: false,
+                mask: None,
+                transport: false,
+            });
+            results.push(chunk);
+        }
+        return results;
+    }
+    if let Some(pieces) = crate::isa::riscv64::lower::return_pieces(lowerer, insts, base, shape) {
+        return pieces;
+    }
+    let base_align = u64::from(lowerer.record_slot_alignment(shape));
+    let mut offset = 0;
+    for size in record_chunks(shape.size) {
+        let chunk = load_chunk(lowerer, insts, base, base_align, offset, size);
+        results.push(chunk);
+        offset += size;
+    }
+    results
+}
+
+pub(super) fn record_return_values(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    current_id: u32,
+) -> Result<Vec<VReg>, String> {
+    let mut results = Vec::new();
+    if let Some((shape, _)) = lowerer.destination {
+        let base = lowerer.fresh(RegClass::Gpr64);
+        lowerer.destination_readers.insert(current_id, base);
+        if shape.sysv.is_some() {
+            results.extend(crate::isa::x86_64::calls::result(
+                lowerer, insts, shape, base,
+            )?);
+            return Ok(results);
+        }
+        results.extend(record_result_registers(lowerer, insts, base, shape));
+    }
+    Ok(results)
 }

@@ -3,10 +3,8 @@
 mod calls;
 pub use calls::validate_argument_placements;
 use calls::{pin_call, pin_entry};
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-
 #[cfg(test)]
 #[path = "../../tests/support/allocation_overlap.rs"]
 mod overlap_tests;

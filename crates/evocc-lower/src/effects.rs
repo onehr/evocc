@@ -243,12 +243,7 @@ impl<'a> FunctionLowerer<'a> {
                 if !evocc_chir::is_integer_variadic_record(self.unit.types(), self.target, ty) {
                     return Err(LowerError::VarArgs { span });
                 }
-                record_shape = Some(super::signatures::record_shape(
-                    self.unit.types(),
-                    self.target,
-                    ty,
-                    span,
-                )?);
+                record_shape = Some(mark_shape(self.unit.types(), self.target, ty, span, false)?);
                 let origin = self.synthetic_origin()?;
                 Some(ExprValue {
                     value: self.emit_alloca(ty, span, origin, state)?,

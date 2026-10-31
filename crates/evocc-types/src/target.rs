@@ -74,6 +74,33 @@ impl TargetDataLayout {
         }
     }
 
+    /// RV64GC with the LP64D convention, as GCC 14 lays it out
+    /// (`docs/design/riscv64-linux.md`, Section 3.2): an unsigned plain
+    /// `char`, a signed `int` `wchar_t`, a pointer `va_list` and binary128
+    /// `long double`. A narrow integer argument or result is extended by its
+    /// type to 32 bits.
+    #[must_use]
+    pub const fn riscv64_unknown_linux_gnu() -> Self {
+        Self {
+            platform: TargetPlatform::Riscv64UnknownLinuxGnu,
+            short_wchar: false,
+            int_wchar: true,
+            signed_char: false,
+            va_list_kind: VaListKind::Pointer,
+            anonymous_on_stack: false,
+            long_double_format: FloatKind::F128,
+            narrow_call_extension: true,
+            sixteen_byte_lock_free: false,
+            power_of_two_atomics: false,
+            clang_atomic_builtins: false,
+            compiler_rt_complex: false,
+            long_long_masks: false,
+            bfloat16_constants: false,
+            mixed_half_composites: false,
+            clang_extensions: false,
+        }
+    }
+
     /// Whether the target's headers are written for Clang, so the front end
     /// refuses Clang's extensions by name: Blocks, `overloadable`,
     /// `__builtin_os_log_format` and the ACLE builtins (EvoIR 10.1.9 and
@@ -349,7 +376,7 @@ impl TargetDataLayout {
             // query type, while the canonical function type remains unaligned.
             TypeKind::Function { .. } => {
                 let minimum = match self.isa() {
-                    Isa::Aarch64 => 4,
+                    Isa::Aarch64 | Isa::Riscv64 => 4,
                     Isa::X86_64 => 1,
                 };
                 Ok(canonical.qualifiers.aligned.unwrap_or(minimum).max(minimum))
@@ -376,17 +403,75 @@ impl TargetDataLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Isa {
     Aarch64,
+    Riscv64,
     X86_64,
 }
 
 impl Isa {
+    /// The instruction of a C fence. On RISC-V an acquire fence orders
+    /// earlier loads before later accesses, and every other order is a full
+    /// fence.
     pub const fn memory_barrier(self, acquire_only: bool) -> &'static str {
         match (self, acquire_only) {
             (Self::Aarch64, true) => "dmb ishld",
             (Self::Aarch64, false) => "dmb ish",
+            (Self::Riscv64, true) => "fence r,rw",
+            (Self::Riscv64, false) => "fence rw,rw",
             (Self::X86_64, true) => "lfence",
             (Self::X86_64, false) => "mfence",
         }
+    }
+}
+
+impl RecordShape {
+    pub const fn new(size: u64, align: u32) -> Self {
+        Self {
+            size,
+            align,
+            vector: None,
+            floating: None,
+            sysv: None,
+            lp64d: None,
+        }
+    }
+    pub fn valid(self) -> bool {
+        self.align.is_power_of_two()
+            && !(self.sysv.is_some() && self.lp64d.is_some())
+            && self.sysv.is_none_or(|s| {
+                s.valid(self.size) && self.vector.is_none() && self.floating.is_none()
+            })
+            && !(self.vector.is_some() && self.floating.is_some())
+            && self.lp64d.is_none_or(|pieces| {
+                pieces.valid(self.size) && self.vector.is_none() && self.floating.is_none()
+            })
+            && self.floating.is_none_or(|f| {
+                // A bfloat16 HFA has no admitted convention: GCC 14 and
+                // AAPCS64 disagree (GCC PR 120007).
+                matches!(
+                    f.kind,
+                    FloatKind::F16 | FloatKind::F32 | FloatKind::F64 | FloatKind::F128
+                ) && (1..=4).contains(&f.count)
+                    && matches!(f.abi_align, 8 | 16)
+                    && (f.abi_align == 8 || self.align >= 16)
+                    && (f.kind != FloatKind::F128 || f.abi_align == 16)
+                    && self.size == u64::from(f.count) * float_layout(f.kind).size_bytes
+            })
+            && self.vector.is_none_or(|v| {
+                matches!(v.bits, 8 | 16 | 32 | 64 | 128)
+                    && v.lanes.is_power_of_two()
+                    && matches!(u64::from(v.lanes) * u64::from(v.bits) / 8, 8 | 16)
+                    && (1..=4).contains(&v.count)
+                    && self.size == u64::from(v.lanes) * u64::from(v.bits) / 8 * u64::from(v.count)
+            })
+    }
+
+    pub fn simd_members(self) -> Option<(u8, u64)> {
+        self.floating
+            .map(|f| (f.count, float_layout(f.kind).size_bytes))
+            .or_else(|| {
+                self.vector
+                    .map(|v| (v.count, u64::from(v.lanes) * u64::from(v.bits) / 8))
+            })
     }
 }
 
@@ -406,6 +491,7 @@ pub enum ObjectFormat {
 pub enum TargetPlatform {
     Aarch64UnknownLinuxGnu,
     Aarch64AppleDarwin,
+    Riscv64UnknownLinuxGnu,
     X86_64UnknownLinuxGnu,
 }
 
@@ -414,6 +500,7 @@ impl TargetPlatform {
         match triple {
             "aarch64-unknown-linux-gnu" => Some(Self::Aarch64UnknownLinuxGnu),
             "aarch64-apple-darwin" => Some(Self::Aarch64AppleDarwin),
+            "riscv64-unknown-linux-gnu" => Some(Self::Riscv64UnknownLinuxGnu),
             "x86_64-unknown-linux-gnu" => Some(Self::X86_64UnknownLinuxGnu),
             _ => None,
         }
@@ -422,20 +509,25 @@ impl TargetPlatform {
     pub const fn isa(self) -> Isa {
         match self {
             Self::Aarch64UnknownLinuxGnu | Self::Aarch64AppleDarwin => Isa::Aarch64,
+            Self::Riscv64UnknownLinuxGnu => Isa::Riscv64,
             Self::X86_64UnknownLinuxGnu => Isa::X86_64,
         }
     }
 
     pub const fn operating_system(self) -> OperatingSystem {
         match self {
-            Self::Aarch64UnknownLinuxGnu | Self::X86_64UnknownLinuxGnu => OperatingSystem::Linux,
+            Self::Aarch64UnknownLinuxGnu
+            | Self::Riscv64UnknownLinuxGnu
+            | Self::X86_64UnknownLinuxGnu => OperatingSystem::Linux,
             Self::Aarch64AppleDarwin => OperatingSystem::Darwin,
         }
     }
 
     pub const fn object_format(self) -> ObjectFormat {
         match self {
-            Self::Aarch64UnknownLinuxGnu | Self::X86_64UnknownLinuxGnu => ObjectFormat::Elf,
+            Self::Aarch64UnknownLinuxGnu
+            | Self::Riscv64UnknownLinuxGnu
+            | Self::X86_64UnknownLinuxGnu => ObjectFormat::Elf,
             Self::Aarch64AppleDarwin => ObjectFormat::MachO,
         }
     }
@@ -444,6 +536,7 @@ impl TargetPlatform {
         match self {
             Self::Aarch64UnknownLinuxGnu => TargetDataLayout::aarch64_unknown_linux_gnu(),
             Self::Aarch64AppleDarwin => TargetDataLayout::aarch64_apple_darwin(),
+            Self::Riscv64UnknownLinuxGnu => TargetDataLayout::riscv64_unknown_linux_gnu(),
             Self::X86_64UnknownLinuxGnu => TargetDataLayout::x86_64_unknown_linux_gnu(),
         }
     }
@@ -455,6 +548,9 @@ impl TargetPlatform {
             }
             Self::Aarch64AppleDarwin => {
                 "aarch64-apple-darwin/evoir-layout-v1-long-double-binary64\n"
+            }
+            Self::Riscv64UnknownLinuxGnu => {
+                "riscv64-unknown-linux-gnu/evoir-layout-v1-lp64d-pointer-va-list\n"
             }
             Self::X86_64UnknownLinuxGnu => "x86_64-unknown-linux-gnu/evoir-layout-v1-sysv-x87\n",
         }
@@ -494,5 +590,74 @@ impl TargetDataLayout {
         };
         self.anonymous_on_stack = anonymous_on_stack;
         self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SysvClass {
+    NoClass,
+    Integer,
+    Sse,
+}
+
+impl SysvClass {
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::NoClass => "none",
+            Self::Integer => "integer",
+            Self::Sse => "sse",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SysvClasses {
+    Empty,
+    Memory,
+    One(SysvClass),
+    Two(SysvClass, SysvClass),
+}
+
+impl SysvClasses {
+    pub fn valid(self, size: u64) -> bool {
+        match self {
+            Self::Empty => size == 0,
+            Self::Memory => size > 0,
+            Self::One(class) => (1..=8).contains(&size) && class != SysvClass::NoClass,
+            Self::Two(a, b) => {
+                (9..=16).contains(&size) && (a != SysvClass::NoClass || b != SysvClass::NoClass)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for SysvClasses {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("empty"),
+            Self::Memory => f.write_str("memory"),
+            Self::One(a) => f.write_str(a.mnemonic()),
+            Self::Two(a, b) => write!(f, "{}.{}", a.mnemonic(), b.mnemonic()),
+        }
+    }
+}
+
+impl std::str::FromStr for SysvClasses {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        let class = |name| match name {
+            "none" => Ok(SysvClass::NoClass),
+            "integer" => Ok(SysvClass::Integer),
+            "sse" => Ok(SysvClass::Sse),
+            _ => Err("unknown SysV eightbyte class".to_owned()),
+        };
+        match text {
+            "empty" => Ok(Self::Empty),
+            "memory" => Ok(Self::Memory),
+            _ => match text.split_once('.') {
+                Some((a, b)) => Ok(Self::Two(class(a)?, class(b)?)),
+                None => Ok(Self::One(class(text)?)),
+            },
+        }
     }
 }

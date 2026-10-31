@@ -12,7 +12,7 @@ defect; a fix changes the code, or it changes the document with a new revision.
 |---|---|
 | [`evoir.md`](evoir.md) | EvoIR: types, block-argument SSA, instructions, effects, memory, undefined behavior and diagnostics, equality saturation, text syntax, cross-IR contracts, the proof-checking interface and the reviewed rule registries |
 | [`evomir.md`](evomir.md) | EvoMIR: registers and classes, sub-width values, instructions, lowering from EvoIR, frame and calling convention, SSA destruction and allocation, emission, verification and diagnostics |
-| [`target.md`](target.md) | The internal target description: the components in `targets/aarch64/`, their form and rules, and what a correct backend operation means |
+| [`target.md`](target.md) | The internal target description: the components in `targets/<isa>/`, their form and rules, and what a correct backend operation means |
 | [`verification.md`](verification.md) | The checked compilation path: the claim, the subset `core-v1`, the semantics and refinement, the stage checkers and theorems, the pipeline theorem, the exports, proof-required mode and the trusted base |
 | [`diagnostics.md`](diagnostics.md) | The presentation of diagnostics: code ranges, spans and source bytes, text and color, message style, JSON records and source repairs, exit status; the diagnostic authority table stays in `evoir.md` Section 6.3 |
 
@@ -70,7 +70,7 @@ changes a generated file or a test result, so run its reader before you commit. 
 | Section 11.6 reviewed registry blocks and digests | `evoir.md` | `tools/lean/registry_to_lean.py` (generates `lean/EvoIR/Registry.lean` and `GuardRegistry.lean`; step 1 of `tools/gate-lean.sh`), `tools/lean/audit.py`, `crates/evocc-eqopt/tests/registry_digests.rs` |
 | The `stack.alloc` and `stack.release` rows (Section 4.6), the `alloca.dynamic` and `lifetime.end` rows (Section 5.1), the `= stack.alloc` production (Appendix A) | `evomir.md` | `crates/evocc-mir/tests/section5_lowering.rs` |
 | Generated pattern table (`aarch64-patterns` markers, Section 5.6) and encoding table (`aarch64-encodings` markers, Appendix A.1) | `evomir.md` | Written by `tools/generate-target.py` from `targets/aarch64/patterns` and `targets/aarch64/encodings`; `--check` runs in `tools/gate-changed.sh`; `tools/tests/test_generate_target.py` |
-| Target tables | `target.md` | No tool reads `target.md`. Its tables describe `targets/aarch64/`, which `tools/generate-target.py` reads |
+| Target tables | `target.md` | No tool reads `target.md`. Its tables describe `targets/<isa>/`, which `tools/generate-target.py` reads |
 | Stage table, record fields, exit codes | `verification.md` | No tool reads `verification.md`. `crates/evocc/tests/proof_required.rs` and the Lean test modules check the same contract |
 
 The EqSat ladder lanes (`tools/ladder/eqsat_*.py`) record `evoir.md` and `evomir.md` as campaign

@@ -1,0 +1,9 @@
+FROM evo-nexlab:sealed
+
+RUN apt-get -o Acquire::Check-Valid-Until=false update \
+    && apt-get install -y --no-install-recommends \
+       gcc-14-riscv64-linux-gnu binutils-riscv64-linux-gnu \
+       libc6-dev-riscv64-cross qemu-user \
+    && apt-get clean \
+    && dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\n' \
+       | sort > /opt/riscv64-probe-packages.tsv

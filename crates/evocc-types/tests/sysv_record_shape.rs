@@ -53,6 +53,15 @@ fn record_cannot_combine_calling_conventions() {
         count: 1,
     });
     assert!(!shape.valid());
+    shape.vector = None;
+    shape.lp64d = evocc_types::Lp64dPieces::new(&[evocc_types::Lp64dPiece {
+        offset: 0,
+        float: true,
+        bits: 64,
+    }]);
+    assert!(!shape.valid());
+    shape.sysv = None;
+    assert!(shape.valid());
 }
 
 #[test]

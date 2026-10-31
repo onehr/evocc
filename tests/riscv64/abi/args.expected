@@ -1,0 +1,8 @@
+args.regs8 ok
+args.stack9 ok
+args.stack16 ok
+args.last16 ok
+args.rotate8 ok
+args.forward16 ok
+args.back.regs8 ok
+args.back.stack16 ok

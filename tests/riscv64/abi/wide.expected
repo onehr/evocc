@@ -1,0 +1,14 @@
+wide.longlong ok
+wide.pair ok
+wide.odd ok
+wide.split ok
+wide.stack ok
+wide.results ok
+wide.pointers ok
+wide.back.longlong ok
+wide.back.pair ok
+wide.back.odd ok
+wide.back.split ok
+wide.back.stack ok
+wide.back.results ok
+wide.back.pointers ok

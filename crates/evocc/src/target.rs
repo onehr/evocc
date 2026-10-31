@@ -1,12 +1,24 @@
-use super::{DARWIN_TARGET, SUPPORTED_TARGET};
+use super::{DriverOptions, DARWIN_TARGET, SUPPORTED_TARGET};
+
+/// The RISC-V64 command-line options.
+#[path = "riscv64.rs"]
+pub(super) mod riscv64;
+
+pub(super) const RISCV64_TARGET: &str = "riscv64-unknown-linux-gnu";
+pub(super) const X86_64_TARGET: &str = "x86_64-unknown-linux-gnu";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DriverTarget {
     Aarch64UnknownLinuxGnu,
     Aarch64AppleDarwin,
+    Riscv64UnknownLinuxGnu,
     X86_64UnknownLinuxGnu,
 }
 
+/// The `wchar_t` macros of the selected target, spelled as its compiler
+/// prints them. GCC 14 on Linux defines `__WCHAR_MIN__`; Apple clang defines
+/// no minimum and marks an unsigned `wchar_t` with `__WCHAR_UNSIGNED__`.
+/// `None` leaves a name undefined.
 pub(super) fn wide_character_macros(
     options: &crate::DriverOptions,
 ) -> [(&'static str, Option<String>); 7] {
@@ -34,15 +46,11 @@ pub(super) fn wide_character_macros(
             "0x7fffffff",
             None,
         ),
+        (DriverTarget::Riscv64UnknownLinuxGnu, rank) => riscv64_wide_character(rank),
         _ => unreachable!("each target has one wchar_t of each width"),
     };
     [
-        (
-            "__ARM_SIZEOF_WCHAR_T",
-            (!options.target.is_x86_64())
-                .then(|| size.clone())
-                .flatten(),
-        ),
+        ("__ARM_SIZEOF_WCHAR_T", options.target.acle(size.clone())),
         ("__SIZEOF_WCHAR_T__", size),
         ("__WCHAR_WIDTH__", width),
         ("__WCHAR_MIN__", minimum),
@@ -53,11 +61,24 @@ pub(super) fn wide_character_macros(
 }
 
 impl DriverTarget {
+    pub(super) fn parse(triple: &str) -> Result<Self, String> {
+        match triple {
+            SUPPORTED_TARGET => Ok(Self::Aarch64UnknownLinuxGnu),
+            DARWIN_TARGET => Ok(Self::Aarch64AppleDarwin),
+            RISCV64_TARGET => Ok(Self::Riscv64UnknownLinuxGnu),
+            X86_64_TARGET => Ok(Self::X86_64UnknownLinuxGnu),
+            _ => Err(format!(
+                "unsupported target `{triple}`; supported targets are `{SUPPORTED_TARGET}`, `{DARWIN_TARGET}`, `{RISCV64_TARGET}` and `{X86_64_TARGET}`"
+            )),
+        }
+    }
+
     pub(super) fn triple(self) -> &'static str {
         match self {
             Self::Aarch64UnknownLinuxGnu => SUPPORTED_TARGET,
             Self::Aarch64AppleDarwin => DARWIN_TARGET,
-            Self::X86_64UnknownLinuxGnu => "x86_64-unknown-linux-gnu",
+            Self::Riscv64UnknownLinuxGnu => RISCV64_TARGET,
+            Self::X86_64UnknownLinuxGnu => X86_64_TARGET,
         }
     }
 
@@ -66,6 +87,8 @@ impl DriverTarget {
     pub(super) fn host() -> Self {
         if cfg!(target_os = "macos") {
             Self::Aarch64AppleDarwin
+        } else if cfg!(target_arch = "riscv64") {
+            Self::Riscv64UnknownLinuxGnu
         } else if cfg!(target_arch = "x86_64") {
             Self::X86_64UnknownLinuxGnu
         } else {
@@ -77,25 +100,37 @@ impl DriverTarget {
         self == Self::Aarch64AppleDarwin
     }
 
+    pub(super) fn is_riscv64(self) -> bool {
+        self == Self::Riscv64UnknownLinuxGnu
+    }
+
     pub(super) fn is_x86_64(self) -> bool {
         self == Self::X86_64UnknownLinuxGnu
+    }
+
+    /// The value of an ACLE macro, which exists for AArch64 only.
+    pub(super) fn acle(self, value: Option<String>) -> Option<String> {
+        value.filter(|_| self.platform().isa() == evocc_types::Isa::Aarch64)
     }
 
     pub(super) fn default_signed_char(self) -> bool {
         match self {
             Self::Aarch64AppleDarwin | Self::X86_64UnknownLinuxGnu => true,
-            Self::Aarch64UnknownLinuxGnu => false,
+            Self::Aarch64UnknownLinuxGnu | Self::Riscv64UnknownLinuxGnu => false,
         }
     }
 
+    /// The multiarch directory name of the target's Debian headers.
     pub(super) fn linux_multiarch(self) -> &'static str {
-        if self.is_x86_64() {
-            "x86_64-linux-gnu"
-        } else {
-            "aarch64-linux-gnu"
+        match self {
+            Self::X86_64UnknownLinuxGnu => "x86_64-linux-gnu",
+            Self::Riscv64UnknownLinuxGnu => "riscv64-linux-gnu",
+            Self::Aarch64UnknownLinuxGnu | Self::Aarch64AppleDarwin => "aarch64-linux-gnu",
         }
     }
 
+    /// The platform of the image that holds the target's GCC. The RISC-V64
+    /// image is a Linux ARM64 image whose GCC 14 is a cross compiler.
     pub(super) fn container_platform(self) -> &'static str {
         if self.is_x86_64() {
             "linux/amd64"
@@ -104,11 +139,15 @@ impl DriverTarget {
         }
     }
 
+    /// The image whose GCC assembles and links for the target when the host
+    /// is not the target. `tools/ladder/subject.py` assembles with the same
+    /// AArch64 image; the RISC-V64 image is the probe image of
+    /// `docs/design/riscv64-linux.md`, Section 5.2.
     pub(super) fn container_image(self) -> &'static str {
-        if self.is_x86_64() {
-            "evo-nexlab-amd64:sealed"
-        } else {
-            "evo-nexlab:sealed"
+        match self {
+            Self::X86_64UnknownLinuxGnu => "evo-nexlab-amd64:sealed",
+            Self::Riscv64UnknownLinuxGnu => "evo-riscv64-probe:20261028",
+            Self::Aarch64UnknownLinuxGnu | Self::Aarch64AppleDarwin => "evo-nexlab:sealed",
         }
     }
 
@@ -157,7 +196,72 @@ impl DriverTarget {
         match self {
             Self::Aarch64UnknownLinuxGnu => evocc_types::TargetPlatform::Aarch64UnknownLinuxGnu,
             Self::Aarch64AppleDarwin => evocc_types::TargetPlatform::Aarch64AppleDarwin,
+            Self::Riscv64UnknownLinuxGnu => evocc_types::TargetPlatform::Riscv64UnknownLinuxGnu,
             Self::X86_64UnknownLinuxGnu => evocc_types::TargetPlatform::X86_64UnknownLinuxGnu,
         }
     }
+}
+
+/// The `wchar_t` macros of GCC 14 for RV64GC: `int`, or `unsigned short`
+/// under `-fshort-wchar`. Neither defines `__WCHAR_UNSIGNED__`.
+pub(super) fn riscv64_wide_character(
+    rank: evocc_types::IntRank,
+) -> (&'static str, Option<String>, &'static str, Option<String>) {
+    match rank {
+        evocc_types::IntRank::UShort => {
+            ("short unsigned int", Some("0".to_owned()), "0xffff", None)
+        }
+        _ => (
+            "int",
+            Some("(-__WCHAR_MAX__ - 1)".to_owned()),
+            "0x7fffffff",
+            None,
+        ),
+    }
+}
+
+/// The functions that native code keeps although nothing references them:
+/// the selected proof entries, and on RISC-V64 every function with the `used`
+/// or `retain` attribute, so that such a function reaches emission or is
+/// refused by name and never disappears.
+pub(super) fn native_roots(
+    options: &DriverOptions,
+    unit: &evocc_chir::CHirUnit<'_>,
+) -> Vec<String> {
+    if options.proof.is_some() {
+        return options.core_entries.clone();
+    }
+    if !options.target.is_riscv64() {
+        return Vec::new();
+    }
+    let Ok(linkage) = unit.symbol_linkage() else {
+        return Vec::new();
+    };
+    unit.iter()
+        .filter_map(|declaration| {
+            let evocc_chir::CHirDecl::Function(function) = declaration else {
+                return None;
+            };
+            function
+                .attributes
+                .iter()
+                .any(|attribute| matches!(attribute.semantic_name(), Some("used" | "retain")))
+                .then(|| {
+                    linkage
+                        .function_name(function.symbol, &function.name.spelling)
+                        .to_owned()
+                })
+        })
+        .collect()
+}
+
+/// The machine target of RISC-V64 code and the address model of the command
+/// line, which ELF admits in both forms.
+pub(super) fn riscv64_code(
+    options: &DriverOptions,
+) -> (evocc_mir::Target, evocc_mir::RelocationModel) {
+    (
+        evocc_mir::Target::LinuxRiscv64,
+        options.position_independence.relocation(),
+    )
 }

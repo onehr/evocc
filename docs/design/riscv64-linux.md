@@ -2,7 +2,7 @@
 
 This is the design of R07 in [TODO.md](../../TODO.md). Its numbered sections
 match the [x86-64 design](x86-64-linux.md), so readers can compare the targets.
-It specifies future work. EvoCC does not yet compile for RISC-V.
+Section 6 splits the work into four milestones. TODO.md records which are done.
 
 ## Base, scope and evidence
 
@@ -126,14 +126,17 @@ coverage is not measured by this scalar probe; it is a required R07c lane.
 
 Use the eight integer argument registers `a0` to `a7` and the eight FP argument
 registers `fa0` to `fa7`. Results use up to `a0/a1` and/or `fa0/fa1` according
-to classification, not the current EvoMIR limit of eight general results.
+to classification, not the current EvoMIR limit of eight general results. A
+compiler-internal function that returns more than two integer values returns
+the others in `a2` to `a7`, where no C signature reaches.
 Use the integer convention when FP classification cannot use all its required
 registers. This is not the AAPCS64 HFA algorithm.
 
 `abi_shapes.{h,c,s}`, `abi_main.c` and `abi.txt` measure separate caller/callee
 units with integer/FP records, arrays, unions, packed records and bank
-exhaustion. These are GCC-to-GCC observations; EvoCC cross-calls remain future
-tests.
+exhaustion. These are GCC-to-GCC observations. `riscv64_exits` repeats the
+shapes of `tests/riscv64/abi/` with EvoCC as the callee and as the caller
+against GCC 14.
 
 | Shape | Observed placement in `abi_shapes.s` |
 |---|---|
@@ -180,6 +183,9 @@ in register order. Do not put a frame record between this save area and the
 incoming stack. `abi-frame.s` shows a variadic frame with `s0 = entry_sp - 16`,
 `a7` at `s0 + 8` and incoming stack arguments at `s0 + 16`. Thus `s0` is not
 always the entry stack pointer. Compute these offsets as frame facts.
+EvoCC saves `a{named}` to `a7` below the stack arguments and sets
+`s0 = entry_sp - bias`, where the bias is `8 * (8 - named)` rounded up to 16
+bytes. The shared frame reserves no save area of its own.
 
 ### 3.4 `long double`
 
@@ -200,10 +206,20 @@ to and from 32-, 64- and 128-bit integers. Symbol presence alone is not an
 acceptance test. The arithmetic/fenv probes call only the measured helpers.
 
 `floating.c` directly calls add, multiply and divide helpers under four modes;
-`tiny_boundary.c` measures their underflow boundary. Remaining operations,
-conversion status, `sqrtl`, `fmal` and NaN-sensitive comparison contracts need
-R07d tests. Until audited, a corresponding builtin lowering must refuse rather
-than guess a helper. Ordinary C libm calls remain library calls.
+`tiny_boundary.c` measures their underflow boundary. `riscv64_quad` audits the
+rest by operation. One C program runs add, subtract, multiply, divide, `fmal`,
+negate, the conversions to and from binary32, binary64 and the integers of 32,
+64 and 128 bits, and ten comparisons, in all four modes on generated operands.
+GCC 14 and EvoCC, assembled by GNU as and by the LLVM assembler, print the
+bits and the flags that the model predicts. libgcc narrows every NaN to the
+canonical NaN and extends a NaN with its sign and leading payload bits.
+`sqrtl` is a library call, and a helper that no test audits stays an explicit
+refusal.
+
+A binary128 value is a pair of general registers, low half first, and an
+operation is a call of its helper with uses, definitions and clobbers
+(`isa/riscv64/quad.rs`). A conversion to an integer tests the range first and
+passes zero to the helper where the C value is undefined.
 
 ### 3.5 Predefined macros and feature queries
 
@@ -578,9 +594,15 @@ inputs. Test such inputs separately from C-generated forms.
 
 Add the target layout constructor, signed wide-character facts, predefined
 profiles and truthful feature queries. Select the assembler/linker explicitly
-when cross-compiling; do not silently use the macOS AArch64 tools. Add a
-RISC-V sysroot contract and export only after a backend milestone authorizes
-those changes. This design exports no new sysroot and changes no driver flag.
+when cross-compiling; do not silently use the macOS AArch64 tools. The header
+sysroot of the probe image is exported by `tools/export-sysroot.sh --target
+riscv64-unknown-linux-gnu` into `sysroot/riscv64-unknown-linux-gnu`. Its
+contract is `contracts/sysroot-riscv64-unknown-linux-gnu.json`.
+
+The `cc` command line takes `-g` and `-gdwarf-4` as options with no effect. It
+warns once. `-w` silences the warning, and `-Werror` makes it an error. The
+assembly has no debug information. The development interface (`--emit=`)
+refuses both options.
 
 ## 5. Testing
 
@@ -673,7 +695,62 @@ declared cross configuration; never pass a foreign executable to the shell.
 
 R07e requires the original test suites to pass, not merely named refusals.
 Preserve any failure, reduce it and repair it; no smaller substitute corpus
-closes R07e. No RISC-V corpus has run with EvoCC in this design.
+closes R07e.
+
+The lane of each subject takes `--target riscv64-unknown-linux-gnu`. Without the
+option, the lane is the AArch64 rung that it was.
+
+```sh
+python3 tools/ladder/e0.py --suite ctest --target riscv64-unknown-linux-gnu
+python3 tools/ladder/zlib.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/cjson.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/lua.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/sqlite.py --target riscv64-unknown-linux-gnu
+```
+
+The lane builds the subject twice. Each build runs in a container of the probe
+image with no network:
+
+- EvoCC is the Linux ARM64 build of this tree. The lane builds it with `cargo
+  build --release --offline --target aarch64-unknown-linux-musl -p evocc` and
+  links it with `rust-lld`. It runs where the build runs. The assembler and the
+  linker are the GCC 14 of the image.
+- `qemu-riscv64` is the `binfmt_misc` handler of RISC-V ELF files. A configure
+  probe, a recipe or a test that starts a program it built runs the program in
+  the emulator. The host shell never starts one.
+- The subject's own configure and make run with
+  `CC="evocc --target=riscv64-unknown-linux-gnu"` and the flags that the subject
+  chooses. The first build uses `riscv64-linux-gnu-gcc-14 -march=rv64gc
+  -mabi=lp64d` as the reference. A suite that fails there fails for the
+  environment.
+
+The lane downloads nothing. It reads the archives that earlier AArch64 runs
+fetched into `.build/ladder/` and checks each against its pinned SHA-256.
+
+After the suite passes, the lane recompiles each unit that the build log names,
+one `-c` command each. `tools/riscv64/audit.py` decodes the objects with the
+rules of Section 5.6. An object counts when its `.comment` names EvoCC alone.
+For a pass with no offense, no failed command and a passing reference, the lane
+writes `tests/contracts/riscv64-ladder-SUBJECT-DATE-receipt.json` and deletes
+the build and capture directories.
+
+| Subject | Suite | EvoCC | GCC 14 | Audited objects | Instructions |
+|---|---|---|---|---:|---:|
+| c-testsuite `5c7275656d75` | `tests/single-exec` | 220 of 220 | 220 of 220 | 220 | 48,531 |
+| zlib 1.3.2 | `make test` | pass | pass | 19 | 81,854 |
+| cJSON v1.7.19 | `make test` and 26 Unity programs | 216 tests, 0 failures, 1 ignored | same | 36 | 533,863 |
+| Lua 5.5.1 | `all.lua` | `final OK` | `final OK` | 39 | 681,520 |
+| SQLite 3.53.4 | `testrunner.tcl veryquick` | 329,803 tests in 1,238 jobs, 0 errors | same | 86 | 1,289,929 |
+
+Source: `tests/contracts/riscv64-ladder-*-20261031-receipt.json`.
+
+`qemu-user` 10.0.11 has no `clone3`. After `system` and `popen`, glibc leaves
+`errno` at `ENOSYS`, and `files.lua` fails on that, with GCC as well. The Lua
+lane preloads `libqemu-errno.so`, which restores `errno`. It also provides a
+`libreadline.so` with the two symbols that the REPL test of `lua.c` looks up.
+The reference GCC builds both from `tools/ladder/riscv64_root/`. The SQLite lane
+builds Tcl 8.6.16 and zlib 1.3.2 with the reference GCC, because `testfixture`
+needs both. Each receipt lists what the reference built.
 
 ### 5.8 Commands
 
@@ -697,8 +774,8 @@ python3 tools/generate-target.py --check
 python3 tools/check-spec-pins.py
 ```
 
-These commands do not implement or test a RISC-V backend today. R07b must add
-the named expansion/cross-call tests before any capability claim.
+The full gate runs the `riscv64_*` tests. It does not run the corpus lanes of
+Section 5.7.
 
 ## 6. Milestones
 
@@ -727,10 +804,14 @@ M0 in the RISC-V backend or claim it complete from this design.
 
 Total: about 3,000 production/tooling and 1,600 test lines. Exit: every b cell
 in Section 4.8 passes GNU/LLVM assembly and QEMU execution; scalar/pair ABI
-cross-calls pass in both directions; 256 integer corpus seeds agree with the
-interpreter; checked UB traps report the measured signal; proof-required
-RISC-V exits 6 with no export/output; AArch64 identity and full gate pass.
-Records, globals and FP still refuse until their own milestones.
+cross-calls pass in both directions; of seeds 0 to 255 of the native corpus
+with no globals and at most two results, the 54 that M1 emits agree with the
+interpreter and the other 202 stop with a named refusal of a function
+address, a memory copy or a volatile access; checked UB traps report the
+measured signal; proof-required RISC-V exits 6 with no export/output; AArch64
+identity and full gate pass. Records, globals and FP still refuse until their
+own milestones. M1 also admits frame slots and aligned, non-volatile integer
+loads and stores through a base register.
 
 ### M2: memory, records, globals and the full LP64D convention (R07c)
 
@@ -744,7 +825,8 @@ Records, globals and FP still refuse until their own milestones.
 
 Total: about 2,300 production/tooling and 1,600 test lines. Exit: every c cell
 passes; record cross-calls cover both bank-exhaustion orders and hidden
-results; existing 128-/256-case corpus populations agree without skips;
+results; existing 128-/256-case corpus populations, and all 256 seeds of the
+M1 population, agree without skips;
 PIE/shared data and TLS tests pass; grammar readers and negative allocation
 tests pass; AArch64 identity and full gate pass. FP record classification is
 specified here but executable FP cross-calls finish in R07d.
@@ -764,7 +846,10 @@ passes; strict values/status agree in all four modes; both tininess probes,
 NaN boxing and quiet/signaling comparisons pass; f128 helpers and conversions
 are audited by operation, not symbol presence; all variadic cross-calls pass;
 AArch64 identity and full gate pass. Unsupported helper/builtin shapes stay
-explicit refusals and cannot contribute to a PASS numerator.
+explicit refusals and cannot contribute to a PASS numerator. Complex
+multiplication and division, half precision and thread-local storage stay
+named refusals, and no PIE or shared-object run covers floating-point or
+variadic code.
 
 ### M4: corpus (R07e)
 
@@ -782,6 +867,14 @@ original suites with `CC=evocc` under QEMU; all counted target objects come
 from EvoCC and are not rebuilt by a reference compiler; ISA audit is clean;
 receipts retain identities, denominators and failures; AArch64 identity and
 full gate pass. An allowance is not permission to waive an exit.
+
+Section 5.7 holds the results. No corpus program needed an inline-assembly
+subset or thread-local storage. Neither was built, and both stay refused by
+name. The torture programs carry directives for the AArch64 board, and
+`csmith.py` has no RISC-V rung. Neither ran. SQLite ran the public `veryquick`
+permutation, not TH3 or the release configurations. The Lua suite loads five
+shared objects that EvoCC built. cJSON builds two shared libraries, and no test
+loads them.
 
 ### Totals and work split
 
@@ -821,13 +914,13 @@ checkers; and hardware performance claims. Each needs separate authority.
 The existing proved path remains `core-v1` on `aarch64-unknown-linux-gnu`.
 Recognition of a RISC-V target must not select the AArch64 export/checkers.
 After target parsing, refuse RISC-V proof-required requests with exit 6 before
-stage export, certificate emission or final output. Add a driver test that
-checks all three absences, not only the exit status.
+stage export, certificate emission or final output.
 
-This is a future R07b contract. The current driver does not recognize the
-RISC-V target; no claim is made that its present unknown-target error is exit
-6. No Lean source, checker, theorem or receipt changes in this design step.
-Passing ordinary RISC-V execution tests does not extend the proved subset.
+The driver implements this contract. The test
+`proof_required_riscv64_exits_6_before_any_export` in
+`crates/evocc/tests/riscv64_driver.rs` checks all three absences, not only the
+exit status. No Lean source, checker, theorem or receipt changes. Passing
+ordinary RISC-V execution tests does not extend the proved subset.
 
 ## 9. Observation outside R07
 

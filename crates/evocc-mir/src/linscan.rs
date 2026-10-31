@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::isa::aarch64::{allocation::Aarch64Allocation, regfile};
+use crate::isa::riscv64::allocation::Riscv64Allocation;
 use crate::{inst_defs, inst_uses, term_uses, MFunction, MInst, MTerm, RegClass, Target, VReg};
 #[cfg(test)]
 use crate::{term_edges, MBlock};
@@ -56,6 +57,9 @@ pub fn allocate_for_with_options(
             function,
             options,
         ),
+        crate::Isa::Riscv64 => {
+            crate::generic::allocation::allocate_with_options(&Riscv64Allocation, function, options)
+        }
         crate::Isa::X86_64 => crate::generic::allocation::allocate_with_options(
             &crate::isa::x86_64::allocation::X86_64Allocation,
             function,

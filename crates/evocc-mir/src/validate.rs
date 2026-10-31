@@ -274,6 +274,23 @@ fn expect_flags(name: &str, block: u32, reg: VReg, role: &str) -> Result<(), Str
     Ok(())
 }
 
+/// A numeric helper takes and returns the registers of its signature: vector
+/// registers on AArch64, and on RISC-V64 general registers, since it has no
+/// 128-bit register and extends every word.
+fn helper_shape(symbol: &str, args: &[VReg], results: &[VReg]) -> Result<(), String> {
+    let helper = crate::floating::helpers::qualified(symbol)
+        .ok_or("strict FP call requires a qualified numeric helper")?;
+    let shape = (
+        args.iter().map(|r| r.class).collect::<Vec<_>>(),
+        results.iter().map(|r| r.class).collect::<Vec<_>>(),
+    );
+    if shape == helper.classes() || shape == helper.pair_classes() {
+        Ok(())
+    } else {
+        Err("strict FP helper signature mismatch".into())
+    }
+}
+
 fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
     if let MInst::Load { align, .. } | MInst::Store { align, .. } = inst {
         if *align != 0 && !align.is_power_of_two() {
@@ -498,18 +515,7 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
             results,
             fp_mode: Some(_),
             returns_twice: false,
-        } => {
-            let helper = crate::floating::helpers::qualified(symbol)
-                .ok_or("strict FP call requires a qualified numeric helper")?;
-            let (inputs, outputs) = helper.classes();
-            if args.iter().map(|r| r.class).collect::<Vec<_>>() == inputs
-                && results.iter().map(|r| r.class).collect::<Vec<_>>() == outputs
-            {
-                Ok(())
-            } else {
-                Err("strict FP helper signature mismatch".into())
-            }
-        }
+        } => helper_shape(symbol, args, results),
         MInst::Bl { args, results, .. } | MInst::Blr { args, results, .. } => {
             if args
                 .iter()

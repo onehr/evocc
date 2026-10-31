@@ -131,6 +131,11 @@ pub fn compile_module_with_entries(
     options: &crate::emit::CodegenOptions,
     entries: &[&str],
 ) -> Result<String, NativeStop> {
+    if target.isa() == crate::Isa::Riscv64 {
+        return crate::isa::riscv64::native::compile_module(
+            module, keep, relocation, options, entries,
+        );
+    }
     compile_module_with_guard_control(target, module, keep, relocation, options, entries, None)
 }
 

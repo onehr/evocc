@@ -441,6 +441,12 @@ pub(super) fn function_value_type(
     if contains_opaque_fp8(types, ty, &mut Vec::new()) {
         return Err(LowerError::FloatingCallInterface { span });
     }
+    if target.isa() == evocc_types::Isa::Riscv64
+        && is_aggregate_type(types, ty)
+        && classify(types, target, ty) == Class::Unsupported
+    {
+        return Err(LowerError::FloatingCallInterface { span });
+    }
     if let Ok(integer) = canonical_integer(types, target, ty, span) {
         return Ok(FunctionValueType {
             source: ty,
@@ -739,25 +745,6 @@ pub(super) fn homogeneous_vector_aggregate(
         .then_some(shape)
 }
 
-pub(super) fn record_shape(
-    types: &TypeInterner,
-    target: &TargetDataLayout,
-    ty: TypeId,
-    span: SourceSpan,
-) -> Result<RecordShape, LowerError> {
-    let error = |source| LowerError::Layout { ty, span, source };
-    let layout = target.layout_of(types, ty).map_err(error)?;
-    let mut shape = RecordShape::new(layout.size_bytes, layout.align_bytes);
-    if target.isa() == evocc_types::Isa::X86_64 {
-        shape.sysv =
-            Some(evocc_chir::floating::sysv_record_classes(types, target, ty).map_err(error)?);
-    } else {
-        shape.vector = homogeneous_vector_aggregate(types, target, ty);
-        shape.floating = evocc_chir::homogeneous_floating_aggregate(types, target, ty);
-    }
-    Ok(shape)
-}
-
 pub(super) fn record_signature_marks(
     types: &TypeInterner,
     target: &TargetDataLayout,
@@ -766,7 +753,7 @@ pub(super) fn record_signature_marks(
     parameter_count: usize,
     span: SourceSpan,
 ) -> Result<Vec<ParamMark>, LowerError> {
-    let shape = |ty| record_shape(types, target, ty, span);
+    let shape = |ty| mark_shape(types, target, ty, span, true);
     let mut marks = parameters
         .iter()
         .map(|ty| {

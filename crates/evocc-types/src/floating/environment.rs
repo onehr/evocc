@@ -17,6 +17,26 @@ impl Semantics for ExtendedExponentQuad {
 }
 type RangeQuad = IeeeFloat<ExtendedExponentQuad>;
 
+// The precision of binary32 and binary64 with the exponent range of
+// `ExtendedExponentQuad`: the "unbounded exponent range" of IEEE 754 for
+// detecting tininess after rounding. The range must reach below the smallest
+// binary128 subnormal, or a narrowing of that value would round to zero and
+// not be tiny. No value of these types is ever serialized.
+struct WideSingle;
+impl Semantics for WideSingle {
+    const BITS: usize = 39;
+    const EXP_BITS: usize = 15;
+    const MIN_EXP: i32 = -65534;
+    const MAX_EXP: i32 = 65535;
+}
+struct WideDouble;
+impl Semantics for WideDouble {
+    const BITS: usize = 68;
+    const EXP_BITS: usize = 15;
+    const MIN_EXP: i32 = -65534;
+    const MAX_EXP: i32 = 65535;
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FpRounding {
     #[default]
@@ -33,6 +53,36 @@ impl FpRounding {
             Self::Upward => Round::TowardPositive,
             Self::Downward => Round::TowardNegative,
             Self::TowardZero => Round::TowardZero,
+        }
+    }
+}
+
+/// What a target does where IEEE 754 leaves a choice: the NaN that an
+/// operation returns, the default NaN of binary128 and the moment at which
+/// tininess is detected.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum FpModel {
+    /// The admitted AArch64 profile: a NaN operand propagates quieted,
+    /// tininess is detected before rounding and binary128 comes from the
+    /// AArch64 hosted runtime.
+    #[default]
+    Aarch64,
+    /// RISC-V F and D, and the libgcc soft-float binary128: every NaN result
+    /// is the positive quiet NaN without payload, INVALID follows a signaling
+    /// NaN or an invalid operation, and tininess is detected after rounding.
+    Riscv64,
+}
+
+impl FpModel {
+    /// The model of the code that `isa` runs.
+    #[must_use]
+    pub const fn for_isa(isa: crate::Isa) -> Self {
+        match isa {
+            // The x86-64 backend refuses floating-point operations, so it has
+            // no numerical model yet: its interpreters keep the model that
+            // they used before the RISC-V64 model existed.
+            crate::Isa::Aarch64 | crate::Isa::X86_64 => Self::Aarch64,
+            crate::Isa::Riscv64 => Self::Riscv64,
         }
     }
 }
@@ -119,12 +169,59 @@ impl FpEnvironment {
     }
 }
 
+/// An operation whose exact result `wide_tiny` rounds.
+enum Exact {
+    Binary(FiniteOp, FloatBits, FloatBits),
+    Fma(FloatBits, FloatBits, FloatBits),
+    Convert(FloatBits),
+}
+
+fn wide_tiny<W>(minimum_exponent: i32, round: Round, operation: Exact) -> bool
+where
+    W: Float,
+    Half: FloatConvert<W>,
+    BFloat: FloatConvert<W>,
+    Single: FloatConvert<W>,
+    Double: FloatConvert<W>,
+    Quad: FloatConvert<W>,
+    X87DoubleExtended: FloatConvert<W>,
+{
+    // Operands of one format convert exactly, and a conversion rounds once.
+    let widen = |value: FloatBits, round| -> W {
+        with_format!(value.kind, F, {
+            let converted: rustc_apfloat::StatusAnd<W> =
+                F::from_bits(value.bits).convert_r(round, &mut false);
+            converted.value
+        })
+    };
+    let exact = Round::TowardZero;
+    let result: W = match operation {
+        Exact::Binary(op, a, b) => {
+            let (a, b) = (widen(a, exact), widen(b, exact));
+            match op {
+                FiniteOp::Add => a.add_r(b, round),
+                FiniteOp::Sub => a.sub_r(b, round),
+                FiniteOp::Mul => a.mul_r(b, round),
+                FiniteOp::Div => a.div_r(b, round),
+            }
+            .value
+        }
+        Exact::Fma(a, b, c) => {
+            widen(a, exact)
+                .mul_add_r(widen(b, exact), widen(c, exact), round)
+                .value
+        }
+        Exact::Convert(value) => widen(value, round),
+    };
+    result.is_finite_non_zero() && result.abs() < W::from_u128(1).value.scalbn(minimum_exponent)
+}
+
 impl FloatBits {
     fn executable_scalar(self) -> bool {
         matches!(self.kind, FloatKind::F32 | FloatKind::F64 | FloatKind::F128)
     }
 
-    fn default_nan(self) -> Self {
+    pub(super) fn default_nan(self, model: FpModel) -> Self {
         Self {
             bits: match self.kind {
                 FloatKind::F16 => 0x7e00,
@@ -132,7 +229,9 @@ impl FloatBits {
                 FloatKind::F32 => 0x7fc00000,
                 FloatKind::F64 => 0x7ff8000000000000,
                 // The qualified AArch64 hosted TFmode runtime uses all-one
-                // fraction bits for an invalid operation without NaN inputs.
+                // fraction bits for an invalid operation without NaN inputs;
+                // libgcc on RISC-V returns the quiet NaN with no payload.
+                FloatKind::F128 if model == FpModel::Riscv64 => 0x7fff8000000000000000000000000000,
                 FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
                 FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
             },
@@ -140,7 +239,18 @@ impl FloatBits {
         }
     }
 
-    fn target_nan(operands: &[Self]) -> Option<FpResult<Self>> {
+    fn target_nan(model: FpModel, operands: &[Self]) -> Option<FpResult<Self>> {
+        if model == FpModel::Riscv64 {
+            let first = operands.iter().find(|value| value.is_nan())?;
+            return Some(FpResult {
+                value: first.default_nan(model),
+                status: if operands.iter().any(|value| value.is_signaling()) {
+                    FpStatus::INVALID
+                } else {
+                    FpStatus::NONE
+                },
+            });
+        }
         for signaling in [true, false] {
             for &value in operands {
                 if value.is_nan() && (!signaling || value.is_signaling()) {
@@ -164,15 +274,25 @@ impl FloatBits {
     /// directed evaluation; no approximate host arithmetic is involved.
     fn target_result(
         self,
+        model: FpModel,
         raw: rustc_apfloat::StatusAnd<u128>,
         toward_zero: impl FnOnce() -> u128,
         beyond_exponent_range: impl FnOnce() -> bool,
+        tiny_after_rounding: impl FnOnce() -> bool,
     ) -> FpResult<Self> {
         let mut value = Self {
             bits: raw.value,
             ..self
         };
         let mut status = FpStatus::engine(raw.status);
+        if model == FpModel::Riscv64 {
+            // The engine rounds into the subnormal range before it decides.
+            // IEEE 754 rounds as if the exponent range were unbounded.
+            status = status.without(FpStatus::UNDERFLOW);
+            if status.contains(FpStatus::INEXACT) && tiny_after_rounding() {
+                status = status.union(FpStatus::UNDERFLOW);
+            }
+        }
         let (sign, minimum, largest) = match self.kind {
             FloatKind::F16 => (1u128 << 15, 1u128 << 10, 0x7bff),
             FloatKind::BF16 => (1u128 << 15, 1u128 << 7, 0x7f7f),
@@ -185,7 +305,8 @@ impl FloatBits {
             ),
             FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
         };
-        if status.contains(FpStatus::INEXACT)
+        if model == FpModel::Aarch64
+            && status.contains(FpStatus::INEXACT)
             && !status.contains(FpStatus::UNDERFLOW)
             && value.bits & !sign == minimum
             && toward_zero() & !sign < minimum
@@ -203,7 +324,7 @@ impl FloatBits {
             status = status.union(FpStatus::OVERFLOW);
         }
         if value.is_nan() {
-            value = value.default_nan();
+            value = value.default_nan(model);
         }
         FpResult { value, status }
     }
@@ -214,10 +335,20 @@ impl FloatBits {
         op: FiniteOp,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
+        self.target_binary_round_in(FpModel::Aarch64, other, op, rounding)
+    }
+
+    pub fn target_binary_round_in(
+        self,
+        model: FpModel,
+        other: Self,
+        op: FiniteOp,
+        rounding: FpRounding,
+    ) -> Option<FpResult<Self>> {
         if self.kind != other.kind || !self.executable_scalar() {
             return None;
         }
-        if let Some(nan) = Self::target_nan(&[self, other]) {
+        if let Some(nan) = Self::target_nan(model, &[self, other]) {
             return Some(nan);
         }
         let evaluate = |round| {
@@ -234,6 +365,7 @@ impl FloatBits {
             })
         };
         Some(self.target_result(
+            model,
             evaluate(rounding.engine()),
             || evaluate(Round::TowardZero).value,
             || {
@@ -247,6 +379,7 @@ impl FloatBits {
                 };
                 self.beyond_range(result.value)
             },
+            || self.tiny_after_rounding(rounding.engine(), Exact::Binary(op, self, other)),
         ))
     }
 
@@ -260,12 +393,22 @@ impl FloatBits {
         addend: Self,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
+        self.target_fma_round_in(FpModel::Aarch64, multiplier, addend, rounding)
+    }
+
+    pub fn target_fma_round_in(
+        self,
+        model: FpModel,
+        multiplier: Self,
+        addend: Self,
+        rounding: FpRounding,
+    ) -> Option<FpResult<Self>> {
         if self.kind != multiplier.kind || self.kind != addend.kind || !self.executable_scalar() {
             return None;
         }
-        if let Some(mut nan) = Self::target_nan(&[addend, self, multiplier]) {
+        if let Some(mut nan) = Self::target_nan(model, &[addend, self, multiplier]) {
             if self.kind == FloatKind::F128 && nan.status == FpStatus::NONE {
-                nan = Self::target_nan(&[self, multiplier, addend]).unwrap();
+                nan = Self::target_nan(model, &[self, multiplier, addend]).unwrap();
             }
             let infinity = |v: Self| !v.is_finite() && !v.is_nan();
             if !nan.status.contains(FpStatus::INVALID)
@@ -273,7 +416,7 @@ impl FloatBits {
                     || (multiplier.is_zero() && infinity(self)))
             {
                 return Some(FpResult {
-                    value: self.default_nan(),
+                    value: self.default_nan(model),
                     status: FpStatus::INVALID,
                 });
             }
@@ -293,6 +436,7 @@ impl FloatBits {
             )
         };
         Some(self.target_result(
+            model,
             evaluate(rounding.engine()),
             || evaluate(Round::TowardZero).value,
             || {
@@ -306,6 +450,10 @@ impl FloatBits {
                         .value,
                 )
             },
+            || {
+                let operation = Exact::Fma(self, multiplier, addend);
+                self.tiny_after_rounding(rounding.engine(), operation)
+            },
         ))
     }
 
@@ -314,6 +462,19 @@ impl FloatBits {
             value.convert_r(Round::TowardZero, &mut false).value
         }
         with_format!(self.kind, F, convert(F::from_bits(self.bits)))
+    }
+
+    /// Whether `operation`, rounded to the precision of this format with an
+    /// unbounded exponent range, is nonzero and below the minimum normal
+    /// number.
+    fn tiny_after_rounding(self, round: Round, operation: Exact) -> bool {
+        match self.kind {
+            FloatKind::F32 => wide_tiny::<IeeeFloat<WideSingle>>(-126, round, operation),
+            FloatKind::F64 => wide_tiny::<IeeeFloat<WideDouble>>(-1022, round, operation),
+            FloatKind::F128 => wide_tiny::<RangeQuad>(-16382, round, operation),
+            FloatKind::F16 | FloatKind::BF16 => false,
+            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+        }
     }
 
     fn beyond_range(self, value: RangeQuad) -> bool {
@@ -356,6 +517,15 @@ impl FloatBits {
         kind: FloatKind,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
+        self.target_convert_round_in(FpModel::Aarch64, kind, rounding)
+    }
+
+    pub fn target_convert_round_in(
+        self,
+        model: FpModel,
+        kind: FloatKind,
+        rounding: FpRounding,
+    ) -> Option<FpResult<Self>> {
         if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
             return None;
         }
@@ -367,7 +537,7 @@ impl FloatBits {
         }
         if !self.is_finite() {
             return Some(FpResult {
-                value: self.target_convert(kind)?,
+                value: self.target_convert_in(model, kind)?,
                 status: if self.is_signaling() {
                     FpStatus::INVALID
                 } else {
@@ -397,9 +567,11 @@ impl FloatBits {
             |round| with_format!(self.kind, F, convert(F::from_bits(self.bits), kind, round));
         let target = Self { kind, bits: 0 };
         Some(target.target_result(
+            model,
             evaluate(rounding.engine()),
             || evaluate(Round::TowardZero).value,
             || target.beyond_range(self.as_range_quad()),
+            || target.tiny_after_rounding(rounding.engine(), Exact::Convert(self)),
         ))
     }
 

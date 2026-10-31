@@ -202,7 +202,7 @@ fn grammar_names_the_record_classes_and_excludes_combined_marks() {
         .split_once("#### 9.3.1 Canonical Shapes")
         .unwrap()
         .0;
-    assert!(grammar.contains("[hva_mark | hfa_mark | sysv_mark]"));
+    assert!(grammar.contains("[hva_mark | hfa_mark | sysv_mark | lp64d_mark]"));
     assert!(grammar.contains(
         "sysv_mark       := \", sysv=\" (\"empty\" | \"memory\" | sysv_class [\".\" sysv_class])"
     ));

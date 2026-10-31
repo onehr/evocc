@@ -85,6 +85,12 @@ e0 = _module("ladder_e0", HERE / "e0.py")
 k1_bisect = _module("k1_bisect", ROOT / "tools" / "k1" / "bisect.py")
 ddmin = k1_bisect.ddmin
 
+#: The direct builds for RISC-V64 Linux, selected by ``--target``. The
+#: AArch64 rungs never reach this module.
+riscv64_direct = _module("ladder_riscv64_direct", HERE / "riscv64_direct.py")
+Direct = riscv64_direct.Direct
+Archive = riscv64_direct.Archive
+
 BUILD = e0.BUILD
 EVIDENCE = ROOT / ".evidence" / "ladder"
 IMAGE = e0.IMAGE
@@ -155,6 +161,9 @@ class Subject:
     #: A library relink may regenerate test C sources. Reinstall replaced
     #: objects only after recompiling them to byte-identical assembly.
     refresh_generated_inputs: bool = False
+    #: The build and the suite for ``--target riscv64-unknown-linux-gnu``,
+    #: where CC is EvoCC (``Direct``). An AArch64 run never reads it.
+    direct: object = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1213,10 +1222,22 @@ def default_evocc() -> Path:
     return common.parent / "target" / "release" / "evocc"
 
 
+def selects_riscv64(argv: list[str] | None = None) -> bool:
+    """Whether the command line names the RISC-V64 target, which needs no AArch64 preparation."""
+    words = sys.argv[1:] if argv is None else argv
+    return any(word == riscv64_direct.TARGET or word == f"--target={riscv64_direct.TARGET}"
+               for word in words)
+
+
 def main(subject: Subject, argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"ladder rung {subject.rung}: {subject.name}")
     parser.add_argument("--evocc", default=str(default_evocc()))
     parser.add_argument("--run-id")
+    riscv64_direct.add_arguments(parser)
     args = parser.parse_args(argv)
+    if args.target == riscv64_direct.TARGET:
+        if subject.direct is None:
+            raise SystemExit(f"{subject.name} has no direct build for {args.target}")
+        return 0 if riscv64_direct.measure(subject, args)["passed"] else 1
     measure(subject, args)
     return 0

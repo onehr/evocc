@@ -218,3 +218,49 @@ fn unobserved_joined_forced_include_spelling_remains_unsupported() {
         format!("evocc: unsupported option `{joined}`\n")
     );
 }
+
+/// GCC reads `-include FILE` as `#include "FILE"` at the top of the source,
+/// with the working directory searched first, then the `-I` and system
+/// directories. `-include stdbool.h` names a system header.
+#[test]
+fn a_forced_header_is_searched_in_the_include_directories_after_the_working_directory() {
+    let tree = TempTree::new("include-chain");
+    let headers = tree.root.join("headers");
+    fs::create_dir(&headers).expect("create the include directory");
+    fs::write(headers.join("chain.h"), "#define CHAIN_VALUE 7\n").unwrap();
+    let main = tree.write("main.c", "CHAIN_VALUE\n");
+    let expand = |option: &str, directory: &Path, working: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_evocc"))
+            .current_dir(working)
+            .args(["--error-format=short", "-E", "-P", "-include", "chain.h"])
+            .args([option, path_text(directory)])
+            .arg(path_text(&main))
+            .output()
+            .expect("run evocc")
+    };
+    let elsewhere = tree.root.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    for option in ["-I", "-isystem"] {
+        let output = expand(option, &headers, &elsewhere);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{option}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "7");
+    }
+    // The working directory comes first.
+    fs::write(elsewhere.join("chain.h"), "#define CHAIN_VALUE 8\n").unwrap();
+    let output = expand("-I", &headers, &elsewhere);
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "8");
+    // A header that no directory holds is still refused by name.
+    let output = Command::new(env!("CARGO_BIN_EXE_evocc"))
+        .current_dir(&tree.root)
+        .args(["--error-format=short", "-E", "-P", "-include", "missing.h"])
+        .arg(path_text(&main))
+        .output()
+        .expect("run evocc");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("forced-include-not-found: missing.h"));
+}

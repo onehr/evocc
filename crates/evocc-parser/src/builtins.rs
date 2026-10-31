@@ -258,6 +258,17 @@ pub fn names() -> Vec<String> {
     names
 }
 
+/// The builtin spellings that the front end resolves for `isa`, sorted: on
+/// another instruction set, [`names`] without the AArch64 target intrinsics.
+#[must_use]
+pub fn names_for(isa: evocc_types::Isa) -> Vec<String> {
+    let mut names = names();
+    if isa != evocc_types::Isa::Aarch64 {
+        names.retain(|name| !name.starts_with("__builtin_aarch64_"));
+    }
+    names
+}
+
 /// Whether a target signature type names a tuple record. The `arm_neon.h`
 /// pragma creates those records, so a builtin that uses one resolves only
 /// after the pragma, and `__has_builtin` does not report it.

@@ -21,9 +21,15 @@ _description_spec.loader.exec_module(_description_module)
 from evocc_target_description import (  # noqa: E402
     TargetDescriptionError, constant, identifier, insert, parse_abi, parse_description,
     parse_envelope, parse_profile, quantity, render_abi, render_evoir_primitives, render_mir,
-    validate, validate_abi,
+    resolve_sets, validate, validate_abi,
 )
 from evocc_target_description import abi_values, validate_profile  # noqa: E402,F401  for the tests
+
+_riscv64_spec = importlib.util.spec_from_file_location(
+    "evocc_target_riscv64", Path(__file__).with_name("target_riscv64.py"))
+riscv64 = importlib.util.module_from_spec(_riscv64_spec)
+sys.modules[_riscv64_spec.name] = riscv64
+_riscv64_spec.loader.exec_module(riscv64)
 
 
 # The structural shapes below mirror only the fields present in the current
@@ -1021,10 +1027,10 @@ def target_outputs(directory: Path, args, prior: dict[Path, bytes] | None = None
                 (args.profile_input if args.profile_input is not None else sorted(directory.glob("profile-*")))]
     evoir = root / "crates/evocc-evoir/src" / (
         "assembly_registers.rs" if target == "aarch64" else f"assembly_{target}_registers.rs")
-    outputs = {
-        path("output", machine / "regfile.rs"): render_mir(description).encode(),
-        path("evoir_output", evoir): render_evoir_primitives(description).encode(),
-    }
+    outputs = {path("output", machine / "regfile.rs"): render_mir(description).encode()}
+    # EvoIR binds assembly operands only to registers that a target admits.
+    if resolve_sets(description)["FIXED_ASM"]:
+        outputs[path("evoir_output", evoir)] = render_evoir_primitives(description).encode()
     if abis or profiles or args.abi_output:
         outputs[path("abi_output", machine / "abi_tables.rs")] = render_abi(description, abis, profiles).encode()
     if target == 'x86_64':
@@ -1039,11 +1045,18 @@ def target_outputs(directory: Path, args, prior: dict[Path, bytes] | None = None
         outputs[path("insts_output", machine / "insts.rs")] = rendered.encode()
     docs_path = path("pattern_docs", root / "spec/evomir.md")
     docs = None
-    for kind, parse, render, render_docs in [
+    components = [
         ("patterns", parse_patterns, render_patterns, render_pattern_docs),
         ("encodings", parse_encodings, render_encodings, render_encoding_docs),
         ("costs", parse_costs, render_costs, None),
-    ]:
+    ]
+    if target == "riscv64":
+        # RISC-V has its own encoding schema and an expansion table.
+        components = [component for component in components if component[0] != "encodings"]
+        outputs.update(riscv64.target_outputs(directory, machine, description, path,
+                                              list(INSTRUCTION_SHAPES), list(TERMINATOR_SHAPES),
+                                              inst_pattern))
+    for kind, parse, render, render_docs in components:
         if target == 'x86_64' and kind == 'encodings':
             tables = x86_tables()
             parse = tables.parse_encodings
@@ -1073,16 +1086,27 @@ def main() -> int:
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-dir", type=Path)
-    for name in ["input", "output", "evoir-output", "insts-input", "insts-output", "abi-output",
-                 "patterns-input", "patterns-output", "costs-input", "costs-output",
-                 "encodings-input", "encodings-output", "pattern-docs"]:
+    single_file = ["input", "output", "evoir-output", "insts-input", "insts-output", "abi-output",
+                   "patterns-input", "patterns-output", "costs-input", "costs-output",
+                   "encodings-input", "encodings-output", "pattern-docs",
+                   "expansions-input", "expansions-output"]
+    for name in single_file:
         parser.add_argument("--"+name, type=Path)
     parser.add_argument("--abi-input", type=Path, action="append")
     parser.add_argument("--profile-input", type=Path, action="append")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    directories = [args.target_dir.resolve()] if args.target_dir else [
-        item for item in sorted((root/"targets").iterdir()) if item.is_dir() and (item/"regfile").is_file()]
+    # A single-file option names one file of one target: aarch64 unless
+    # --target-dir names another.
+    named = any(getattr(args, name.replace("-", "_")) is not None
+                for name in [*single_file, "abi-input", "profile-input"])
+    if args.target_dir:
+        directories = [args.target_dir.resolve()]
+    elif named:
+        directories = [root/"targets/aarch64"]
+    else:
+        directories = [item for item in sorted((root/"targets").iterdir())
+                       if item.is_dir() and (item/"regfile").is_file()]
     try:
         outputs = {}
         for directory in directories:

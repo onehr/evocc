@@ -1,0 +1,63 @@
+version expansions.v1
+target riscv64
+sha256 8616fe49bd0f6a8dbbc18a2bcec6626e420200b0c710f630df02a6c752f273c3
+march rv64gc
+mabi lp64d
+emit i,m,a,f,d
+inst Floating exits=d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK,SIMD_SCRATCH_UNIT flags=none
+inst Aes exits=outside admit=none scratch=- flags=none
+inst AtomicRmw exits=c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst Vector exits=outside admit=none scratch=- flags=none
+inst Atomic exits=c admit=general scratch=- flags=none
+inst Mov exits=b,d admit=floating scratch=- flags=none
+inst MovImm exits=b,d admit=floating scratch=- flags=none
+inst Adrp exits=c admit=general scratch=- flags=none
+inst AddPageOff exits=c admit=general scratch=- flags=none
+inst Adr exits=c admit=general scratch=- flags=none
+inst Load exits=b,c,d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK,LINK_REGISTER flags=none
+inst Store exits=b,c,d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK,LINK_REGISTER flags=none
+inst Binary exits=b admit=general scratch=SCRATCH_UNIT flags=none
+inst BinaryImm exits=b admit=general scratch=SCRATCH_UNIT flags=none
+inst FlagBinary exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=define
+inst WideMultiply exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst Msub exits=b admit=general scratch=SCRATCH_UNIT flags=none
+inst Madd exits=b admit=general scratch=SCRATCH_UNIT flags=none
+inst CarryBinary exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=use
+inst AddCarryFlags exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=update
+inst SubCarryFlags exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=update
+inst TstImm exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=define
+inst Unary exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst Extend exits=b admit=general scratch=- flags=none
+inst Bfx exits=b admit=general scratch=- flags=none
+inst Cmp exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=define
+inst CmpImm exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=define
+inst Cset exits=b admit=general scratch=SCRATCH_UNIT flags=use
+inst Csel exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=use
+inst Bl exits=b,c,d admit=floating scratch=LINK_REGISTER flags=none
+inst Blr exits=b,c,d admit=floating scratch=LINK_REGISTER flags=none
+inst Ldp exits=c admit=general scratch=- flags=none
+inst Stp exits=c admit=general scratch=- flags=none
+inst SpillStore exits=b,d admit=floating scratch=SCRATCH_UNIT flags=none
+inst SpillReload exits=b,d admit=floating scratch=SCRATCH_UNIT flags=none
+inst IncomingArg exits=b,c admit=general scratch=SCRATCH_UNIT flags=none
+inst OutgoingArg exits=b,c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst IncomingAddress exits=outside admit=none scratch=- flags=none
+inst OutgoingCopy exits=outside admit=none scratch=- flags=none
+inst ArgPlacement exits=outside admit=none scratch=- flags=none
+inst MemCopy exits=c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK,LINK_REGISTER flags=none
+inst FrameSlot exits=b,c admit=general scratch=- flags=none
+inst StackAlloc exits=c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst StackRelease exits=c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+inst FrameAddress exits=c admit=general scratch=SCRATCH_UNIT flags=none
+inst IndirectResult exits=c admit=none scratch=- flags=none
+inst FpEnvCheck exits=d admit=general scratch=SCRATCH_UNIT flags=none
+inst VaSaveArea exits=d admit=general scratch=- flags=none
+inst Asm exits=c,e admit=general scratch=- flags=none
+term Indirect exits=c admit=floating scratch=- flags=none
+term B exits=b admit=floating scratch=SCRATCH_UNIT flags=none
+term BCond exits=b admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK flags=use
+term Cb exits=b admit=floating scratch=SCRATCH_UNIT flags=none
+term Tb exits=b admit=floating scratch=SCRATCH_UNIT flags=none
+term Ret exits=b,c,d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
+term Brk exits=b admit=general scratch=TRAP_REASON flags=none
+term AsmGoto exits=outside admit=none scratch=- flags=none

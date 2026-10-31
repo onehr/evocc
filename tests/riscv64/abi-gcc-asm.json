@@ -1,0 +1,312 @@
+{
+  "schema": "evocc-riscv64-lane-v1",
+  "description": "Integer ABI cross-calls. GCC 14 emits the callee assembly with -S; GNU as or the LLVM assembler assembles it.",
+  "cases": [
+    {
+      "name": "args-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "args-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      }
+    },
+    {
+      "name": "narrow-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "narrow-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      }
+    },
+    {
+      "name": "wide-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "wide-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      }
+    },
+    {
+      "name": "saved-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "saved-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      }
+    },
+    {
+      "name": "records-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/records_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
+    },
+    {
+      "name": "records-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/records_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      }
+    },
+    {
+      "name": "floats-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/floats_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "floats-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/floats_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      }
+    },
+    {
+      "name": "varargs-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/varargs_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "varargs-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/varargs_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      }
+    },
+    {
+      "name": "mixed-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/mixed_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
+    },
+    {
+      "name": "mixed-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/mixed_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      }
+    },
+    {
+      "name": "quad-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    },
+    {
+      "name": "quad-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      }
+    }
+  ]
+}

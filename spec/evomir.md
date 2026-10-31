@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.20.0** | **Pinned ground truth**
+**Revision 1.21.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -1994,18 +1994,18 @@ this table, not a withdrawn code or the allocation verifier's separate E4020.
 | Code | Name | Meaning |
 |---|---|---|
 | `E4001` | `not-lowered: floating-point` | Withdrawn: scalar `f32`/`f64` are admitted (Section 2.6); other formats remain front-end refusals. |
-| `E4002` | `not-lowered: vector` | An unsupported vector execution or external vector ABI, a 4-byte floating vector at a call boundary, or a SIMD class, a floating vector or a half value under `-mgeneral-regs-only`, including an Apple tiny-vector result in `v0` (Sections 2.6, 2.7 and 6.2). |
+| `E4002` | `not-lowered: vector` | An unsupported vector execution or external vector ABI, a 4-byte floating vector at a call boundary, or a SIMD class, a floating vector or a half value under `-mgeneral-regs-only`, including an Apple tiny-vector result in `v0` (Sections 2.6, 2.7 and 6.2). On the RISC-V64 target, any vector value. |
 | `E4003` | `not-lowered: wide-integer` | `bits<N>` with `64 < N < 128` or `N > 128`. Width 128 is admitted, including the UB predicates and hosted division. |
 | `E4004` | `not-lowered: tuple` | A tuple-typed value. |
 | `E4005` | `not-lowered: static-pointer-data` | Withdrawn: static relocations are emitted (Section 8.2). |
 | `E4006` | `not-lowered: indirect-branch` | Withdrawn: `br.indirect` lowers with complete edge bindings (Section 7.2). Invalid targets and malformed bindings keep their own checks. |
 | `E4007` | `not-lowered: frame-address` | Withdrawn: `frame_address` lowers (Section 5.1). |
 | `E4008` | `not-lowered: pointer-difference` | Withdrawn: `ptr.to_int` operands, 64-bit subtraction and exact signed division lower through scalar forms. |
-| `E4009` | `not-lowered: unsupported-form` | An EvoIR instruction absent from Section 5, a form that the ABI profile does not admit (binary128, section placement or a patchable entry on Darwin), an `asm` that clobbers `x29` (Section 6.7), or a half value from an integer above 32 bits (Section 2.6). |
+| `E4009` | `not-lowered: unsupported-form` | An EvoIR instruction absent from Section 5, a form that the ABI profile does not admit (binary128, section placement or a patchable entry on Darwin), an `asm` that clobbers `x29` (Section 6.7), or a half value from an integer above 32 bits (Section 2.6). On the RISC-V64 target, a form, machine form or option outside the milestone that `docs/design/riscv64-linux.md` Section 6 admits; the detail names it. |
 | `E4010` | `abi: too-many-register-arguments` | A stack argument on the Darwin ABI profile without the Apple convention, a named stack argument that the Apple convention does not place (Section 6.6), or a half argument or binary16 HFA without a stack placement (Section 6.3). |
 | `E4011` | `abi: aggregate-by-value` | Withdrawn: `byval`/`sret` records follow AAPCS64 (Section 6.4). |
 | `E4012` | `abi: variadic` | Withdrawn: variadic callees and callers lower (Section 6.12). |
-| `E4013` | `abi: too-many-results` | More than eight ordinary results. |
+| `E4013` | `abi: too-many-results` | More than eight ordinary results. On the RISC-V64 target, more than eight result registers, `a0` to `a7`; a `bits<128>` takes two. |
 | `E4020` | `allocation: verifier-refused` | The allocation verifier found a violation. Internal; it must never reach a user of a released build. |
 | `E4021` | `transport: verifier-refused` | The SSA transport check found a violation. Internal; it must never reach a user of a released build. |
 | `E4022` | `alignment: verifier-refused` | Under `-mstrict-align`, the strict-alignment check found an access that it cannot prove aligned to its width (Section 9.5). Internal; it must never reach a user of a released build. |
@@ -2179,6 +2179,38 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.21.0, 2026-10-31.** Argument placement can reserve stack bytes
+without consuming registers (Section 6.6.1). Incoming addresses and outgoing
+copies carry by-value records through allocation and its independent verifier.
+No AArch64 rule or emitted byte changes.
+
+**Revision 1.20.0, 2026-10-31.** The x86-64 target emits globals, block
+addresses and `mem.copy` (Section 1.5). Symbol addresses and calls follow the
+binding rule of Section 8.4, and data relocations use `.quad`. No AArch64 rule
+or emitted byte changes.
+
+**Revision 1.19.0, 2026-10-31.** Joins the x86-64 integer target, which stood at
+revision 1.18.0 on its branch without a history entry. Section 1.5 states its
+registers, calls, expansions, flags and limits, Appendix A.1 gives its encoding
+limits, and the scope statements name target assembly text and `targets/<isa>/`.
+The RISC-V64 changes of revisions 1.17.0 and 1.18.0 stay. No AArch64 rule or
+emitted byte changes.
+
+**Revision 1.18.0, 2026-10-31.** On the RISC-V64 target, `E4013` counts eight result
+registers, `a0` to `a7`, in place of two. A C signature returns in `a0` and `a1`
+at most; a compiler-internal function with more values returns them in `a2` to
+`a7`, where no C signature reaches. Evidence:
+`crates/evocc-mir/tests/riscv64_lowering.rs` and
+`crates/evocc-randgate/tests/riscv64_native_corpus.rs`. No AArch64 rule or
+emitted byte changes.
+
+**Revision 1.17.0, 2026-10-31.** Section 10 gives `E4002`, `E4009` and `E4013`
+their meaning on the RISC-V64 target: a vector value, a form outside the
+milestone that `docs/design/riscv64-linux.md` admits, and more result registers
+than `a0` and `a1`. Evidence: `crates/evocc-mir/tests/riscv64_lowering.rs` and
+`crates/evocc/tests/riscv64_refusals.rs`. No AArch64 rule or emitted byte
+changes.
 
 **Revision 1.16.1, 2026-10-30.** The change procedure and a probe path are
 corrected, and redundant text is removed. No rule or emitted byte changes.

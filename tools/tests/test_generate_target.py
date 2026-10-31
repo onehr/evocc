@@ -622,7 +622,7 @@ class TargetDirectoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root/"tools").mkdir()
-            for name in ["generate-target.py", "target_description.py"]:
+            for name in ["generate-target.py", "target_description.py", "target_riscv64.py"]:
                 (root/"tools"/name).write_bytes((ROOT/"tools"/name).read_bytes())
             script = root/"tools/generate-target.py"
             directories = [self.target_tree(root, target) for target in ["aarch64", "example"]]

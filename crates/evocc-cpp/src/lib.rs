@@ -4,6 +4,7 @@
 
 pub mod availability;
 mod profile;
+mod search;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1091,11 +1092,10 @@ impl Preprocessor {
             .unwrap_or_else(|| SourceSpan::new(FileId::DUMMY, 0, 0, 1, 1));
         let mut output = Vec::new();
 
-        // `-include FILE` has the same macro environment and source registry
-        // as the main translation unit. Process each configured file before
-        // the entry stream and preserve argv order.
+        // `-include FILE` shares the macro environment and source registry of the
+        // main unit. Process each configured file before the entry stream, in argv order.
         for requested in self.forced_includes.clone() {
-            let Some(resolved) = resolved_existing_path(std::path::Path::new(&requested)) else {
+            let Some(resolved) = self.forced_include_path(&requested) else {
                 self.errors.push(PreprocessError {
                     code: "E0105",
                     span: entry_span,

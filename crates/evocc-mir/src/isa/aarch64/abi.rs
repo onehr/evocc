@@ -129,6 +129,7 @@ impl Target {
         match self {
             Self::Darwin => &DARWIN.facts,
             Self::Linux => &LINUX.facts,
+            Self::LinuxRiscv64 => &crate::isa::riscv64::abi::LINUX,
             Self::LinuxX86_64 => &crate::isa::x86_64::abi::LINUX.facts,
         }
     }
@@ -137,6 +138,10 @@ impl Target {
         match self {
             Self::Darwin => Some(&DARWIN),
             Self::Linux => Some(&LINUX),
+            // RISC-V64 places its calls and entry arguments itself
+            // (`lower/riscv64.rs`); the shared lowering reads this table for
+            // the register counts and the frame facts only.
+            Self::LinuxRiscv64 => Some(&crate::isa::riscv64::abi::SHARED_LOWERING),
             Self::LinuxX86_64 => None,
         }
     }

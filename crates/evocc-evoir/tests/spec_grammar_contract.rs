@@ -51,3 +51,17 @@ fn pointer_offset_has_its_operands_not_the_integer_to_pointer_production() {
         "| \"(\" result_list",
     )));
 }
+
+#[test]
+fn record_marks_admit_the_lp64d_key_where_they_admit_hfa() {
+    let body = grammar();
+    for fragment in [
+        "\" byval(\" integer \", \" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] \")\"",
+        "\" sret(\" integer \", \" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] \")\"",
+        "\" [size=\" integer \", align=\" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] \"]\"",
+        "lp64d_mark := \", lp64d=\" lp64d_piece [\"+\" lp64d_piece]",
+        "lp64d_piece := (\"f32\" | \"f64\" | \"i8\" | \"i16\" | \"i32\" | \"i64\") \"@\" integer",
+    ] {
+        assert!(body.contains(fragment), "missing lp64d grammar: {fragment}");
+    }
+}

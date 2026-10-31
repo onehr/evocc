@@ -7,7 +7,8 @@
 //! platform prefix (`_` on Darwin)."
 
 mod instructions;
-use instructions::emit_inst;
+mod syntax;
+use self::{instructions::emit_inst, syntax::emit_lifecycle};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -531,6 +532,8 @@ pub fn emit_module_unit(
     globals: &[GlobalObject],
     assembly: &[String],
 ) -> String {
+    // RISC-V64 code never reaches this module emitter.
+    assert_ne!(target.isa(), Isa::Riscv64, "no module text for {target:?}");
     emit_unit(
         target,
         functions,
@@ -692,8 +695,14 @@ fn emit_unit(
                 continue;
             }
             let directive = match (target, visibility) {
-                (Target::Linux | Target::LinuxX86_64, GlobalVisibility::Hidden) => ".hidden",
-                (Target::Linux | Target::LinuxX86_64, GlobalVisibility::Protected) => ".protected",
+                (
+                    Target::Linux | Target::LinuxX86_64 | Target::LinuxRiscv64,
+                    GlobalVisibility::Hidden,
+                ) => ".hidden",
+                (
+                    Target::Linux | Target::LinuxX86_64 | Target::LinuxRiscv64,
+                    GlobalVisibility::Protected,
+                ) => ".protected",
                 (Target::Darwin, GlobalVisibility::Hidden) => ".private_extern",
                 _ => continue,
             };
@@ -846,7 +855,7 @@ fn emit_unit(
                 }
             } else if let Some(name) = &global.section {
                 match target {
-                    Target::Linux | Target::LinuxX86_64 => format!(
+                    Target::Linux | Target::LinuxRiscv64 | Target::LinuxX86_64 => format!(
                         ".section {name:?},\"aw\",%{}",
                         if global.has_bss_section() {
                             "nobits"
@@ -865,13 +874,9 @@ fn emit_unit(
                 // relies on these addresses belonging to its rodata range.
                 if !global.relocs.is_empty() && relocation == RelocationModel::PositionIndependent {
                     match target {
-                        Target::Linux | Target::LinuxX86_64 if options.data_sections => {
-                            individual(".data.rel.ro", "aw", "progbits")
-                        }
-                        Target::Linux | Target::LinuxX86_64 => {
-                            ".section .data.rel.ro,\"aw\",%progbits".to_owned()
-                        }
                         Target::Darwin => ".section __DATA_CONST,__const".to_owned(),
+                        _ if options.data_sections => individual(".data.rel.ro", "aw", "progbits"),
+                        _ => ".section .data.rel.ro,\"aw\",%progbits".to_owned(),
                     }
                 } else if options.data_sections {
                     individual(".rodata", "a", "progbits")
@@ -948,35 +953,6 @@ fn emit_unit(
         text.push_str(".section .note.GNU-stack,\"\",@progbits\n");
     }
     Ok(text)
-}
-
-fn emit_lifecycle(text: &mut String, target: Target, module: &Module) {
-    let prefix = target.symbol_prefix();
-    for r in &module.lifecycle {
-        let section = match (target, r.phase) {
-            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Constructor) => {
-                format!(".section .init_array.{:05},\"aw\",%init_array", r.priority)
-            }
-            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Destructor) => {
-                format!(".section .fini_array.{:05},\"aw\",%fini_array", r.priority)
-            }
-            (Target::Darwin, evocc_evoir::LifecyclePhase::Constructor) => {
-                ".section __DATA,__mod_init_func,mod_init_funcs".into()
-            }
-            (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
-                ".section __DATA,__mod_term_func,mod_term_funcs".into()
-            }
-        };
-        let _ = writeln!(
-            text,
-            "\n{section}\n.p2align 3\n{} {prefix}{}",
-            target.integer_directive(64),
-            r.function
-        );
-    }
-    if !module.lifecycle.is_empty() {
-        let _ = writeln!(text, "{}", target.text_section());
-    }
 }
 
 fn elf_section(name: &str, flags: &str, kind: &str) -> String {
@@ -1231,6 +1207,17 @@ fn emit_function(
             indirect_addresses,
             alignment,
         )?);
+        return Ok(());
+    }
+    if target.isa() == Isa::Riscv64 {
+        let env = crate::isa::riscv64::emit::FunctionEnv {
+            weak,
+            alignment,
+            indirect: indirect_addresses.clone(),
+            static_blocks,
+            stack_protect,
+        };
+        crate::isa::riscv64::emit::emit_function(text, allocated, &env);
         return Ok(());
     }
     let Some(abi) = target.aarch64_abi() else {
@@ -1871,6 +1858,7 @@ fn emit_guard_load(text: &mut String, target: Target, guard: &StackGuard) {
                 Target::Linux | Target::LinuxX86_64 => {
                     (format!(":got:{symbol}"), format!(":got_lo12:{symbol}"))
                 }
+                Target::LinuxRiscv64 => unreachable!("RISC-V64 code loads its own stack guard"),
             };
             let _ = writeln!(text, "    adrp {SCRATCH_X}, {page}\n    ldr {SCRATCH_X}, [{SCRATCH_X}, {offset}]\n    ldr {SCRATCH_X}, [{SCRATCH_X}]");
         }

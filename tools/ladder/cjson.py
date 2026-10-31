@@ -75,6 +75,38 @@ done
 )
 """ % (" ".join(PUBLIC_TESTS), " ".join(UPSTREAM_TESTS))
 
+# The direct build of RISC-V64 runs the release Makefile with CC=evocc, then
+# builds the 21 programs of the pinned CMake selection and the five public-API
+# programs with the same compiler, Unity included, and runs them all.
+DIRECT_BUILD = """(
+set -e
+make CC="$CC -std=c89" all
+mkdir -p tests/evocc-full
+$CC -std=c89 -O2 -c tests/unity/src/unity.c -o tests/evocc-full/unity.o
+for test in %s; do
+  $CC -std=c89 -O2 -c tests/$test.c -o tests/evocc-full/$test.o
+done
+for test in %s; do
+  $CC -DCJSON_TESTS_COMMON_H -include ./cJSON.h -include stdbool.h -include string.h tests/$test.c tests/unity/src/unity.c cJSON.o cJSON_Utils.o -lm -o tests/$test
+done
+for test in %s; do
+  $CC tests/evocc-full/$test.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/$test
+done
+)
+""" % (" ".join(UPSTREAM_TESTS), " ".join(PUBLIC_TESTS), " ".join(UPSTREAM_TESTS))
+DIRECT_TEST = """(
+set -e
+make CC="$CC -std=c89" test
+for test in %s; do
+  ./tests/$test
+done
+cd tests
+for test in %s; do
+  ./evocc-full/$test
+done
+)
+""" % (" ".join(PUBLIC_TESTS), " ".join(UPSTREAM_TESTS))
+
 CJSON = ladder.Subject(
     name="cjson",
     rung="E3",
@@ -93,6 +125,16 @@ CJSON = ladder.Subject(
     test_objects=("cJSON.o", "cJSON_Utils.o",
                   *(f"tests/evocc-full/{name}.o" for name in UPSTREAM_TESTS)),
     skip_objects=("tests/evocc-full/unity.o",),
+    direct=ladder.Direct(
+        build=DIRECT_BUILD,
+        test=DIRECT_TEST,
+        notes=(
+            "the release Makefile builds both libraries, shared and static, with -fPIC and -Werror; "
+            "make test builds cJSON_test from cJSON.c and test.c and runs it",
+            "the 21 programs of the pinned CMake selection and Unity are compiled by the compiler "
+            "under test, and the five public-API programs are linked from the installed objects",
+        ),
+    ),
     notes=(
         "the release Makefile builds the libraries; its public test is "
         "relinked from test.c and the installed cJSON.o on every trial",

@@ -169,3 +169,14 @@ int main(void) {
     println!("GNU and LLVM: PIE, non-PIE and shared interposition agree");
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn the_module_emitter_that_takes_a_target_serves_x86_64() {
+    let global = evocc_evoir::parse_global_text(
+        "global @value origin=0 kind=file visibility=external size=8 align=8 bytes=0700000000000000 initialized=11111111",
+    )
+    .unwrap();
+    let text = evocc_mir::emit_module_for(evocc_mir::Target::LinuxX86_64, &[], &[global]);
+    assert!(text.contains("value:"), "{text}");
+    assert!(text.contains(".section .note.GNU-stack"), "{text}");
+}

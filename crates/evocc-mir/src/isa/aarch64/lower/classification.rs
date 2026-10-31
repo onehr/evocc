@@ -189,8 +189,7 @@ pub(crate) fn record_plan(
     let Some(abi) = target.aarch64_abi() else {
         return crate::isa::x86_64::classification::record_plan(arguments);
     };
-    let general = abi.general_arguments();
-    let vectors = abi.vector_arguments();
+    let (general, vectors) = (abi.general_arguments(), abi.vector_arguments());
     let mut items = Vec::new();
     let mut next = 0_usize;
     let mut next_vector = 0_usize;

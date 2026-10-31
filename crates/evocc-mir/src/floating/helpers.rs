@@ -1,7 +1,7 @@
 //! Exact contracts of the pinned hosted Linux numeric runtime. Helper names
 //! belong to MIR only, never to the language IR.
 use super::*;
-use evocc_types::floating::{FpResult, FpRounding};
+use evocc_types::floating::{FpModel, FpResult, FpRounding};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -29,7 +29,27 @@ fn registers(ty: &EvoIRType) -> Vec<RegClass> {
         _ => vec![class(evocc_evoir::floating_kind(ty).unwrap())],
     }
 }
+/// The registers of a value under an integer convention that has no 128-bit
+/// register: a binary128 value takes two 64-bit registers and a word one.
+fn pair_registers(ty: &EvoIRType) -> Vec<RegClass> {
+    match ty {
+        EvoIRType::F128 | EvoIRType::Bits(128) => vec![RegClass::Gpr64; 2],
+        EvoIRType::Bits(_) => vec![RegClass::Gpr64],
+        _ => registers(ty),
+    }
+}
 impl Helper {
+    /// The classes of a call under the integer convention of RISC-V64.
+    pub(crate) fn pair_classes(&self) -> (Vec<RegClass>, Vec<RegClass>) {
+        (
+            self.instruction
+                .arguments
+                .iter()
+                .flat_map(|a| pair_registers(&a.ty))
+                .collect(),
+            pair_registers(&self.instruction.result.ty),
+        )
+    }
     pub(crate) fn classes(&self) -> (Vec<RegClass>, Vec<RegClass>) {
         let mut results = registers(&self.instruction.result.ty);
         if self.complex {
@@ -94,7 +114,12 @@ impl Helper {
             true
         }
     }
-    pub(crate) fn evaluate(&self, bits: &[u128], rounding: FpRounding) -> FpResult<u128> {
+    pub(crate) fn evaluate(
+        &self,
+        model: FpModel,
+        bits: &[u128],
+        rounding: FpRounding,
+    ) -> FpResult<u128> {
         if let Some(op) = self.comparison {
             let a = FloatBits::from_bits(FloatKind::F128, bits[0]).unwrap();
             let b = FloatBits::from_bits(FloatKind::F128, bits[1]).unwrap();
@@ -117,7 +142,7 @@ impl Helper {
                 status: result.status,
             }
         } else {
-            self.instruction.evaluate_strict(bits, rounding)
+            self.instruction.evaluate_strict_in(model, bits, rounding)
         }
     }
 }

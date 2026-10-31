@@ -139,5 +139,74 @@ class HeaderExportTests(unittest.TestCase):
             self.assertEqual(len(headers), len({path.lower() for path in headers}))
 
 
+RISCV64 = "riscv64-unknown-linux-gnu"
+RISCV64_CONTRACT = ROOT / f"contracts/sysroot-{RISCV64}.json"
+
+
+class Riscv64HeaderExportTests(unittest.TestCase):
+    def test_help_names_the_target_and_both_images(self):
+        result = subprocess.run(["sh", str(SCRIPT), "--target", RISCV64, "--help"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("evo-riscv64-probe:20261028", result.stdout)
+        self.assertIn("evo-nexlab:sealed", result.stdout)
+        self.assertIn(f"licenses/{RISCV64}/", result.stdout)
+
+    def test_an_unknown_target_is_refused(self):
+        result = subprocess.run(["sh", str(SCRIPT), "--target=sparc", "--help"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown target sparc", result.stderr)
+
+    def test_the_script_the_contract_and_the_environment_name_one_image(self):
+        contract = json.loads(RISCV64_CONTRACT.read_text())
+        environment = json.loads((ROOT / "contracts/build-environment.json").read_text())
+        probe = environment["riscv64ProbeImage"]
+        script = SCRIPT.read_text()
+        image = re.search(r'^riscv64_image = "([^"]+)"$', script, re.M)
+        digest = re.search(r'^riscv64_digest = "([^"]+)"$', script, re.M)
+        self.assertEqual(image and image[1], contract["image"])
+        self.assertEqual(digest and digest[1], contract["image_digest"])
+        self.assertEqual(probe["reference"], contract["image"])
+        self.assertEqual(probe["indexDigest"], contract["image_digest"])
+        self.assertEqual(probe["sysrootContract"], f"contracts/sysroot-{RISCV64}.json")
+        dockerfile = ROOT / probe["dockerfile"]
+        self.assertEqual(hashlib.sha256(dockerfile.read_bytes()).hexdigest(),
+                         probe["dockerfileSha256"])
+
+    def test_the_cross_packages_are_placed_where_the_driver_searches(self):
+        contract = json.loads(RISCV64_CONTRACT.read_text())
+        self.assertEqual(contract["target"], RISCV64)
+        self.assertEqual(contract["placed"], {
+            "/usr/riscv64-linux-gnu/include": "usr/include",
+            "/usr/lib/gcc-cross/riscv64-linux-gnu/14/include":
+                "usr/lib/gcc/riscv64-linux-gnu/14/include"})
+        for path in ("usr/include/stdio.h", "usr/include/linux/types.h",
+                     "usr/include/gnu/stubs-lp64d.h",
+                     "usr/lib/gcc/riscv64-linux-gnu/14/include/stddef.h"):
+            self.assertIn(path, contract["files"])
+        for path in contract["files"]:
+            self.assertNotIn("riscv64-linux-gnu/include", path)
+            self.assertNotIn("gcc-cross", path)
+        self.assertEqual(sorted(contract["packages"]), [
+            "libc6-dev-riscv64-cross", "libgcc-14-dev-riscv64-cross",
+            "linux-libc-dev-riscv64-cross"])
+
+    def test_excluded_collisions_are_not_shipped(self):
+        contract = json.loads(RISCV64_CONTRACT.read_text())
+        excluded = contract["excluded_case_collisions"]
+        self.assertEqual(excluded, sorted(set(excluded)))
+        for path in excluded:
+            self.assertNotIn(path, contract["files"])
+        self.assertEqual(len(contract["files"]),
+                         len({path.lower() for path in contract["files"]}))
+
+    def test_real_export_matches_the_tracked_contract_when_present(self):
+        root = ROOT / "sysroot" / RISCV64
+        if not root.exists():
+            self.skipTest("the exported RISC-V64 sysroot is absent")
+        check_files(root, json.loads(RISCV64_CONTRACT.read_text()))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -214,6 +214,7 @@ fn lower_module_with_guard_control(
     anonymous_on_stack: bool,
     strict_alignment: bool,
 ) -> Result<MModule, Vec<Refusal>> {
+    let _quad = crate::isa::riscv64::quad::scope(target);
     let mut refusals = Vec::new();
     if target.isa() == crate::Isa::X86_64 {
         crate::isa::x86_64::lower::scan(module)?;
@@ -257,6 +258,7 @@ fn lower_module_with_guard_control(
             }
         }
     }
+    crate::isa::riscv64::lower::scan_module(target, module, &mut refusals);
     if !refusals.is_empty() {
         return Err(refusals);
     }
@@ -399,6 +401,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
         EvoIRType::F16 | EvoIRType::BF16 => Ok(RegClass::Gpr32),
         EvoIRType::F32 => Ok(RegClass::Simd32),
         EvoIRType::F64 => Ok(RegClass::Simd64),
+        EvoIRType::F128 if crate::isa::riscv64::quad::in_general_registers() => Ok(RegClass::Gpr64),
         EvoIRType::F128 => Ok(RegClass::Simd128),
         EvoIRType::Vec { .. } => match vector_bytes(ty) {
             Some(1 | 2 | 4) => Ok(RegClass::Gpr32),
@@ -413,7 +416,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
 
 /// Whether a type is the one Section 2 represents as a register pair.
 pub(crate) fn is_pair(ty: &EvoIRType) -> bool {
-    matches!(ty, EvoIRType::Bits(128))
+    matches!(ty, EvoIRType::Bits(128)) || crate::isa::riscv64::quad::pair(ty)
 }
 
 pub(crate) fn vector_bytes(ty: &EvoIRType) -> Option<u64> {
@@ -422,7 +425,7 @@ pub(crate) fn vector_bytes(ty: &EvoIRType) -> Option<u64> {
 }
 
 /// The number of significant bits a value carries: Section 3's `N`.
-fn significant_bits(ty: &EvoIRType) -> u16 {
+pub(crate) fn significant_bits(ty: &EvoIRType) -> u16 {
     match ty {
         EvoIRType::Bits(width) => *width,
         EvoIRType::F16 | EvoIRType::BF16 => 16,
@@ -433,7 +436,7 @@ fn significant_bits(ty: &EvoIRType) -> u16 {
     }
 }
 
-fn width_of(class: RegClass) -> Width {
+pub(crate) fn width_of(class: RegClass) -> Width {
     match class {
         RegClass::Gpr64 => Width::X,
         _ => Width::W,
@@ -1531,7 +1534,7 @@ impl Lowerer {
 
     /// `cmp` of two registers followed by the `cset` its condition names, the
     /// shape every boolean row of Section 5 ends in.
-    fn compare_into(
+    pub(crate) fn compare_into(
         &mut self,
         insts: &mut Vec<MInst>,
         lhs: VReg,
@@ -1843,9 +1846,9 @@ fn lower_function(
         high: HashMap::new(),
         blocks: Vec::new(),
         traps: Vec::new(),
-        named_arguments: function
-            .variadic
-            .then(|| named_argument_extent(target, function, anonymous_on_stack)),
+        named_arguments: function.variadic.then(|| {
+            crate::isa::riscv64::lower::named_arguments(target, function, anonymous_on_stack)
+        }),
         anonymous_on_stack,
         strict_alignment,
         constants: HashMap::new(),
@@ -1891,6 +1894,7 @@ fn lower_function(
         thread_destination(&mut lowerer.blocks, slot, &readers, &mut next);
         lowerer.next_vreg = next;
     }
+    crate::isa::riscv64::lower::widen_results(target, &mut lowerer);
     integer_width::select(&mut lowerer.blocks);
     zero_test::select(&mut lowerer.blocks);
     Ok(MFunction {
@@ -1975,7 +1979,7 @@ fn lower_block(
 ) -> Result<(), String> {
     lowerer.address_preparation = AddressPreparation::default();
     let (args, prologue, indirect_result) =
-        arguments::lower_arguments(target, lowerer, function, block, entry)?;
+        crate::isa::riscv64::lower::block_arguments(target, lowerer, function, block, entry)?;
 
     let mut cursor = blocks::BlockCursor::new(lowerer, entry, id, args, prologue, indirect_result);
     lowerer.literal_only = assembly_literal_definitions(block);
@@ -2000,7 +2004,9 @@ fn lower_block(
         if cursor.lower_obligation(lowerer, block, &use_counts, index, inst, &canonical_true)? {
             continue;
         }
-        if variadic::lower_access(lowerer, &mut cursor, block, index, inst)? {
+        if crate::isa::riscv64::variadic::lower_access(target, lowerer, &mut cursor.insts, inst)?
+            || variadic::lower_access(lowerer, &mut cursor, block, index, inst)?
+        {
             continue;
         }
         if cursor.select_darwin_product(target, lowerer, block, index)? {
@@ -2517,7 +2523,9 @@ fn lower_terminator(
                 }
                 slot += 1;
             }
-            results.extend(record_return_values(lowerer, insts, current_id)?);
+            results.extend(instructions::record_return_values(
+                lowerer, insts, current_id,
+            )?);
             Ok(MTerm::Ret { values: results })
         }
         Inst::Trap(reason) => Ok(MTerm::Brk {
@@ -2831,7 +2839,7 @@ fn lower_floating(
         .chain(std::iter::once(result))
         .any(|v| v.ty == EvoIRType::F128)
     {
-        return quad::lower(lowerer, insts, operation, strict);
+        return quad::lower_for_target(lowerer, insts, operation, strict);
     }
     if operation
         .arguments
@@ -3370,7 +3378,7 @@ fn lower_complex_parts(
     Ok(Some(1 + usize::from(second.is_some())))
 }
 
-fn floating_select_zero(
+pub(crate) fn floating_select_zero(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,
     value: VReg,

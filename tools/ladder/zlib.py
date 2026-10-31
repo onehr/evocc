@@ -74,6 +74,16 @@ else:
             "position-dependent code, and Debian's default PIE link refuses an "
             "ADRP against an interposable data symbol such as stderr",
         ),
+        direct=ladder.Direct(
+            # With a compiler that is not GCC, configure builds the static library
+            # alone and chooses -O and -D_LARGEFILE64_SOURCE=1 itself.
+            build='CC="$CC" ./configure && make -j2',
+            test="make test",
+            notes=(
+                "the subject's own configure and make, with the flags that configure chooses for "
+                "this compiler; make test runs example and minigzip, static and with 64-bit offsets",
+            ),
+        ),
         defects=(
             {
                 "units": ["deflate.o", "infback.o", "inflate.o"],

@@ -1,7 +1,7 @@
 //! Exact binary32/binary64 operations, excluded from the scalar EqSat allowlist.
 use crate::*;
 use evocc_types::floating::{
-    libgcc_complex, ComplexArithmetic, FiniteOp, FloatBits, FpResult, FpRounding,
+    libgcc_complex, ComplexArithmetic, FiniteOp, FloatBits, FpModel, FpResult, FpRounding,
 };
 use evocc_types::FloatKind;
 use std::cmp::Ordering;
@@ -240,6 +240,11 @@ impl FloatingInst {
     /// Invalid raw conversions are total (zero); C must emit the distinct UB
     /// predicate and assumption. This fallback never authorizes a C conversion.
     pub fn evaluate(&self, inputs: &[u128]) -> u128 {
+        self.evaluate_in(FpModel::Aarch64, inputs)
+    }
+
+    /// The same, for the NaN and tininess rules of `model`.
+    pub fn evaluate_in(&self, model: FpModel, inputs: &[u128]) -> u128 {
         use FloatingOp::*;
         if let Constant(bits) = self.op {
             return bits;
@@ -250,7 +255,8 @@ impl FloatingInst {
         let target = || floating_kind(&self.result.ty).unwrap();
         match self.op {
             Add | Sub | Mul | Div => float(0)
-                .target_binary(
+                .target_binary_in(
+                    model,
                     float(1),
                     match self.op {
                         Add => FiniteOp::Add,
@@ -263,7 +269,8 @@ impl FloatingInst {
                 .bits(),
             Neg => float(0).negated().bits(),
             Fma => float(0)
-                .target_fma_round(
+                .target_fma_round_in(
+                    model,
                     float(1),
                     float(2),
                     evocc_types::floating::FpRounding::NearestEven,
@@ -271,7 +278,7 @@ impl FloatingInst {
                 .unwrap()
                 .value
                 .bits(),
-            Convert => float(0).target_convert(target()).unwrap().bits(),
+            Convert => float(0).target_convert_in(model, target()).unwrap().bits(),
             FromSigned => {
                 let EvoIRType::Bits(width) = self.arguments[0].ty else {
                     unreachable!()

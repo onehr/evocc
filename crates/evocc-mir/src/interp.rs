@@ -30,7 +30,7 @@ use evocc_memory::{
     AccessLayout, ByteSequence, FrameId, InitialState, MemoryConfig, MemoryFault, MemoryLimits,
     MemoryState, Pointer, PointerValue, ScopeId, WorldLimits, WorldState,
 };
-use evocc_types::TargetDataLayout;
+use evocc_types::{floating::FpModel, TargetDataLayout};
 
 use crate::{
     BinOp, CarryOp, Cond, FlagOp, LoadKind, MBlock, MFunction, MInst, MModule, MTerm, RegClass,
@@ -188,9 +188,23 @@ struct State {
     /// The next unused activation-address identity, numbered past the function
     /// and block identities (EvoIR Section 3.7, revision 1.9.72).
     next_activation: u64,
+    /// The NaN and tininess rules of the target.
+    fp_model: FpModel,
 }
 
 impl State {
+    fn new(memory: MemoryState, world: WorldState, fp_model: FpModel) -> Self {
+        Self {
+            memory,
+            world,
+            globals: HashMap::new(),
+            identities: HashMap::new(),
+            blocks: HashMap::new(),
+            next_activation: 1,
+            fp_model,
+        }
+    }
+
     /// Mint the pair of addresses one beginning activation holds for its life.
     ///
     /// EvoIR Section 3.7: "the interpreters give each activation a fresh value
@@ -254,17 +268,12 @@ pub fn interpret_module_with_fp_environment(
         },
     )
     .map_err(|error| memory_error(&error))?;
-    let mut state = State {
-        memory: MemoryState::new(config).map_err(|error| memory_error(&error))?,
-        world: WorldState::new(WorldLimits {
-            max_volatile_events: MAX_VOLATILE_EVENTS,
-        })
-        .with_fp_environment(environment),
-        globals: HashMap::new(),
-        identities: HashMap::new(),
-        blocks: HashMap::new(),
-        next_activation: 1,
-    };
+    let world = WorldState::new(WorldLimits {
+        max_volatile_events: MAX_VOLATILE_EVENTS,
+    })
+    .with_fp_environment(environment);
+    let memory = MemoryState::new(config).map_err(|error| memory_error(&error))?;
+    let mut state = State::new(memory, world, FpModel::for_isa(target.isa()));
     initialize_globals(module, &mut state)?;
     for (index, function) in module.functions.iter().enumerate() {
         let identity = u64::try_from(index)
@@ -388,9 +397,12 @@ pub fn interpret_module_with_fp_environment(
                             values,
                             results.clone(),
                         )?;
-                    } else if let Some(outputs) =
-                        hosted_numeric_runtime(symbol, &values, &mut state.world, fp_mode)?
-                    {
+                    } else if let Some(outputs) = hosted_numeric_runtime(
+                        symbol,
+                        &values,
+                        (&mut state.world, state.fp_model),
+                        fp_mode,
+                    )? {
                         if results.len() != outputs.len() {
                             return Err(MirError::Invalid {
                                 detail: format!("@{symbol} has the wrong result register count"),
@@ -573,6 +585,7 @@ pub fn interpret_module_with_fp_environment(
     }
 }
 
+mod floating;
 mod hosted_fp;
 
 /// Only qualified hosted numeric helpers have a model here. A module's
@@ -580,7 +593,7 @@ mod hosted_fp;
 fn hosted_numeric_runtime(
     symbol: &str,
     args: &[MirValue],
-    world: &mut WorldState,
+    world: (&mut WorldState, FpModel),
     fp_mode: Option<crate::FpCallMode>,
 ) -> Result<Option<Vec<MirValue>>, MirError> {
     if let Some(values) = hosted_fp::execute(symbol, args, world, fp_mode)? {
@@ -1102,77 +1115,7 @@ fn layout_for(size: u64) -> AccessLayout {
 
 fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Result<(), MirError> {
     match inst {
-        MInst::Floating {
-            strict,
-            integer_bits,
-            dst,
-            op,
-            kind,
-            args,
-        } => {
-            let operation = crate::floating::operation(*dst, *op, *kind, args, *integer_bits)
-                .map_err(|detail| MirError::Invalid { detail })?;
-            let values = args
-                .iter()
-                .map(|arg| match read(frame, *arg)? {
-                    MirValue::Int(value) => Ok(u128::from(value)),
-                    MirValue::Vector(value) => value
-                        .read_integer(
-                            0,
-                            usize::from(arg.class.bit_width().unwrap() / 8),
-                            evocc_memory::ByteOrder::Little,
-                        )
-                        .ok_or(MirError::Memory {
-                            code: "E3001",
-                            detail: "uninitialized floating operand".into(),
-                        }),
-                    _ => Err(MirError::Invalid {
-                        detail: "invalid floating representation".into(),
-                    }),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            // A half value is the low 16 bits of its `gpr32` register; the
-            // bits above them are unspecified (Section 2.6).
-            let values = values
-                .into_iter()
-                .zip(&operation.arguments)
-                .map(|(raw, argument)| {
-                    if evocc_evoir::is_half_type(&argument.ty) {
-                        raw & 0xffff
-                    } else {
-                        raw
-                    }
-                })
-                .collect::<Vec<_>>();
-            let bits = if *strict {
-                let environment = state.world.fp_environment();
-                let result = operation.evaluate_strict(&values, environment.rounding);
-                state.world = state
-                    .world
-                    .with_fp_environment(environment.raised(result.status));
-                result.value
-            } else {
-                if operation.needs_environment() {
-                    state
-                        .world
-                        .check_fixed_fp_environment()
-                        .map_err(|e| memory_error(&e))?;
-                }
-                operation.evaluate(&values)
-            };
-            let result = if dst.class.is_simd() {
-                let bytes = usize::from(dst.class.bit_width().unwrap() / 8);
-                let mut value = evocc_memory::ObjectRepresentation::uninitialized(bytes)
-                    .map_err(|e| memory_error(&e))?;
-                value
-                    .write_integer(0, bytes, Some(bits), evocc_memory::ByteOrder::Little)
-                    .map_err(|e| memory_error(&e))?;
-                MirValue::Vector(value)
-            } else {
-                MirValue::Int(bits as u64)
-            };
-            write(frame, *dst, result);
-        }
+        MInst::Floating { .. } => floating::execute(state, frame, inst)?,
         MInst::Aes { dst, op, args } => {
             let inputs = args
                 .iter()
