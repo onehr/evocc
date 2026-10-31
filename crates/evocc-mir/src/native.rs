@@ -408,12 +408,8 @@ fn compile_module_with_guard_control(
         }
         functions.push(allocated);
     }
-    let assembly = if target.isa() == crate::Isa::X86_64 {
-        crate::isa::x86_64::module::emit(&functions, Some(module), options)
-            .map_err(NativeStop::Assembly)?
-    } else {
-        crate::emit::emit_linked_module(target, &functions, module, relocation, options)
-    };
+    let assembly = crate::emit::emit_linked_module(target, &functions, module, relocation, options)
+        .map_err(NativeStop::Assembly)?;
     // Requested frame variants are part of the artifact identity; eligibility
     // and protected profiles may decline them for individual functions. With
     // every variant off the header is the one before revision 0.56.

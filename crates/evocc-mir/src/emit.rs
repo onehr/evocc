@@ -493,118 +493,6 @@ pub fn frame_of_for(target: Target, allocated: &Allocated) -> Frame {
 
 pub use crate::isa::target::{Isa, Target};
 
-impl Target {
-    /// Section 8: "symbols get the platform prefix (`_` on Darwin)".
-    #[must_use]
-    pub const fn symbol_prefix(self) -> &'static str {
-        match self {
-            Self::Darwin => "_",
-            Self::Linux | Self::LinuxX86_64 => "",
-        }
-    }
-
-    /// A label the assembler keeps out of the symbol table.
-    const fn label_prefix(self) -> &'static str {
-        match self {
-            Self::Darwin => "L",
-            Self::Linux | Self::LinuxX86_64 => ".L",
-        }
-    }
-
-    /// ELF retains the producer note in `.comment`; Mach-O has no counterpart.
-    pub(crate) const fn producer_ident(self) -> Option<&'static str> {
-        match self {
-            Self::Darwin => None,
-            Self::Linux => Some(concat!(
-                ".ident \"EvoCC ",
-                env!("CARGO_PKG_VERSION"),
-                " aarch64-unknown-linux-gnu\""
-            )),
-            Self::LinuxX86_64 => Some(concat!(
-                ".ident \"EvoCC ",
-                env!("CARGO_PKG_VERSION"),
-                " x86_64-unknown-linux-gnu\""
-            )),
-        }
-    }
-
-    const fn text_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __TEXT,__text,regular,pure_instructions",
-            Self::Linux | Self::LinuxX86_64 => ".text",
-        }
-    }
-
-    const fn data_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __DATA,__data",
-            Self::Linux | Self::LinuxX86_64 => ".data",
-        }
-    }
-
-    const fn read_only_section(self) -> &'static str {
-        match self {
-            // __cstring can coalesce at embedded NULs; preserve the complete
-            // object, including wide code units, in ordinary constant storage.
-            Self::Darwin => ".section __TEXT,__const",
-            Self::Linux | Self::LinuxX86_64 => ".section .rodata,\"a\",%progbits",
-        }
-    }
-
-    /// Section 8's third data section: the one whose contents an object file
-    /// does not store, only reserves.
-    ///
-    /// ELF spells it `.bss`. Mach-O has no directive of that name; the
-    /// zero-filled section of `__DATA` is named the same way any other section
-    /// is, with the `zerofill` attribute that tells the assembler to reserve
-    /// the space instead of writing it.
-    const fn bss_section(self) -> &'static str {
-        match self {
-            Self::Darwin => ".section __DATA,__bss,zerofill",
-            Self::Linux | Self::LinuxX86_64 => ".bss",
-        }
-    }
-
-    /// The name a target is selected by.
-    #[must_use]
-    pub const fn mnemonic(self) -> &'static str {
-        match self {
-            Self::Darwin => "darwin-arm64",
-            Self::Linux => "linux-aarch64",
-            Self::LinuxX86_64 => "linux-x86_64",
-        }
-    }
-
-    /// Read a target name.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "darwin-arm64" | "darwin" => Some(Self::Darwin),
-            "linux-aarch64" | "linux" => Some(Self::Linux),
-            "linux-x86_64" => Some(Self::LinuxX86_64),
-            _ => None,
-        }
-    }
-
-    /// Section 4: the page-relative pair, "`@f@FUNCPAGE` / `@f@FUNCPAGEOFF`
-    /// for a function symbol. ELF ADRP's unmodified symbol operand requests
-    /// the page relocation in both GNU as and LLVM's integrated assembler;
-    /// the paired ADD uses `:lo12:`.
-    fn adrp_operand(self, symbol: &str, page: &str) -> String {
-        match self {
-            Self::Darwin => format!("{}{symbol}@{page}", self.symbol_prefix()),
-            Self::Linux | Self::LinuxX86_64 => symbol.to_owned(),
-        }
-    }
-
-    fn pageoff_operand(self, symbol: &str) -> String {
-        match self {
-            Self::Darwin => format!("{}{symbol}@PAGEOFF", self.symbol_prefix()),
-            Self::Linux | Self::LinuxX86_64 => format!(":lo12:{symbol}"),
-        }
-    }
-}
-
 /// Emit one module as Darwin arm64 assembly.
 #[must_use]
 pub fn emit_module(functions: &[Allocated], globals: &[GlobalObject]) -> String {
@@ -639,6 +527,7 @@ pub fn emit_module_unit(
         RelocationModel::PositionIndependent,
         &CodegenOptions::default(),
     )
+    .unwrap_or_else(|error| format!(".error {error:?}\n"))
 }
 
 pub(crate) fn emit_linked_module(
@@ -647,7 +536,7 @@ pub(crate) fn emit_linked_module(
     module: &Module,
     relocation: RelocationModel,
     options: &CodegenOptions,
-) -> String {
+) -> Result<String, String> {
     emit_unit(
         target,
         functions,
@@ -765,12 +654,10 @@ fn emit_unit(
     module: Option<&Module>,
     relocation: RelocationModel,
     options: &CodegenOptions,
-) -> String {
+) -> Result<String, String> {
     let prefix = target.symbol_prefix();
     if target.isa() == Isa::X86_64 {
-        return crate::isa::x86_64::module::emit_unit(
-            functions, globals, assembly, module, options,
-        );
+        crate::isa::x86_64::module::validate(module, options)?;
     }
     let mut text = String::new();
     text.push_str(target.text_section());
@@ -792,8 +679,8 @@ fn emit_unit(
                 continue;
             }
             let directive = match (target, visibility) {
-                (Target::Linux, GlobalVisibility::Hidden) => ".hidden",
-                (Target::Linux, GlobalVisibility::Protected) => ".protected",
+                (Target::Linux | Target::LinuxX86_64, GlobalVisibility::Hidden) => ".hidden",
+                (Target::Linux | Target::LinuxX86_64, GlobalVisibility::Protected) => ".protected",
                 (Target::Darwin, GlobalVisibility::Hidden) => ".private_extern",
                 _ => continue,
             };
@@ -869,7 +756,7 @@ fn emit_unit(
         let (alignment, patchable_entry, section) = entries
             .get(function.name.as_str())
             .copied()
-            .unwrap_or((4, None, None));
+            .unwrap_or((if target.isa() == Isa::X86_64 { 1 } else { 4 }, None, None));
         let section = section.map(str::to_owned).or_else(|| {
             options
                 .function_sections
@@ -901,7 +788,7 @@ fn emit_unit(
                     .iter()
                     .any(|source| source.name == function.name && source.stack_protect)
             }),
-        );
+        )?;
         emit_aliases(
             &mut text,
             target,
@@ -910,30 +797,7 @@ fn emit_unit(
         );
     }
     if let Some(module) = module {
-        for r in &module.lifecycle {
-            let section = match (target, r.phase) {
-                (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Constructor) => {
-                    format!(".section .init_array.{:05},\"aw\",%init_array", r.priority)
-                }
-                (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Destructor) => {
-                    format!(".section .fini_array.{:05},\"aw\",%fini_array", r.priority)
-                }
-                (Target::Darwin, evocc_evoir::LifecyclePhase::Constructor) => {
-                    ".section __DATA,__mod_init_func,mod_init_funcs".into()
-                }
-                (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
-                    ".section __DATA,__mod_term_func,mod_term_funcs".into()
-                }
-            };
-            let _ = writeln!(
-                text,
-                "\n{section}\n.p2align 3\n.xword {prefix}{}",
-                r.function
-            );
-        }
-        if !module.lifecycle.is_empty() {
-            let _ = writeln!(text, "{}", target.text_section());
-        }
+        emit_lifecycle(&mut text, target, module);
     }
     if !globals.is_empty() {
         let mut ordered: Vec<&GlobalObject> = globals.iter().collect();
@@ -988,7 +852,7 @@ fn emit_unit(
                 // relies on these addresses belonging to its rodata range.
                 if !global.relocs.is_empty() && relocation == RelocationModel::PositionIndependent {
                     match target {
-                        Target::Linux if options.data_sections => {
+                        Target::Linux | Target::LinuxX86_64 if options.data_sections => {
                             individual(".data.rel.ro", "aw", "progbits")
                         }
                         Target::Linux | Target::LinuxX86_64 => {
@@ -1067,7 +931,39 @@ fn emit_unit(
     if let Some(ident) = target.producer_ident() {
         let _ = writeln!(text, "\n{ident}");
     }
-    text
+    if target.isa() == Isa::X86_64 {
+        text.push_str(".section .note.GNU-stack,\"\",@progbits\n");
+    }
+    Ok(text)
+}
+
+fn emit_lifecycle(text: &mut String, target: Target, module: &Module) {
+    let prefix = target.symbol_prefix();
+    for r in &module.lifecycle {
+        let section = match (target, r.phase) {
+            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Constructor) => {
+                format!(".section .init_array.{:05},\"aw\",%init_array", r.priority)
+            }
+            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Destructor) => {
+                format!(".section .fini_array.{:05},\"aw\",%fini_array", r.priority)
+            }
+            (Target::Darwin, evocc_evoir::LifecyclePhase::Constructor) => {
+                ".section __DATA,__mod_init_func,mod_init_funcs".into()
+            }
+            (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
+                ".section __DATA,__mod_term_func,mod_term_funcs".into()
+            }
+        };
+        let _ = writeln!(
+            text,
+            "\n{section}\n.p2align 3\n{} {prefix}{}",
+            target.integer_directive(64),
+            r.function
+        );
+    }
+    if !module.lifecycle.is_empty() {
+        let _ = writeln!(text, "{}", target.text_section());
+    }
 }
 
 fn elf_section(name: &str, flags: &str, kind: &str) -> String {
@@ -1154,16 +1050,10 @@ fn emit_initializer(text: &mut String, target: Target, global: &GlobalObject, ze
                     let (owner, block) =
                         relocation_block(&difference.base).expect("validated relative label");
                     let base = block_symbol(target, owner, block);
-                    let directive = match difference.bits {
-                        8 => ".byte",
-                        16 => ".hword",
-                        32 => ".word",
-                        64 => ".xword",
-                        _ => unreachable!("validated relative relocation width"),
-                    };
+                    let directive = target.integer_directive(difference.bits);
                     (directive, format!("{symbol}-{base}"))
                 } else {
-                    (".xword", symbol)
+                    (target.integer_directive(64), symbol)
                 };
                 if addend == 0 {
                     let _ = writeln!(text, "    {directive} {symbol}");
@@ -1321,10 +1211,17 @@ fn emit_function(
     patchable_entry: Option<(u16, u16)>,
     options: &CodegenOptions,
     stack_protect: bool,
-) {
+) -> Result<(), String> {
+    if target.isa() == Isa::X86_64 {
+        text.push_str(&crate::isa::x86_64::emit::emit_function_with_symbols(
+            allocated,
+            indirect_addresses,
+            alignment,
+        )?);
+        return Ok(());
+    }
     let Some(abi) = target.aarch64_abi() else {
-        text.push_str(".error \"AArch64 function emitter requires an AArch64 target\"\n");
-        return;
+        return Err("AArch64 function emitter requires an AArch64 target".into());
     };
     let frame = emission_frame(target, allocated, options, patchable_entry, stack_protect);
     let prefix = target.symbol_prefix();
@@ -1434,6 +1331,7 @@ fn emit_function(
                 allocated.name);
         }
     }
+    Ok(())
 }
 
 /// The frame that emission lays out for one allocated function under

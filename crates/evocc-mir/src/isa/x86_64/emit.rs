@@ -34,7 +34,7 @@ pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
 
 pub(crate) fn emit_function_with_symbols(
     allocated: &Allocated,
-    defined: &BTreeSet<String>,
+    indirect_addresses: &BTreeSet<(crate::SymbolKind, &str)>,
     alignment: u32,
 ) -> Result<String, String> {
     crate::verify_allocation_for(Target::LinuxX86_64, allocated)
@@ -65,7 +65,7 @@ pub(crate) fn emit_function_with_symbols(
         text: String::new(),
         flags: None,
         next_label: 0,
-        defined,
+        indirect_addresses,
         alignment,
     };
     emitter.function()?;
@@ -78,7 +78,7 @@ struct Emitter<'a> {
     text: String,
     flags: Option<(VReg, Family)>,
     next_label: usize,
-    defined: &'a BTreeSet<String>,
+    indirect_addresses: &'a BTreeSet<(crate::SymbolKind, &'a str)>,
     alignment: u32,
 }
 
@@ -661,24 +661,31 @@ impl Emitter<'_> {
 
     fn memory_or_call(&mut self, inst: &MInst) -> Result<(), String> {
         match inst {
-            MInst::Adrp {
-                dst,
-                symbol,
-                kind: crate::SymbolKind::Function,
-            } => {
+            MInst::Adrp { dst, symbol, kind } => {
                 let d = self.reg(*dst, 64);
-                if self.defined.contains(symbol) {
-                    self.line(format!("leaq {symbol}(%rip), {d}"));
-                } else {
+                if self.indirect_addresses.contains(&(*kind, symbol.as_str())) {
                     self.line(format!("movq {symbol}@GOTPCREL(%rip), {d}"));
+                } else {
+                    self.line(format!("leaq {symbol}(%rip), {d}"));
                 }
             }
-            MInst::AddPageOff {
+            MInst::AddPageOff { dst, src, .. } => {
+                self.copy(&self.reg(*src, 64), &self.reg(*dst, 64), 64)
+            }
+            MInst::Adr { dst, block } => self.line(format!(
+                "leaq {}(%rip), {}",
+                self.label(*block),
+                self.reg(*dst, 64)
+            )),
+            MInst::MemCopy {
                 dst,
                 src,
-                kind: crate::SymbolKind::Function,
-                ..
-            } => self.copy(&self.reg(*src, 64), &self.reg(*dst, 64), 64),
+                size,
+                align,
+                volatile,
+            } => {
+                self.mem_copy(*dst, *src, *size, *align, *volatile)?;
+            }
             MInst::Load {
                 dst,
                 base,
@@ -745,10 +752,13 @@ impl Emitter<'_> {
                 self.line("movl $0, %eax");
                 self.line(format!(
                     "call {symbol}{}",
-                    if self.defined.contains(symbol) {
-                        ""
-                    } else {
+                    if self
+                        .indirect_addresses
+                        .contains(&(crate::SymbolKind::Function, symbol.as_str()))
+                    {
                         "@PLT"
+                    } else {
+                        ""
                     }
                 ));
             }
@@ -758,6 +768,46 @@ impl Emitter<'_> {
                 self.line("call *%r10");
             }
             _ => return Err(format!("x86-64 integer emission does not admit {inst:?}")),
+        }
+        Ok(())
+    }
+
+    fn mem_copy(
+        &mut self,
+        dst: VReg,
+        src: VReg,
+        size: u64,
+        align: u32,
+        volatile: evocc_memory::CopyVolatility,
+    ) -> Result<(), String> {
+        if !align.is_power_of_two() {
+            return Err("x86-64 memory copy requires a power-of-two alignment".into());
+        }
+        if volatile != evocc_memory::CopyVolatility::None
+            && (!matches!(size, 1 | 2 | 4 | 8) || u64::from(align) < size)
+        {
+            return Err("x86-64 volatile copy requires one aligned scalar access".into());
+        }
+        let d = self.reg(dst, 64);
+        let s = self.reg(src, 64);
+        if size >= super::expansions::STRING_COPY_MIN_BYTES {
+            self.copy(&s, "%rsi", 64);
+            self.copy(&d, "%rdi", 64);
+            self.immediate(1, size, 64);
+            self.line("rep movsb");
+        } else {
+            let bytes = [8, 4, 2, 1]
+                .into_iter()
+                .find(|b| size.is_multiple_of(*b) && *b <= u64::from(align))
+                .unwrap();
+            let mut offset = 0;
+            while offset < size {
+                let bits = (8 * bytes) as u16;
+                let scratch = physical(10, bits);
+                self.line(format!("mov{} {offset}({s}), {scratch}", suffix(bits)));
+                self.line(format!("mov{} {scratch}, {offset}({d})", suffix(bits)));
+                offset += bytes;
+            }
         }
         Ok(())
     }

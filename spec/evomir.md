@@ -1,11 +1,10 @@
 # EvoMIR Specification
 
-**Revision 1.18.0** | **Pinned ground truth**
+**Revision 1.19.0** | **Pinned ground truth**
 
-The x86-64 integer target uses the shared instruction semantics with SysV
-argument registers, per-form clobbers and producer-dependent conditions.
-`x86_64_expansions.rs`, `x86_64_abi_calls.rs` and `x86_64_driver.rs` test
-these rules. AArch64 forms and ABI profiles do not change.
+The x86-64 target adds ELF data and representation copies.
+`x86_64_globals.rs`, `x86_64_memory.rs` and `x86_64_native_corpus.rs`
+test their emission and execution.
 
 ## Status and scope
 
@@ -209,9 +208,17 @@ clobber and must remove the clobbered locations from its output state.
 
 An indirect call copies its target to `%r10` before writing zero to `%eax`.
 Each integer-only direct or indirect call writes zero to `%eax` before the
-call. Function addresses use `lea symbol(%rip)` for internal definitions
-and `mov symbol@GOTPCREL(%rip)` otherwise. Direct calls to internal
-definitions use `call symbol`; other direct calls use `call symbol@PLT`.
+call. Symbol addresses follow Section 8.4's binding rule: local addresses
+use `lea symbol(%rip)`; indirect addresses use `mov symbol@GOTPCREL(%rip)`.
+Direct calls use `call symbol` for local binding and `call symbol@PLT`
+otherwise.
+
+Data relocations use `.quad`. Relative label offsets use `.byte`, `.short`,
+`.long` or `.quad` for 8, 16, 32 or 64 bits. A block address names
+`.L<function>.<block>`. ELF data sections and visibility follow Section 8.
+Copies up to 64 bytes use the units of Section 4.6. Larger copies use
+`rep movsb`, with `%rcx`, `%rsi` and `%rdi` reserved by the per-form clobbers.
+A volatile copy emits one load and one store.
 
 #### Integer expansion and flags
 
@@ -241,11 +248,12 @@ The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
 #### Limits
 
 This target admits fixed integer and pointer signatures, integer operations,
-scalar loads and stores, fixed frame objects, spills, branches and calls.
+scalar loads and stores, fixed frame objects, spills, branches, calls,
+globals, block addresses and `mem.copy`.
 It refuses an integer pair that cannot fit in the remaining argument
-registers, more than two integer results, records, globals, TLS, dynamic
+registers, more than two integer results, records, TLS, dynamic
 frames, variadic functions, floating-point values, vectors, atomics,
-`mem.copy`, inline assembly operands and optional backend variants.
+inline assembly operands and optional backend variants.
 Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 

@@ -16,9 +16,6 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
         ) || !crate::lane::is_register_type(ty)
     };
     let mut errors = Vec::new();
-    if !module.globals.is_empty() {
-        errors.push(refusal("", 0, 0, "x86-64 global emission is not available"));
-    }
     for function in &module.functions {
         if function.variadic
             || function
