@@ -779,6 +779,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--linux-evocc", help="the Linux ARM64 build of the compiler (RISC-V64 only)")
     parser.add_argument("--no-reference", action="store_true",
                         help="skip the build and the suite of the reference compiler (RISC-V64 only)")
-    parser.add_argument("--keep", action="store_true", help="keep the run directory after a pass")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep the run directory after a pass (RISC-V64 only)")
     parser.add_argument("--no-receipt", dest="write_receipt", action="store_false",
-                        help="do not write a receipt under tests/contracts/")
+                        help="do not write a receipt under tests/contracts/ (RISC-V64 only)")
