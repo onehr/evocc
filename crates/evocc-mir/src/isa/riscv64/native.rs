@@ -299,7 +299,7 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         }
         MInst::Asm(body) => (
             super::atomics::unsupported_assembly(body)?,
-            "design milestone M4",
+            "not implemented",
         ),
         _ => return None,
     };

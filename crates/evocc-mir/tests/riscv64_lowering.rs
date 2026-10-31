@@ -306,7 +306,7 @@ fn assert_refused(text: &str, code: &str, subject: &str) {
     assert!(
         found.iter().any(|(found, detail)| found == code
             && detail.contains(subject)
-            && detail.contains("RISC-V64 M3")),
+            && detail.contains("outside the RISC-V64 scope")),
         "expected {code} naming {subject}: {found:?}"
     );
 }
@@ -579,7 +579,7 @@ fn outside_scope(text: &str, options: &CodegenOptions) -> Vec<String> {
         Err(NativeStop::Lowering(refusals)) => refusals
             .into_iter()
             .map(|refusal| refusal.detail)
-            .filter(|detail| detail.contains("outside RISC-V64 M3"))
+            .filter(|detail| detail.contains("outside the RISC-V64 scope"))
             .collect(),
         Err(other) => panic!("expected a named refusal: {other:?}"),
     }
@@ -668,7 +668,8 @@ fn code_generation_options_outside_the_scope_are_refused_by_name() {
         assert!(
             details
                 .iter()
-                .any(|detail| detail.contains(subject) && detail.contains("RISC-V64 M3")),
+                .any(|detail| detail.contains(subject)
+                    && detail.contains("outside the RISC-V64 scope")),
             "{subject}: {details:?}"
         );
     }

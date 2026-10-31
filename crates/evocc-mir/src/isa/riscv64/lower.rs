@@ -786,19 +786,19 @@ const FLOATING_RECORDS: Form = Form(
     "RISC-V64 marks them by lp64d pieces, not by hfa or hva",
 );
 const TLS: Form = Form("thread-local storage", "not implemented");
-const MODULE_ASSEMBLY: Form = Form("file-scope assembly", "design milestone M4");
+const MODULE_ASSEMBLY: Form = Form("file-scope assembly", "not implemented");
 const VECTORS: Form = Form("vectors", "outside R07");
 const PATCHABLE: Form = Form("a patchable function entry", "");
 const SECTIONS: Form = Form("an explicit section", "");
 const ALIASES: Form = Form("symbol aliases", "");
 const LIFECYCLE: Form = Form("constructors and destructors", "");
 
-/// The refusal detail of a form outside the admitted scope, M3.
+/// The refusal detail of a form outside the RISC-V64 scope.
 pub(crate) fn outside(subject: &str, admitted: &str) -> String {
     if admitted.is_empty() {
-        format!("outside RISC-V64 M3: {subject}")
+        format!("outside the RISC-V64 scope: {subject}")
     } else {
-        format!("outside RISC-V64 M3: {subject} ({admitted})")
+        format!("outside the RISC-V64 scope: {subject} ({admitted})")
     }
 }
 
@@ -817,7 +817,7 @@ fn result_registers<'a>(types: impl IntoIterator<Item = &'a EvoIRType>) -> (usiz
     )
 }
 
-/// Refuse every form outside RISC-V64 M3 by name, before lowering. The shared
+/// Refuse every form outside the RISC-V64 scope by name, before lowering. The shared
 /// scan already refuses more than two result values (`E4013`); this one also
 /// counts a pair as two registers.
 pub(crate) fn scan_module(target: Target, module: &Module, refusals: &mut Vec<Refusal>) {

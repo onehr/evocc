@@ -33,7 +33,7 @@ fn assert_refused(options: &[&str], source: &str, code: &str, subject: &str) {
     assert!(
         stderr.lines().any(|line| line.contains(code)
             && line.contains(subject)
-            && line.contains("RISC-V64 M3")),
+            && line.contains("outside the RISC-V64 scope")),
         "expected {code} naming {subject}:\n{stderr}"
     );
 }
@@ -151,7 +151,8 @@ fn debug_information_is_refused_by_name() {
         assert_eq!(output.status.code(), Some(1), "{option}: {stderr}");
         assert!(output.stdout.is_empty(), "{option}: assembly was written");
         assert!(
-            stderr.contains(&format!("`{option}`")) && stderr.contains("RISC-V64 M3"),
+            stderr.contains(&format!("`{option}`"))
+                && stderr.contains("which RISC-V64 does not emit"),
             "{option}: {stderr}"
         );
     }

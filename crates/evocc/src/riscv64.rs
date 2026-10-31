@@ -67,7 +67,7 @@ pub(crate) fn admit(arg: &str) -> Result<bool, String> {
     // not pass for one with it. The development interface refuses the option;
     // the cc command line warns that it has no effect (`options.rs`).
     if matches!(arg, "-g" | "-gdwarf-4") {
-        return refuse("requests debug information, which RISC-V64 M3 does not emit".to_owned());
+        return refuse("requests debug information, which RISC-V64 does not emit".to_owned());
     }
     if AARCH64_OPTIONS.contains(&arg)
         || AARCH64_PREFIXES
