@@ -285,6 +285,58 @@ fn only_the_rv64gc_lp64d_medany_profile_is_admitted() {
 
 const ASSEMBLY: &str = "\t.option norvc\n\t.text\n\t.globl f\nf:\n\tret\n";
 
+/// Autoconf passes `-g -O2` by default, so a build with `CC=evocc` meets `-g`
+/// at once. The cc command line takes it as an option with no effect and says
+/// so, as it does for other options that change no result; the assembly has
+/// no debug information. `-Werror` makes the warning a refusal, `-w` silences
+/// it, and the development interface still refuses the option by name.
+#[test]
+fn the_cc_command_line_takes_g_and_says_that_it_has_no_effect() {
+    let work = Work::new();
+    let input = work.file("f.c", "int twice(int x) { return x << 1; }\n");
+    let assembly = work.0.join("f.s");
+    let compile = |options: &[&str]| {
+        let _ = std::fs::remove_file(&assembly);
+        evocc()
+            .args([TARGET, "-nostdinc", "-S", "-O2"])
+            .args(options)
+            .arg(&input)
+            .arg("-o")
+            .arg(&assembly)
+            .output()
+            .unwrap()
+    };
+    let warning = "option `-g` is not supported and has no effect";
+    for option in ["-g", "-gdwarf-4"] {
+        let output = compile(&[option]);
+        let stderr = text(&output.stderr);
+        assert!(output.status.success(), "{option}: {stderr}");
+        assert!(stderr.contains(warning), "{option}: {stderr}");
+        let source = std::fs::read_to_string(&assembly).unwrap();
+        assert!(source.contains("twice:"), "{source}");
+        assert!(
+            !source.contains(".debug") && !source.contains(".loc "),
+            "{source}"
+        );
+    }
+    let output = compile(&["-g", "-w"]);
+    assert!(output.status.success() && text(&output.stderr).is_empty());
+    let output = compile(&["-g", "-Werror"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text(&output.stderr).contains(warning),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(!assembly.exists());
+    let output = run(
+        &["--emit=asm", "-nostdinc", TARGET, "-g", "/dev/stdin"],
+        "int x;\n",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("requests debug information"));
+}
+
 fn image_available() -> bool {
     Command::new("/usr/local/bin/container")
         .args(["image", "list"])

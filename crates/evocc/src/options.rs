@@ -139,8 +139,18 @@ impl OptionParser {
     }
 
     fn parse_argument(&mut self, args: &[String], lenient: bool) -> Result<(), String> {
-        if self.riscv64 && crate::target::riscv64::admit(&args[self.index])? {
-            return Ok(());
+        if self.riscv64 {
+            let arg = &args[self.index];
+            // The cc command line takes `-g` as an option with no effect and
+            // says so: autoconf passes it by default, and the object has no
+            // debug information whether the warning is read or not.
+            if lenient && matches!(arg.as_str(), "-g" | "-gdwarf-4") {
+                self.ignored_options.push(arg.clone());
+                return Ok(());
+            }
+            if crate::target::riscv64::admit(arg)? {
+                return Ok(());
+            }
         }
         if self.parse_actions(args)? {
             return Ok(());
