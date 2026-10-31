@@ -11,6 +11,9 @@ the repository.
 
 Run:  python3 tools/proof-native/proof_native.py all WORK_DIR
 
+With --no-proposals, the step produce passes no --proof-proposal. The driver
+then writes the proposal of each loop itself.
+
 Steps (each takes WORK_DIR [CASE ...]): freeze, produce, prepare, run,
 compare, scan, report. WORK_DIR must be outside the repository. The binaries
 come from --evocc, --evocc-checker and --evoir-sem, or from the environment
@@ -102,7 +105,8 @@ def free_gib(path):
 
 
 class Work:
-    def __init__(self, root):
+    def __init__(self, root, no_proposals=False):
+        self.no_proposals = no_proposals
         self.root = Path(root).resolve()
         if self.root == REPO or REPO in self.root.parents:
             sys.exit(f"refused: the work directory {self.root} is inside the repository {REPO}")
@@ -166,7 +170,8 @@ def produce(work, case, log):
         print(f"{case}: ordinary compilation failed", flush=True)
         return False
     entries = re.findall(r"^\.type ([A-Za-z_]\w*), %function$", plain.stdout, re.M)
-    proposals = {e: str(proposal_path(work, v)) for e, v in MODULES[fixture].items() if e in entries}
+    proposals = {} if work.no_proposals else {
+        e: str(proposal_path(work, v)) for e, v in MODULES[fixture].items() if e in entries}
     directory = work.out / case
     if directory.exists():
         shutil.rmtree(directory)
@@ -894,10 +899,12 @@ def main():
     parser.add_argument("step", choices=["all", "freeze", "produce", "prepare", "run", "compare", "scan", "report"])
     parser.add_argument("work", help="work directory, outside the repository")
     parser.add_argument("cases", nargs="*", help=f"default: all cases ({', '.join(ORDER)})")
+    parser.add_argument("--no-proposals", action="store_true",
+                        help="pass no --proof-proposal to the driver (step produce)")
     for name in DEFAULT_BINARIES:
         parser.add_argument(f"--{name}", help=f"default: ${DEFAULT_BINARIES[name][0]} or {DEFAULT_BINARIES[name][1]}")
     args = parser.parse_args()
-    work = Work(args.work)
+    work = Work(args.work, args.no_proposals)
     cases = args.cases or ORDER
     unknown = [c for c in cases if c not in CASES]
     if unknown:

@@ -6,267 +6,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-const REJECTED: i32 = 3;
-const INPUT: i32 = 4;
-const CHECKER: i32 = 5;
-const UNSUPPORTED: i32 = 6;
-
-fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn fixture(name: &str) -> PathBuf {
-    repository().join("tests/fixtures/verification").join(name)
-}
-
-fn test_checker(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/proof-required")
-        .join(name)
-}
-
-fn lean_checker() -> PathBuf {
-    let checker = std::env::var_os("EVOCC_PROOF_CHECKER")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| repository().join("lean/.lake/build/bin/evoir-sem"));
-    assert!(
-        checker.is_file(),
-        "the compiled Lean checker {} is missing; run `lake build evoir-sem` in lean/",
-        checker.display()
-    );
-    checker
-}
-
-/// A new path for a proof directory. The driver creates the directory. The
-/// test removes it at the end.
-struct Scratch(PathBuf);
-
-impl std::ops::Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn new_directory() -> Scratch {
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "evocc-proof-required-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    Scratch(path)
-}
-
-fn source_file(text: &str) -> PathBuf {
-    let path = new_directory().with_extension("c");
-    std::fs::write(&path, text).unwrap();
-    path
-}
-
-fn evocc(arguments: &[&str], source: &Path, environment: &[(&str, &Path)]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_evocc"));
-    command
-        .args(arguments)
-        .arg(source)
-        .env_remove("EVOCC_PROOF_CHECKER");
-    for (key, value) in environment {
-        command.env(key, value);
-    }
-    command.output().unwrap()
-}
-
-/// Proof-required arguments with one or more entries.
-fn proof_arguments(directory: &Path, checker: &Path, extra: &[&str]) -> Vec<String> {
-    let mut arguments = vec![
-        "--emit=asm".to_owned(),
-        format!("--proof-required={}", directory.display()),
-        format!("--proof-checker={}", checker.display()),
-        "-O0".to_owned(),
-        "-fno-builtin".to_owned(),
-    ];
-    arguments.extend(extra.iter().map(|argument| (*argument).to_owned()));
-    arguments
-}
-
-fn run_proof(
-    directory: &Path,
-    checker: &Path,
-    extra: &[&str],
-    source: &Path,
-    environment: &[(&str, &Path)],
-) -> Output {
-    let arguments = proof_arguments(directory, checker, extra);
-    let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
-    evocc(&arguments, source, environment)
-}
-
-/// The failure contract: the exit code, no standard output, no output file and
-/// no record.
-fn assert_refused(output: &Output, directory: &Path, code: i32, reason: &str) {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(code), "{stderr}");
-    assert!(output.stdout.is_empty(), "standard output must be empty");
-    assert!(
-        !directory.join("output.s").exists(),
-        "output.s must not exist"
-    );
-    assert!(
-        !directory.join("record.json").exists(),
-        "record.json must not exist"
-    );
-    assert!(stderr.contains("no output was written"), "{stderr}");
-    assert!(stderr.contains(reason), "expected `{reason}` in: {stderr}");
-}
-
-/// The stage identifiers of the record, in pipeline order. They are the
-/// stage arguments of `evoir-sem --check-stage`, and `pipeline` is the row of
-/// `evoir-sem --check-pipeline`.
-const STAGES: [&str; 5] = [
-    "source-to-evoir",
-    "rewrite",
-    "lowering",
-    "allocation",
-    "frame-emission",
-];
-
-/// The text of one stage row of the record, up to the next stage row.
-fn row<'a>(record: &'a str, stage: &str) -> &'a str {
-    let at = record.find(&format!("\"id\": \"{stage}\",")).unwrap();
-    let end = record[at + 1..]
-        .find("\"id\": \"")
-        .map_or(record.len(), |next| at + 1 + next);
-    &record[at..end]
-}
-
-fn digest(path: &Path) -> String {
-    evocc_proof::sha256_hex(&std::fs::read(path).unwrap())
-}
-
-const SCOPE: &str = "checked from typed Core source to final assembly text";
-
-/// The record assertions of every accepted compilation. `checked` lists the
-/// stages with the status CHECKED. The other stages are NOT_CHECKED.
-fn assert_record(record: &str, checked: &[&str]) {
-    assert!(record.contains("\"result\": \"CHECKED_TO_FINAL_ASSEMBLY\""));
-    assert!(record.contains(&format!("\"scope\": \"{SCOPE}\"")));
-    assert!(record.contains("\"all_stages_checked\": true"));
-    assert!(record.contains("\"checked\": true"));
-    let compiler = record.split_once("\"compiler\": {").unwrap().1;
-    let compiler = compiler.split_once("\"sha256\": \"").unwrap().1;
-    let compiler = compiler.split_once('"').unwrap().0;
-    assert_eq!(compiler.len(), 64, "compiler digest: {compiler}");
-    assert!(compiler.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert!(!record.to_lowercase().contains("verified"), "{record}");
-    for trusted in [
-        "the Lean kernel",
-        "the readers of the input files",
-        "the printer of the assembly AST",
-        "the AArch64 subset",
-        "AbiSourceEntry",
-        "only the low w bits of its register or 8-byte stack slot",
-        "the assembler, the linker",
-    ] {
-        assert!(
-            record.contains(trusted),
-            "the trusted list must name {trusted}"
-        );
-    }
-    assert!(
-        !record.contains("zero-extended argument values"),
-        "the trusted list must not name the removed argument limit"
-    );
-    let order = STAGES
-        .iter()
-        .chain(&["pipeline"])
-        .map(|stage| record.find(&format!("\"id\": \"{stage}\",")).unwrap())
-        .collect::<Vec<_>>();
-    assert!(order.is_sorted(), "stage order {order:?}");
-    // The record has one identifier per row and no separate name.
-    assert_eq!(record.matches("\"id\": ").count(), STAGES.len() + 1);
-    assert!(!record.contains("\"name\": "), "{record}");
-    for stage in STAGES {
-        let status = if checked.contains(&stage) {
-            "CHECKED"
-        } else {
-            "NOT_CHECKED"
-        };
-        let expected = format!("\"status\": \"{status}\"");
-        assert!(row(record, stage).contains(&expected), "{stage}: {status}");
-    }
-    let allocation = row(record, "allocation");
-    assert!(allocation.contains("\"path\": \"inputs/post-ssa-evomir.json\""));
-    assert!(allocation.contains("\"path\": \"inputs/allocation.json\""));
-    assert!(allocation.contains("STAGE_ACCEPTED stage=allocation entry="));
-    assert!(allocation.contains("scope=post-ssa-mir-to-allocated-mir"));
-    for path in [
-        "inputs/allocation.json",
-        "inputs/asm-ast.json",
-        "inputs/assembly.s",
-    ] {
-        assert!(row(record, "frame-emission").contains(&format!("\"path\": \"{path}\"")));
-    }
-    assert!(row(record, "frame-emission").contains("scope=allocated-mir-to-assembly-text"));
-    // The final decision: one pipeline check for each entry, after the stage
-    // rows.
-    let pipeline = &record[record.find("\"id\": \"pipeline\",").unwrap()..];
-    assert!(pipeline.contains("\"status\": \"CHECKED\""));
-    assert!(pipeline.contains("EvoIR.Pipeline.checkPipelineTexts_sound"));
-    assert!(pipeline.contains("PIPELINE_ACCEPTED entry="));
-    assert!(pipeline.contains("scope=source-to-assembly-text"));
-    assert!(record.contains(
-        "\"note\": \"frame-emission checked these bytes: the printed assembly AST is equal to them.\""
-    ));
-}
-
-/// The digest chain of the record: each pair of files names one link, in
-/// stage order. Both files of a pair must have the same digest. `links` are
-/// the links before the post-SSA file. The chain then has three fixed links:
-/// the post-SSA file of `lowering` and `allocation`, the allocation export of
-/// `allocation` and `frame-emission`, and the text that `frame-emission`
-/// checked and the published `output.s`.
-fn assert_chain(directory: &Path, record: &str, links: &[(&str, &str)]) {
-    let mut pairs = links
-        .iter()
-        .map(|(left, right)| (format!("inputs/{left}"), format!("inputs/{right}")))
-        .collect::<Vec<_>>();
-    for file in ["post-ssa-evomir.json", "allocation.json"] {
-        pairs.push((format!("inputs/{file}"), format!("inputs/{file}")));
-    }
-    pairs.push(("inputs/assembly.s".into(), "output.s".into()));
-    let chain = &record[record.find("\"chain\"").unwrap()..];
-    let mut at = 0;
-    for (left, right) in &pairs {
-        let link = digest(&directory.join(left));
-        assert_eq!(link, digest(&directory.join(right)), "{left} and {right}");
-        at += chain[at..]
-            .find(&link)
-            .expect("the chain names each link in order")
-            + 1;
-    }
-    assert!(chain[at..].contains("\"stage\": \"publication\""));
-    // Each reader of a link is named by its stage identifier.
-    for stage in [
-        "source-to-evoir",
-        "lowering",
-        "allocation",
-        "frame-emission",
-    ] {
-        let reader = format!("\"stage\": \"{stage}\"");
-        assert!(chain.contains(&reader), "chain reader {stage}");
-    }
-    assert_eq!(chain.matches("\"read_by\"").count(), pairs.len());
-}
+mod proof_support;
+use proof_support::*;
 
 fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
     let directory = new_directory();
@@ -382,6 +125,219 @@ fn pilot_entries_are_checked_to_final_assembly_text() {
     assert!(record.contains("entry=pressure route=call"));
     assert!(record.contains("stage=allocation entry=wide functions=2"));
     assert!(record.contains("stage=frame-emission entry=wide functions=2"));
+}
+
+/// Run `evo prove` on `source` with the checker of this build. The result is
+/// the output of the command and the copy of the assembly.
+fn evo_prove(source: &Path) -> (Output, PathBuf) {
+    let assembly = new_directory().with_extension("s");
+    let output = Command::new(env!("CARGO_BIN_EXE_evo"))
+        .arg("prove")
+        .arg(source)
+        .arg("-o")
+        .arg(&assembly)
+        .env("EVOCC", env!("CARGO_BIN_EXE_evocc"))
+        .env("EVOCC_PROOF_CHECKER", lean_checker())
+        .output()
+        .unwrap();
+    (output, assembly)
+}
+
+/// The proposal text without whitespace and without the fuel of each plan.
+fn without_fuel(text: &str) -> String {
+    let compact = text.split_whitespace().collect::<String>();
+    let (mut kept, mut rest) = (String::new(), compact.as_str());
+    while let Some(at) = rest.find("\"core-") {
+        let name_end = at + 1 + rest[at + 1..].find('"').unwrap();
+        let fuel = &rest[name_end + 2..];
+        let comma = fuel.find(',').unwrap();
+        assert!(fuel[..comma].bytes().all(|byte| byte.is_ascii_digit()));
+        kept.push_str(&rest[..name_end + 2]);
+        rest = &fuel[comma..];
+    }
+    kept + rest
+}
+
+/// `--core-entry` for each function of the ordinary assembly, as `evo prove`
+/// selects the entries.
+fn entry_arguments(source: &Path) -> Vec<String> {
+    let ordinary = evocc(&["--emit=asm", "-O0", "-fno-builtin"], source, &[]);
+    let text = String::from_utf8(ordinary.stdout).unwrap();
+    let functions = text.lines().filter_map(|line| line.strip_prefix(".type "));
+    let functions = functions.filter_map(|line| line.strip_suffix(", %function"));
+    functions
+        .map(|name| format!("--core-entry={name}"))
+        .collect()
+}
+
+/// The proposal that the driver writes for `entry`. The checker is `false`: the
+/// driver writes the proposal before the first stage.
+fn generated_proposal(source: &Path, entry: &str) -> String {
+    let directory = new_directory();
+    let entries = entry_arguments(source);
+    let entries = entries.iter().map(String::as_str).collect::<Vec<_>>();
+    let output = run_proof(
+        &directory,
+        Path::new("/usr/bin/false"),
+        &entries,
+        source,
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(REJECTED));
+    std::fs::read_to_string(directory.join(format!("inputs/proposal-{entry}.json"))).unwrap()
+}
+
+#[test]
+fn loops_need_no_hand_written_proposal() {
+    let (directory, record) = accept(
+        &fixture("control.c"),
+        &["--core-entry=loop_join", "--core-entry=short_circuit"],
+    );
+    assert!(directory.join("inputs/proposal-loop_join.json").is_file());
+    assert!(!directory
+        .join("inputs/proposal-short_circuit.json")
+        .exists());
+    assert!(record.contains("entry=loop_join route=loop"));
+    assert_eq!(record.matches("\"result\": \"ACCEPTED\"").count(), 10);
+    // Two runs write the same proposal.
+    let first = generated_proposal(&fixture("control.c"), "loop_join");
+    assert_eq!(
+        first,
+        generated_proposal(&fixture("control.c"), "loop_join")
+    );
+}
+
+/// One module for each family of the pilot, with the hand-written proposal of
+/// each entry. The driver writes the same plans with no proposal.
+#[test]
+fn generated_proposals_are_the_hand_written_ones() {
+    let loop_call = "loop-call.cutpoints.json";
+    let nested = "call-loop-nested.cutpoints.json";
+    for (module, written) in [
+        ("control.c", vec![("loop_join", "loop-join.cutpoints.json")]),
+        (
+            "call-loop.c",
+            vec![
+                ("loop_call", loop_call),
+                ("call_loop", "call-loop-closure.cutpoints.json"),
+            ],
+        ),
+        (
+            "call-loop-control.c",
+            vec![
+                ("loop_branch", loop_call),
+                ("loop_checked", "loop-checked.cutpoints.json"),
+                ("loop_forever", "loop-forever.cutpoints.json"),
+            ],
+        ),
+        (
+            "call-loop-deep-context.c",
+            vec![
+                ("loop_calls_loop", nested),
+                ("deep_saved", nested),
+                ("deep_outer_loop", "call-loop-deep-context.cutpoints.json"),
+            ],
+        ),
+        (
+            "source-execution.c",
+            vec![("main", "source-execution.cutpoints.json")],
+        ),
+    ] {
+        let entries = entry_arguments(&fixture(module));
+        let entries = entries.iter().map(String::as_str).collect::<Vec<_>>();
+        let (directory, _) = accept(&fixture(module), &entries);
+        for (entry, name) in written {
+            let path = directory.join(format!("inputs/proposal-{entry}.json"));
+            let generated = std::fs::read_to_string(path).unwrap();
+            let written = std::fs::read_to_string(fixture(name)).unwrap();
+            assert_eq!(without_fuel(&generated), without_fuel(&written), "{entry}");
+        }
+    }
+}
+
+#[test]
+fn a_changed_generated_proposal_is_rejected() {
+    let source = fixture("control.c");
+    let base = generated_proposal(&source, "loop_join");
+    let row = base.lines().find(|line| line.contains("\"b10\"")).unwrap();
+    let dropped = format!("{row}\n");
+    // Each change is one wrong fact. The file wins over the generated one.
+    for (change, from, to) in [
+        ("link", "[7,3,\"uint\"]", "[7,2,\"uint\"]"),
+        ("label", "\"b1\"", "\"b2\""),
+        ("site", "[2,\"b1\"", "[3,\"b1\""),
+        ("row", dropped.as_str(), ""),
+    ] {
+        assert_eq!(base.matches(from).count(), 1, "{change}");
+        let changed = base.replace(from, to);
+        let file = source_file(&changed);
+        let argument = format!("--proof-proposal=loop_join={}", file.display());
+        let directory = new_directory();
+        let output = run_proof(
+            &directory,
+            &lean_checker(),
+            &[
+                "--core-entry=loop_join",
+                "--core-entry=short_circuit",
+                &argument,
+            ],
+            &source,
+            &[],
+        );
+        let reason = "stage source-to-evoir for entry `loop_join` rejected";
+        assert_refused(&output, &directory, REJECTED, reason);
+        let kept = directory.join("inputs/proposal-loop_join.json");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), changed, "{change}");
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
+/// The block of the loop head has a parameter that holds the `uninitialized`
+/// value of `t`. No row can link it, so the row is incomplete and the checker
+/// refuses the loop. `Core.Symbolic.operation` has no case for `uninitialized`.
+#[test]
+fn a_loop_that_carries_an_unset_local_is_still_refused() {
+    let source = source_file(
+        "int last(int n) {\n    int t;\n    for (int i = 0; i < n; i++)\n        t = i;\n    return n;\n}\n",
+    );
+    let directory = new_directory();
+    let output = run_proof(
+        &directory,
+        &lean_checker(),
+        &["--core-entry=last"],
+        &source,
+        &[],
+    );
+    assert_refused(
+        &output,
+        &directory,
+        REJECTED,
+        "stage source-to-evoir for entry `last`",
+    );
+    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-last.json")).unwrap();
+    assert!(proposal.contains("[2,\"int\",false,false]"), "{proposal}");
+    std::fs::remove_file(source).unwrap();
+}
+
+#[test]
+fn evo_prove_checks_the_loop_of_the_book() {
+    let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();
+    let start = book.find("int sum_to(int n) {").unwrap();
+    let end = start + book[start..].find("\n}\n").unwrap() + 3;
+    let source = source_file(&book[start..end]);
+    let (output, assembly) = evo_prove(&source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let record = stdout.trim().rsplit(": ").next().unwrap();
+    let text = std::fs::read_to_string(record).unwrap();
+    assert!(text.contains("entry=sum_to route=loop"), "{text}");
+    assert!(std::fs::metadata(&assembly).unwrap().len() > 0);
+    let root = Path::new(record).parent().unwrap().parent().unwrap();
+    assert!(root.join("checked/inputs/proposal-sum_to.json").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_file(assembly).unwrap();
+    std::fs::remove_file(source).unwrap();
 }
 
 /// `-Oeq-scalar` with the pinned Rust certificate checker of this build.
@@ -514,6 +470,16 @@ fn rewrites_are_checked_between_v01_and_v02() {
     assert!(record.contains(
         "stage=rewrite entry=short_circuit registry=p0.scalar.v1 regions=short_circuit/b1/2,short_circuit/b7/2 rules=p0_107_fold_icmp_ne"
     ));
+    assert!(record.contains("entry=loop_join route=loop"));
+
+    // The same module with no proposal: the driver writes the one of `loop_join`.
+    let (directory, record) = accept_rewrites(
+        &fixture("control.c"),
+        &["--core-entry=loop_join", "--core-entry=short_circuit"],
+        &rewrite_arguments(None),
+    );
+    same(&directory, "control-p0");
+    assert!(directory.join("inputs/proposal-loop_join.json").is_file());
     assert!(record.contains("entry=loop_join route=loop"));
 }
 
@@ -934,22 +900,6 @@ fn missing_proof_input_is_refused() {
     );
     assert_refused(&output, &directory, INPUT, "is not readable");
     assert!(!directory.exists());
-
-    // Without a proposal, the finite request cannot check the loop.
-    let directory = new_directory();
-    let output = run_proof(
-        &directory,
-        &lean_checker(),
-        &["--core-entry=loop_join", "--core-entry=short_circuit"],
-        &fixture("control.c"),
-        &[],
-    );
-    assert_refused(
-        &output,
-        &directory,
-        REJECTED,
-        "stage source-to-evoir for entry",
-    );
 }
 
 #[test]

@@ -42,6 +42,7 @@ use std::time::{Duration, Instant};
 use evocc_chir::CHirUnit;
 use evocc_eqopt::ProofBundle;
 use evocc_evoir::Module;
+use evocc_lower::SourceLocations;
 use evocc_mir::core_machine_export::{export_core_machine, CoreMachineMode};
 
 use crate::DriverOptions;
@@ -464,6 +465,7 @@ pub(crate) fn run(
     rewrites: Option<&Rewrites>,
     resolved: &CHirUnit<'_>,
     pp: &evocc_cpp::Preprocessor,
+    locations: &SourceLocations,
 ) -> ExitCode {
     let refuse = |(failure, message): Refusal| {
         options.error_format.usage(&format!(
@@ -475,6 +477,7 @@ pub(crate) fn run(
         Ok(exported) => exported,
         Err(refusal) => return refuse(refusal),
     };
+    artifacts.extend(generated_proposals(options, proof, unit, locations));
     let assembly = match crate::assemble(options, module, resolved, pp) {
         Ok(assembly) => assembly,
         Err(code) => return code,
@@ -497,6 +500,33 @@ pub(crate) fn run(
         }
         Err(refusal) => refuse(refusal),
     }
+}
+
+/// The proposal of each entry that a loop needs and that no file names. The
+/// checker decides it like a file: a wrong proposal gives exit 3.
+fn generated_proposals(
+    options: &DriverOptions,
+    proof: &ProofOptions,
+    unit: &CHirUnit<'_>,
+    locations: &SourceLocations,
+) -> Vec<Artifact> {
+    let target = options.target_layout();
+    let named = |entry: &String| proof.proposals.iter().any(|(name, _)| name == entry);
+    let mut proposals = Vec::new();
+    for entry in options.core_entries.iter().filter(|entry| !named(entry)) {
+        if let Some(text) = crate::core_cutpoints::propose(unit, &target, entry, locations) {
+            let path = format!("inputs/proposal-{entry}.json");
+            let bytes = text.into_bytes();
+            proposals.push(Artifact::new(
+                Role::Proposal,
+                Some(entry),
+                None,
+                path,
+                bytes,
+            ));
+        }
+    }
+    proposals
 }
 
 /// Export the checker inputs of one compilation, and the call closure of each

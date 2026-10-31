@@ -22,6 +22,7 @@ mod conditional_values;
 mod conditions;
 mod constant_values;
 mod constants;
+mod cutpoints;
 mod effects;
 mod expressions;
 mod floating;
@@ -56,6 +57,8 @@ mod value_types;
 mod vector;
 
 use constant_values::*;
+use cutpoints::Keep;
+pub use cutpoints::{Cutpoint, ParameterKey};
 use globals::*;
 use liveness::*;
 use record_shape::*;
@@ -442,6 +445,7 @@ enum BlockRole {
     Ordinary,
     SwitchExit,
     LoopStep,
+    LoopHeader,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -535,12 +539,18 @@ struct FunctionLowerer<'a> {
     fenv_access: bool,
     source_span: SourceSpan,
     source_values: Option<BTreeMap<u32, SourceSpan>>,
+    /// The draft block and the loop statement of each loop head.
+    loop_heads: Option<Vec<(BlockId, SourceSpan)>>,
 }
 
-/// Diagnostic origins are not part of the serialized or executable IR.
+/// Records of the lowering that are not part of the serialized or executable
+/// IR. They follow the final SSA numbering. An ordinary compilation does not
+/// allocate them.
 #[derive(Default)]
 pub struct SourceLocations {
     functions: BTreeMap<String, (SourceSpan, BTreeMap<u32, SourceSpan>)>,
+    cutpoints: BTreeMap<String, Vec<Cutpoint>>,
+    keep: Keep,
 }
 
 impl SourceLocations {
@@ -588,9 +598,14 @@ pub fn lower_unit_with_source<R>(
     optimize: bool,
     consume: impl FnOnce(&CHirUnit<'_>, Module) -> R,
 ) -> Result<R, LowerError> {
-    lower_unit_with_origins(unit, target, optimize, false, &[], |source, module, _| {
-        consume(source, module)
-    })
+    lower_unit_with_origins(
+        unit,
+        target,
+        optimize,
+        Keep::NOTHING,
+        &[],
+        |source, module, _| consume(source, module),
+    )
 }
 
 /// Lower selected externally callable entries without deriving their parameter
@@ -606,7 +621,7 @@ pub fn lower_unit_with_entries<R>(
         unit,
         target,
         optimize,
-        false,
+        Keep::NOTHING,
         entries,
         |source, module, _| consume(source, module),
     )
@@ -620,18 +635,33 @@ pub fn lower_unit_with_locations<R>(
     optimize: bool,
     consume: impl FnOnce(&CHirUnit<'_>, Module, SourceLocations) -> R,
 ) -> Result<R, LowerError> {
-    lower_unit_with_origins(unit, target, optimize, true, &[], consume)
+    lower_unit_with_origins(unit, target, optimize, Keep::ORIGINS, &[], consume)
+}
+
+/// Keep the entry and the loop heads of each function for the proposal of
+/// `evo prove`. `consume` gets them in `SourceLocations::cutpoints`.
+pub fn lower_unit_with_cutpoints<R>(
+    unit: &CHirUnit<'_>,
+    target: &TargetDataLayout,
+    optimize: bool,
+    entries: &[&str],
+    consume: impl FnOnce(&CHirUnit<'_>, Module, SourceLocations) -> R,
+) -> Result<R, LowerError> {
+    lower_unit_with_origins(unit, target, optimize, Keep::CUTPOINTS, entries, consume)
 }
 
 fn lower_unit_with_origins<R>(
     unit: &CHirUnit<'_>,
     target: &TargetDataLayout,
     optimize: bool,
-    record: bool,
+    keep: Keep,
     entries: &[&str],
     consume: impl FnOnce(&CHirUnit<'_>, Module, SourceLocations) -> R,
 ) -> Result<R, LowerError> {
-    let mut locations = record.then(SourceLocations::default);
+    let mut locations = keep.any().then(|| SourceLocations {
+        keep,
+        ..SourceLocations::default()
+    });
     unit.symbol_linkage().map_err(LowerError::Linkage)?;
     // Check the entire source inventory before selecting emitted bodies. Its
     // allocation identities must remain stable for cross-interpreter traces.

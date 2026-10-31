@@ -30,6 +30,7 @@ use evocc_parser::Parser;
 use evocc_types::{EvoIRType, Region, TargetDataLayout};
 
 mod cc;
+mod core_cutpoints;
 mod core_export;
 mod darwin;
 mod deps;
@@ -1396,6 +1397,7 @@ fn run_parsed(options: &DriverOptions, action: ParsedAction) -> ExitCode {
                             rewrites.as_ref(),
                             resolved,
                             &pp,
+                            &locations,
                         ),
                         None => emit_asm(options, &module, resolved, &pp),
                     },
@@ -1409,28 +1411,22 @@ fn run_parsed(options: &DriverOptions, action: ParsedAction) -> ExitCode {
                     _ => unreachable!("matched EvoIR action"),
                 }
             };
+            let optimize = options.optimization != 0;
+            let entries = options
+                .core_entries
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
             let lowered = if matches!(action, ParsedAction::InterpretEvoIr) {
-                evocc_lower::lower_unit_with_locations(
-                    &unit,
-                    &target,
-                    options.optimization != 0,
-                    consume,
-                )
+                evocc_lower::lower_unit_with_locations(&unit, &target, optimize, consume)
+            } else if options.proof.is_some() {
+                evocc_lower::lower_unit_with_cutpoints(&unit, &target, optimize, &entries, consume)
             } else {
-                let entries = if options.proof.is_some() {
-                    options
-                        .core_entries
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
                 evocc_lower::lower_unit_with_entries(
                     &unit,
                     &target,
-                    options.optimization != 0,
-                    &entries,
+                    optimize,
+                    &[],
                     |source, module| {
                         consume(source, module, evocc_lower::SourceLocations::default())
                     },
