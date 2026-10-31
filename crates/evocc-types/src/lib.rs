@@ -2111,8 +2111,7 @@ impl<'a> LayoutContext<'a> {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let packed = attributes.packed || field.layout.packed;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                // SysV unnamed bit-fields do not raise aggregate alignment.
-                if self.target.isa() != Isa::X86_64 || field.name.is_some() {
+                if self.target.isa().anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }
                 if spec.width_bits == 0 && field.name.is_some() {
@@ -2131,7 +2130,8 @@ impl<'a> LayoutContext<'a> {
                     .size_bytes
                     .checked_mul(8)
                     .ok_or(LayoutError::ArithmeticOverflow)?;
-                if self.target.isa() == Isa::X86_64 && field.layout.aligned.is_some() {
+                // The AArch64 layout does not apply `aligned` to a bit-field.
+                if self.target.isa() != Isa::Aarch64 && field.layout.aligned.is_some() {
                     cursor_bits =
                         checked_align_up(cursor_bits, u64::from(effective_layout.align_bytes) * 8)?;
                 }
@@ -2275,9 +2275,9 @@ impl<'a> LayoutContext<'a> {
             if let Some(spec) = field.bit_field {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                let sysv_compact = self.target.isa() == Isa::X86_64
+                let compact = self.target.isa() != Isa::Aarch64
                     && (field.name.is_none() || attributes.packed || field.layout.packed);
-                if self.target.isa() != Isa::X86_64 || field.name.is_some() {
+                if self.target.isa().anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }
                 if spec.width_bits == 0 && field.name.is_some() {
@@ -2291,7 +2291,7 @@ impl<'a> LayoutContext<'a> {
                         type_bits,
                     });
                 }
-                let storage_size = if sysv_compact {
+                let storage_size = if compact {
                     u64::from(spec.width_bits).div_ceil(8)
                 } else {
                     base_layout.size_bytes

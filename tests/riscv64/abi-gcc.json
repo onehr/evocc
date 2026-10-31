@@ -127,6 +127,19 @@
       "expect": {
         "stdout_file": "abi/quad.expected"
       }
+    },
+    {
+      "name": "bitfields-gcc",
+      "units": [
+        "abi/bitfields_callee.c",
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      }
     }
   ]
 }

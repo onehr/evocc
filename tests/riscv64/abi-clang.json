@@ -307,6 +307,38 @@
       "expect": {
         "stdout_file": "abi/quad.expected"
       }
+    },
+    {
+      "name": "bitfields-clang-callee",
+      "units": [
+        {
+          "path": "abi/bitfields_callee.c",
+          "compiler": "clang"
+        },
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      }
+    },
+    {
+      "name": "bitfields-clang-driver",
+      "units": [
+        "abi/bitfields_callee.c",
+        {
+          "path": "abi/bitfields_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      }
     }
   ]
 }

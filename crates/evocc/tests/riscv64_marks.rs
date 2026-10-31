@@ -79,11 +79,21 @@ fn records_that_flatten_to_a_float_carry_their_pieces() {
             "struct t",
             "(8, 4, lp64d=f32@0+i8@4)",
         ),
-        // A bit-field is an integer piece of its smallest unit.
+        // A bit-field is an integer piece of its smallest unit, named or not.
         (
             "struct t { float f; int i : 5; };",
             "struct t",
             "(8, 4, lp64d=f32@0+i8@4)",
+        ),
+        (
+            "struct t { float f; int : 3; };",
+            "struct t",
+            "(8, 4, lp64d=f32@0+i8@4)",
+        ),
+        (
+            "struct t { double d; char : 4; };",
+            "struct t",
+            "(16, 8, lp64d=f64@0+i8@8)",
         ),
         // A zero-width bit-field is ignored, as GCC 10 and later do.
         (
@@ -146,6 +156,12 @@ fn records_that_do_not_flatten_to_a_float_carry_no_pieces() {
             "struct t { double d; int i : 5; int j : 7; };",
             "struct t",
             "(16, 8)",
+        ),
+        // An unnamed bit-field is a scalar too: three of them.
+        (
+            "struct t { float f; int : 3; float g; };",
+            "struct t",
+            "(12, 4)",
         ),
         ("struct t { void *p; double d; };", "struct t", "(16, 8)"),
         ("struct t { double d; void *p; };", "struct t", "(16, 8)"),

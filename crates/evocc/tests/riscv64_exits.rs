@@ -43,7 +43,16 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
     let root = lane::root();
     let mut cases = Vec::new();
     for shape in [
-        "args", "narrow", "wide", "saved", "records", "floats", "mixed", "varargs", "quad",
+        "args",
+        "narrow",
+        "wide",
+        "saved",
+        "records",
+        "floats",
+        "mixed",
+        "varargs",
+        "quad",
+        "bitfields",
     ] {
         let callee = root.join(format!("tests/riscv64/abi/{shape}_callee.c"));
         let unit = lane.write(&format!("{shape}_callee.s"), &assembly(&callee));

@@ -113,7 +113,8 @@ fn short_wide_characters_have_the_gcc_14_macros() {
     assert_eq!(words, "short unsigned int 0 0xffff 2");
 }
 
-/// The sizes and alignments of `layout.txt`, the probe of design Section 3.2.
+/// The sizes and alignments of `layout.txt`, the probe of design Section 3.2,
+/// and of records with unnamed and packed bit-fields.
 const LAYOUT: &str = r#"
 typedef __WCHAR_TYPE__ wchar;
 typedef struct {
@@ -126,6 +127,40 @@ LAYOUT(float, 4, 4) LAYOUT(wchar, 4, 4) LAYOUT(long, 8, 8) LAYOUT(long long, 8, 
 LAYOUT(void *, 8, 8) LAYOUT(__SIZE_TYPE__, 8, 8) LAYOUT(__PTRDIFF_TYPE__, 8, 8)
 LAYOUT(double, 8, 8) LAYOUT(__int128, 16, 16) LAYOUT(long double, 16, 16)
 LAYOUT(__builtin_va_list, 8, 8) LAYOUT(max_align, 32, 16)
+/* Sizes and alignments that riscv64-linux-gnu-gcc-14 gives. An unnamed
+ * bit-field does not raise the alignment of its record. An alignment attribute
+ * on a bit-field sets its position. A packed or unnamed union bit-field takes
+ * its width in bytes. */
+LAYOUT(struct { char a; int : 3; }, 2, 1)
+LAYOUT(struct { int : 3; }, 1, 1)
+LAYOUT(struct { char a; long long : 5; char b; }, 3, 1)
+LAYOUT(struct { char a; int : 0; char b; }, 5, 1)
+LAYOUT(struct { unsigned :0; }, 0, 1)
+LAYOUT(struct { double a; unsigned :0; }, 8, 8)
+LAYOUT(struct { unsigned a:3; unsigned b:5; }, 4, 4)
+LAYOUT(struct { unsigned :3; }, 1, 1)
+LAYOUT(struct { char a; unsigned :3 __attribute__((aligned(16))); char b; }, 18, 1)
+LAYOUT(struct { char a; unsigned b:3 __attribute__((aligned(16))); char c; }, 32, 16)
+LAYOUT(struct { char a; unsigned b:3; char c; }, 4, 4)
+LAYOUT(struct { char a; int : 20; char b; }, 5, 1)
+LAYOUT(struct { char a; int b : 20; char c; }, 8, 4)
+LAYOUT(struct __attribute__((packed)) { char a; unsigned b:3; }, 2, 1)
+LAYOUT(struct __attribute__((packed)) { char a; int : 3; char b; }, 3, 1)
+LAYOUT(struct { float f; int : 3; }, 8, 4)
+LAYOUT(struct { int : 3; float f; }, 8, 4)
+LAYOUT(struct { char a; short : 9; short b; }, 6, 2)
+LAYOUT(union { char a; int : 3; }, 1, 1)
+LAYOUT(union { unsigned :0; }, 0, 1)
+LAYOUT(union { unsigned :3; }, 1, 1)
+LAYOUT(union { unsigned a:3; }, 4, 4)
+LAYOUT(union __attribute__((packed)) { unsigned a:3; }, 1, 1)
+LAYOUT(union { char a; unsigned :17; }, 3, 1)
+LAYOUT(union { char a; unsigned b:17; }, 4, 4)
+LAYOUT(union { char a; unsigned :3 __attribute__((aligned(8))); }, 1, 1)
+LAYOUT(union { char a; unsigned b:3 __attribute__((aligned(8))); }, 8, 8)
+LAYOUT(union { long long a; int : 3; }, 8, 8)
+LAYOUT(union { char a[3]; int : 3; }, 3, 1)
+LAYOUT(union __attribute__((packed)) { char a; unsigned b:12; }, 2, 1)
 _Static_assert((char)-1 > 0, "plain char is unsigned");
 _Static_assert((wchar)-1 < 0, "wchar_t is signed");
 _Static_assert(__LDBL_MANT_DIG__ == 113 && __FLT_EVAL_METHOD__ == 0, "binary128");

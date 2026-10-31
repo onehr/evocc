@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.3.0** | **Pinned ground truth**
+**Revision 3.4.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -4820,10 +4820,11 @@ A bit-field contributes `integer` to each eightbyte containing its bits.
 Zero-width bit-fields and zero-sized members contribute no class.
 An unaligned member is one whose offset is not a multiple of its type's
 ABI alignment, without a typedef alignment adjustment; bit-fields do not
-impose this check. On this target an unnamed
-bit-field does not raise record alignment. An explicit member alignment
-still sets its bit position. A packed or unnamed union bit-field occupies
-its width rounded up to bytes, before record tail padding.
+impose this check. On `x86_64-unknown-linux-gnu` and
+`riscv64-unknown-linux-gnu`, an unnamed bit-field does not raise record
+alignment. On these two targets, an explicit member alignment sets the bit
+position of a bit-field. On these two targets, a packed or unnamed union
+bit-field occupies its width rounded up to bytes, before record tail padding.
 
 **RISC-V64 record marks.** On `riscv64-unknown-linux-gnu` the front end writes
 no `hfa`, `hva` or `sysv` key. A named record parameter or result carries
@@ -9186,6 +9187,13 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.4.0, 2026-10-31.** On `riscv64-unknown-linux-gnu` an unnamed
+bit-field does not raise record alignment, an explicit member alignment sets
+the bit position of a bit-field, and a packed or unnamed union bit-field takes
+its width in bytes, as on `x86_64-unknown-linux-gnu` (10.1.3). GCC 14 and
+Clang 19 lay out these records so. No registry, grammar production, row of the
+Section 6.3 table or proved Core domain changes.
 
 **Revision 3.3.0, 2026-10-31.** A record mark can carry `sysv=`, the SysV
 eightbyte classes that x86-64 passes a record by (9.3, 10.1.3). It stands beside

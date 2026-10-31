@@ -1,7 +1,7 @@
 # EvoCC remaining work
 
 Updated **2026-10-31**, initially audited against `8fbced8`; current clauses are
-EvoIR **3.3.0** and EvoMIR **1.21.0** (pinned in `spec/`). This is the Git-tracked execution
+EvoIR **3.4.0** and EvoMIR **1.21.0** (pinned in `spec/`). This is the Git-tracked execution
 backlog, not a new test run.
 Task IDs are stable: update or split an item with cross-references; do not recycle
 IDs or silently delete unresolved work. Historical review IDs remain in their

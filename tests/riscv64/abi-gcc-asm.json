@@ -307,6 +307,38 @@
       "expect": {
         "stdout_file": "abi/quad.expected"
       }
+    },
+    {
+      "name": "bitfields-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/bitfields_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      }
+    },
+    {
+      "name": "bitfields-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/bitfields_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      }
     }
   ]
 }

@@ -421,6 +421,12 @@ impl Isa {
             (Self::X86_64, false) => "mfence",
         }
     }
+
+    /// Whether an unnamed bit-field raises the alignment of its record. GCC 14
+    /// sets `TARGET_ALIGN_ANON_BITFIELD` on AArch64 and on no other target.
+    pub const fn anonymous_bit_fields_align(self) -> bool {
+        matches!(self, Self::Aarch64)
+    }
 }
 
 impl RecordShape {
