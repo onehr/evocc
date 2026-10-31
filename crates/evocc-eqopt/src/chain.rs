@@ -705,7 +705,7 @@ fn policy_json(policy: &ExtractionPolicy) -> String {
         .map(u64::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    format!("{{\"cost_weights\":[{weights}],\"counter_mapping\":\"legacy-coupled-v1\",\"extractor\":\"selected-pair-v1\",\"registry\":\"{}\",\"registry_digest\":\"{}\",\"schedule\":{{\"max_epochs\":{},\"max_nodes\":{},\"max_transactions\":{}}}}}",policy.registry().name(),crate::evp1::registry_ceiling_digest(policy.registry()),schedule.max_epochs,schedule.max_nodes,schedule.max_transactions)
+    format!("{{\"cost_weights\":[{weights}],\"counter_mapping\":\"legacy-coupled-v1\",\"extractor\":\"selected-pair-v1\",\"registry\":\"{}\",\"registry_digest\":\"{}\",\"schedule\":{{\"max_epochs\":{},\"max_nodes\":{},\"max_transactions\":{}}}}}",policy.registry().name(),policy.registry().digest(),schedule.max_epochs,schedule.max_nodes,schedule.max_transactions)
 }
 
 fn transaction_json(t: &TransactionRecord) -> String {

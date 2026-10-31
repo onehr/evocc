@@ -9,12 +9,17 @@ use std::process::Command;
 /// nothing else: no producer, no language and no external crate.
 const REPLAY_CLOSURE: [&str; 2] = ["evocc-replay", "evocc-proof"];
 
+/// The optimizer may use the e-graph and may not use either part of the checker. A matcher that
+/// the producer used to find rewrites would be acceptance logic that both sides share.
+const CHECKER_SIDE: [&str; 2] = ["evocc-proofcheck", "evocc-replay"];
+
 fn violations<'a>(package: &str, dependencies: &'a BTreeSet<String>) -> Vec<&'a str> {
     dependencies
         .iter()
         .filter_map(|name| {
-            let excluded = name == "evocc-egraph"
+            let excluded = (name == "evocc-egraph" && package != "evocc-eqopt")
                 || (package == "evocc-proofcheck" && name == "evocc-eqopt")
+                || (package == "evocc-eqopt" && CHECKER_SIDE.contains(&name.as_str()))
                 || (package == "evocc-replay" && !REPLAY_CLOSURE.contains(&name.as_str()));
             excluded.then_some(name.as_str())
         })
@@ -24,7 +29,12 @@ fn violations<'a>(package: &str, dependencies: &'a BTreeSet<String>) -> Vec<&'a 
 #[test]
 fn production_dependency_closures_exclude_the_untrusted_optimizer() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for package in ["evocc-proofcheck", "evocc-evoir", "evocc-replay"] {
+    for package in [
+        "evocc-proofcheck",
+        "evocc-evoir",
+        "evocc-replay",
+        "evocc-eqopt",
+    ] {
         // Cargo resolves features, renamed dependencies and target sections.
         // `tree` only reads the graph; it starts no nested compilation. All
         // targets and features count, not only the test host's configuration.
@@ -60,10 +70,10 @@ fn production_dependency_closures_exclude_the_untrusted_optimizer() {
             .map(str::to_owned)
             .collect();
         assert!(dependencies.contains(package), "missing graph root: {text}");
-        let sentinel = if package == "evocc-replay" {
-            "evocc-proof"
-        } else {
-            "evocc-types"
+        let sentinel = match package {
+            "evocc-replay" => "evocc-proof",
+            "evocc-eqopt" => "evocc-egraph",
+            _ => "evocc-types",
         };
         assert!(dependencies.contains(sentinel), "incomplete graph: {text}");
         assert!(
@@ -98,6 +108,25 @@ fn a_forbidden_transitive_package_is_not_hidden_by_allowed_intermediates() {
             "evocc-proofcheck",
             "evocc-types"
         ]
+    );
+}
+
+#[test]
+fn the_optimizer_uses_neither_part_of_the_checker() {
+    let closure = [
+        "evocc-eqopt",
+        "evocc-egraph",
+        "evocc-evoir",
+        "evocc-proof",
+        "evocc-proofcheck",
+        "evocc-replay",
+    ]
+    .map(str::to_owned)
+    .into_iter()
+    .collect();
+    assert_eq!(
+        violations("evocc-eqopt", &closure),
+        ["evocc-proofcheck", "evocc-replay"]
     );
 }
 

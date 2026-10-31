@@ -162,6 +162,7 @@ fn a_binding_must_name_the_class_the_certificates_own_node_children_name() {
 /// by this crate's shrinker, or by any earlier pass -- has gaps.
 fn sparsely_numbered_module() -> Module {
     let input = value(4, EvoIRType::Bits(32));
+    let other = value(7, EvoIRType::Bits(32));
     let memory = value(9, EvoIRType::Mem(Region::All));
     let world = value(11, EvoIRType::World);
     let result = value(6, EvoIRType::Bits(32));
@@ -182,10 +183,14 @@ fn sparsely_numbered_module() -> Module {
             },
             FunctionParam {
                 name: "arg1".to_owned(),
-                ty: EvoIRType::Mem(Region::All),
+                ty: EvoIRType::Bits(32),
             },
             FunctionParam {
                 name: "arg2".to_owned(),
+                ty: EvoIRType::Mem(Region::All),
+            },
+            FunctionParam {
+                name: "arg3".to_owned(),
                 ty: EvoIRType::World,
             },
         ],
@@ -197,8 +202,13 @@ fn sparsely_numbered_module() -> Module {
         effects: EffectSummary::default(),
         blocks: vec![Block {
             id: 0,
-            args: vec![argument(&input), argument(&memory), argument(&world)],
-            insts: vec![Inst::Xor(result.clone(), input.clone(), input)],
+            args: vec![
+                argument(&input),
+                argument(&other),
+                argument(&memory),
+                argument(&world),
+            ],
+            insts: vec![Inst::Xor(result.clone(), input, other)],
             terminator: Inst::Ret(vec![result, memory, world]),
         }],
         param_marks: Vec::new(),
@@ -220,7 +230,7 @@ fn sparsely_numbered_module() -> Module {
 
 /// The second refusal the gate found, and a different defect from the first.
 ///
-/// `xor(x, x)` on an opaque operand matches no rule in `p0.scalar.v1`, so the
+/// `xor(x, y)` on two opaque operands matches no rule of any registry, so the
 /// producer admits no region and emits a certificate with no `region` block.
 /// Section 11.3, "A certificate with no region", says what that claims:
 /// `after.evo` is the canonical rendering of the module parsed from

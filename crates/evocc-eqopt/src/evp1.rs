@@ -16,10 +16,11 @@ use evocc_types::EvoIRType;
 use crate::eligibility::Admission;
 use crate::known_bits::{Comparison, KnownBits};
 use crate::policy::{CostModel, ExtractionPolicy, RegistryCeiling, SchedulePolicy};
+use crate::registry::{self, bind, Cond, Pat, Registry, Rhs, Rule, Site, REGISTRIES, RULES};
 use crate::scalar_eq::{
     fold_raw, ingest_scalar_inst, mask_raw, optimize_scalar_module_with_events, remap_inst_uses,
-    resolve_alias, scalar_operands, AppliedRewrite, Emitted, EmittedOperand, NegationEnv,
-    Replacement, RewriteOpportunity, ScalarFact, ScalarOperator,
+    resolve_alias, scalar_operands, AppliedRewrite, Emitted, EmittedOperand, Replacement,
+    RewriteOpportunity, ScalarFact, ScalarOperator,
 };
 use crate::seed_facts::SeedFacts;
 use crate::{ProofAuthority, ScalarEqBudget, ScalarEqReport, ScalarRewrite};
@@ -27,75 +28,6 @@ use crate::{ProofAuthority, ScalarEqBudget, ScalarEqReport, ScalarRewrite};
 #[path = "guard_certification.rs"]
 mod guards;
 
-const GUARD_REGISTRY: &str = "g0.ub.v1";
-const GUARD_DIGEST: &str = "c49a0caac284fe276cf1605b312f45a8ddb5378b61dc0aaf352e03a41d21cc84";
-
-/// The two reviewed registries of Section 11.6.
-///
-/// A certificate commits to one registry and cannot extend it, and Section 11.6
-/// admits either under `evp2`, because the revision includes every rule of the
-/// earlier one unchanged and in order. The producer names the narrowest one
-/// that contains every rule it actually fired: that is the smaller claim, and
-/// it leaves a premise-free certificate readable by a checker that knows only
-/// the earlier registry.
-const REGISTRY_V1: &str = "p0.scalar.v1";
-const REGISTRY_V1_SHA256: &str = "ebdf519184f7dd3eae0daea8b54342692ec98493e04bf506c6a1e963ed8648f9";
-const REGISTRY_V2: &str = "p0.scalar.v2";
-const REGISTRY_V2_SHA256: &str = "c1691808ebe55a3b2520a0456345e7c38a23fa2732e0827393dcf12523024bce";
-const REGISTRY_V3: &str = "p0.scalar.v3";
-const REGISTRY_V3_SHA256: &str = "aca1f15b47e602ce18c593e06d77008862947c7c7252a9f76bb823c71f53fb15";
-/// The revision that adds the first emitting rules, so that the three
-/// spellings of a doubling become one class and extraction becomes a choice.
-const REGISTRY_V4: &str = "p0.scalar.v4";
-const REGISTRY_V4_SHA256: &str = "1a5391603386e18e18bfb1b2fc61985c9eb252c6e65bcb3259104bd49b2a9d74";
-
-pub(crate) fn registry_ceiling_digest(ceiling: crate::RegistryCeiling) -> &'static str {
-    match ceiling {
-        crate::RegistryCeiling::V1 => REGISTRY_V1_SHA256,
-        crate::RegistryCeiling::V2 => REGISTRY_V2_SHA256,
-        crate::RegistryCeiling::V3 => REGISTRY_V3_SHA256,
-        crate::RegistryCeiling::V4 => REGISTRY_V4_SHA256,
-        crate::RegistryCeiling::GuardV1 => GUARD_DIGEST,
-    }
-}
-
-/// The rules each revision added, which is what makes the narrowest registry a
-/// question about names rather than about numbers: `p1_206` is printed by the
-/// third registry although it sits between two rules of the second.
-const V2_RULES: [&str; 18] = [
-    "p1_200_known_and",
-    "p1_201_known_or",
-    "p1_202_known_xor",
-    "p1_203_known_add",
-    "p1_204_known_sub",
-    "p1_205_known_mul",
-    "p1_210_known_icmp_eq",
-    "p1_211_known_icmp_ne",
-    "p1_212_known_icmp_slt",
-    "p1_213_known_icmp_sle",
-    "p1_214_known_icmp_ult",
-    "p1_215_known_icmp_ule",
-    "p1_220_and_cover_rhs",
-    "p1_221_and_cover_lhs",
-    "p1_222_or_cover_rhs",
-    "p1_223_or_cover_lhs",
-    "p1_224_xor_known_zero_rhs",
-    "p1_225_xor_known_zero_lhs",
-];
-const V3_RULES: [&str; 6] = [
-    "p1_206_known_shl",
-    "p1_207_known_lshr",
-    "p1_208_known_ashr",
-    "p1_230_known_zext",
-    "p1_231_known_sext",
-    "p1_232_known_trunc",
-];
-const V4_RULES: [&str; 4] = [
-    "p2_300_mul_two_rhs",
-    "p2_301_mul_two_lhs",
-    "p2_302_add_self_shl",
-    "p2_303_shl_one_add",
-];
 /// Section 8.11: the P0 profile's ceilings. A budget line records these and no
 /// producer-local ones; a tighter `ScalarEqBudget` is this producer's own stop
 /// rule, not the profile's box, and recording it would make the checker refuse
@@ -207,7 +139,7 @@ pub(crate) fn optimize_scalar_module_with_evp1_transaction_for_target(
     report.merges = 0;
     report.optimized_values = 0;
     report.proof_authority = ProofAuthority::Reviewed {
-        registry: REGISTRY_V1,
+        registry: REGISTRIES[0].name,
     };
     if report.fell_back {
         return zero_transaction(module, input, report);
@@ -339,17 +271,17 @@ pub(crate) fn optimize_scalar_module_with_evp1_transaction_for_target(
         .flat_map(|region| &region.events)
         .filter(|event| matches!(event, EvpEvent::Congruence(_)))
         .count();
-    let (registry_name, registry_digest) = registry_for(&regions);
+    let registry = registry_for(&regions);
     report.proof_authority = ProofAuthority::Reviewed {
-        registry: registry_name,
+        registry: registry.name,
     };
     CertifiedScalarEqTransaction {
         outcome: CertifiedScalarEqOutcome {
             module: output,
             certificate: EvpCertificate {
                 version: EvpVersion::Evp2,
-                registry_name: registry_name.to_owned(),
-                registry_digest: registry_digest.to_owned(),
+                registry_name: registry.name.to_owned(),
+                registry_digest: registry.digest.to_owned(),
                 input_digest: sha256_hex(input.as_bytes()),
                 budget: Some(scheduler_record(&regions, report.budget_exhausted)),
                 regions,
@@ -409,7 +341,9 @@ fn policy_keeps(
         }
     };
     let registry_admitted = region.events.iter().all(|event| match event {
-        EvpEvent::Rewrite(rewrite) => rule_within(rewrite.rule.as_str(), policy.registry()),
+        EvpEvent::Rewrite(rewrite) => {
+            registry::rule(&rewrite.rule).is_some_and(|rule| policy.registry().holds(rule))
+        }
         _ => true,
     });
     crate::PolicyDecision {
@@ -428,52 +362,18 @@ fn policy_keeps(
     }
 }
 
-/// Whether `rule` belongs to the registry `ceiling` names or to one it
-/// contains. Every rule a revision adds is printed with a `p1_` identifier, so
-/// the two added-rule tables above are the whole test.
-fn rule_within(rule: &str, ceiling: RegistryCeiling) -> bool {
-    if ceiling == RegistryCeiling::GuardV1 {
-        return rule.starts_with("g0_");
-    }
-    if rule.starts_with("g0_") {
-        return false;
-    }
-    match ceiling {
-        RegistryCeiling::V1 => {
-            !V2_RULES.contains(&rule) && !V3_RULES.contains(&rule) && !V4_RULES.contains(&rule)
-        }
-        RegistryCeiling::V2 => !V3_RULES.contains(&rule) && !V4_RULES.contains(&rule),
-        RegistryCeiling::V3 => !V4_RULES.contains(&rule),
-        RegistryCeiling::V4 => true,
-        RegistryCeiling::GuardV1 => false,
-    }
-}
-
-/// The registry a set of region blocks commits to.
-///
-/// Every rule the revision adds is printed with a `p1_` identifier and every
-/// rule it inherits with a `p0_` one, so the prefix is the whole test.
-fn registry_for(regions: &[EvpRegion]) -> (&'static str, &'static str) {
-    let mut fired =
-        regions
-            .iter()
-            .flat_map(|region| &region.events)
-            .filter_map(|event| match event {
-                EvpEvent::Rewrite(rewrite) => Some(rewrite.rule.as_str()),
-                _ => None,
-            });
-    let mut widest = (REGISTRY_V1, REGISTRY_V1_SHA256);
-    for rule in &mut fired {
-        if V4_RULES.contains(&rule) {
-            return (REGISTRY_V4, REGISTRY_V4_SHA256);
-        }
-        if V3_RULES.contains(&rule) {
-            widest = (REGISTRY_V3, REGISTRY_V3_SHA256);
-        } else if V2_RULES.contains(&rule) && widest.0 == REGISTRY_V1 {
-            widest = (REGISTRY_V2, REGISTRY_V2_SHA256);
-        }
-    }
-    widest
+/// The narrowest registry that holds every rule the regions fired.
+fn registry_for(regions: &[EvpRegion]) -> &'static Registry {
+    let widest = regions
+        .iter()
+        .flat_map(|region| &region.events)
+        .filter_map(|event| match event {
+            EvpEvent::Rewrite(rewrite) => registry::rule(&rewrite.rule),
+            _ => None,
+        })
+        .map(|rule| rule.first)
+        .max();
+    &REGISTRIES[widest.unwrap_or(0)]
 }
 
 /// The scheduler's record for one completed transaction.
@@ -570,8 +470,8 @@ fn zero(module: &Module, input: String, mut report: ScalarEqReport) -> Certified
         module: module.clone(),
         certificate: EvpCertificate {
             version: EvpVersion::Evp2,
-            registry_name: REGISTRY_V1.to_owned(),
-            registry_digest: REGISTRY_V1_SHA256.to_owned(),
+            registry_name: REGISTRIES[0].name.to_owned(),
+            registry_digest: REGISTRIES[0].digest.to_owned(),
             input_digest: sha256_hex(input.as_bytes()),
             budget: Some(scheduler_record(&[], report.budget_exhausted)),
             regions: Vec::new(),
@@ -768,7 +668,7 @@ fn build_region(
         // environment instead would let the producer state a premise nobody
         // else derives.
         let facts = RegionFacts::compute(&nodes, &widths, &seed_starts, &classes)?;
-        let derived = region_rewrite(event, &nodes, &value_classes, &classes, &facts, node_id)?;
+        let derived = region_rewrite(event, &nodes, &seeds, &classes, &facts, node_id)?;
         let opportunity = derived.opportunity;
         let rule = derived.rule;
         // The region can derive stronger facts than the transient sweep: an
@@ -794,7 +694,7 @@ fn build_region(
             instruction: event.instruction.clone(),
             facts: normalized_facts,
             twin: None,
-            negations: event.negations.clone(),
+            definitions: event.definitions.clone(),
             known: normalized_known,
             rule: opportunity.rule,
             replacement: opportunity.replacement.clone(),
@@ -802,13 +702,8 @@ fn build_region(
         let bindings = derived
             .bindings
             .iter()
-            .map(|(name, path)| {
-                Some((
-                    (*name).to_owned(),
-                    binding_class(&nodes, &classes, node_id, *path)?,
-                ))
-            })
-            .collect::<Option<Vec<_>>>()?;
+            .map(|(name, class)| ((*name).to_owned(), *class))
+            .collect::<Vec<_>>();
         // Section 11.6 fixes which class each side condition read and in what
         // order; the fact recorded is the one this region's nodes give it.
         let premises = derived
@@ -922,29 +817,33 @@ fn build_region(
             Replacement::Emit(term) => {
                 let sort = packed_type(&term.result_ty)?;
                 let width = sort_width(&sort)?;
-                let bound = bindings
-                    .iter()
-                    .find(|(name, _)| name == "x")
-                    .map(|(_, class)| *class)?;
-                let (_, representative) = alias_representative(
-                    &seed_values,
-                    &nodes,
-                    &node_values,
-                    &classes,
-                    classes.find(bound)?,
-                )?;
-                let Replacement::Alias(bound_value) = representative else {
+                let Some(Rhs::Node(Pat::Op(_, written))) = registry::rule(rule).map(|row| row.rhs)
+                else {
                     return None;
                 };
                 let mut children = Vec::new();
                 let mut operands = Vec::new();
-                for operand in &term.operands {
-                    match operand {
-                        EmittedOperand::Bound(_) => {
+                for (operand, pattern) in term.operands.iter().zip(written) {
+                    match (operand, pattern) {
+                        (EmittedOperand::Bound(_), Pat::Var(name)) => {
+                            let bound = bindings
+                                .iter()
+                                .find(|(known, _)| known == name)
+                                .map(|(_, class)| *class)?;
+                            let (_, representative) = alias_representative(
+                                &seed_values,
+                                &nodes,
+                                &node_values,
+                                &classes,
+                                classes.find(bound)?,
+                            )?;
+                            let Replacement::Alias(bound_value) = representative else {
+                                return None;
+                            };
                             children.push(classes.find(bound)?);
-                            operands.push(EmittedOperand::Bound(bound_value.clone()));
+                            operands.push(EmittedOperand::Bound(bound_value));
                         }
-                        EmittedOperand::Constant(raw) => {
+                        (EmittedOperand::Constant(raw), _) => {
                             let raw = mask_raw(*raw, &term.result_ty)?;
                             let node = u32::try_from(nodes.len()).ok()?;
                             let owner = classes.push()?;
@@ -964,6 +863,7 @@ fn build_region(
                             children.push(owner);
                             operands.push(EmittedOperand::Constant(raw));
                         }
+                        _ => return None,
                     }
                 }
                 let node = u32::try_from(nodes.len()).ok()?;
@@ -973,7 +873,7 @@ fn build_region(
                     node,
                     owner,
                     source: EvpNodeSource::Derived,
-                    operation: emitted_operation(term.operator)?.to_owned(),
+                    operation: registry::operator_name(term.operator).to_owned(),
                     sort,
                     effect: EvpEffectClass::Pure,
                     attributes: Vec::new(),
@@ -1183,7 +1083,7 @@ impl LocalClasses {
 struct RegionRewrite {
     opportunity: RewriteOpportunity,
     rule: &'static str,
-    bindings: Vec<(&'static str, BindingPath)>,
+    bindings: Vec<(&'static str, u32)>,
     /// The bare variable the right-hand side names, or `None` when the
     /// right-hand side is a builder and needs a `node:` reference.
     right_hand_variable: Option<&'static str>,
@@ -1201,219 +1101,138 @@ enum PremiseSource {
 
 /// The rule this region states for one recorded rewrite.
 ///
-/// Section 11.6 as fixed at revision 1.9.41: within a tier the producer applies
-/// the first applicable rule in registry order, so a premise-free fold on a
-/// node precedes a fact-driven rule on the same node. That is what makes
-/// `p1_202`, `p1_203` and `p1_204` dominated: `fully_known` on `xor`, `add` and
-/// `sub` holds only when both operands are fully known, which is exactly when
-/// `all_const` holds.
+/// Section 11.6 as fixed at revision 1.9.41: within a tier the producer applies the first
+/// applicable rule in registry order, so a premise-free fold on a node precedes a fact-driven
+/// rule on the same node. That is what makes `p1_202`, `p1_203` and `p1_204` dominated:
+/// `fully_known` on `xor`, `add` and `sub` holds only when both operands are fully known, which
+/// is exactly when `all_const` holds.
+///
+/// A row of the `when true` tier or of the `width_min` tier is the row the sweep fired, matched
+/// again against this region.
 fn region_rewrite(
     event: &AppliedRewrite,
     nodes: &[EvpNode],
-    value_classes: &HashMap<u32, u32>,
+    seeds: &[EvpSeed],
     classes: &LocalClasses,
     facts: &RegionFacts,
     node_id: u32,
 ) -> Option<RegionRewrite> {
     let matched = nodes.get(node_id as usize)?;
-    if let Some(opportunity) = canonical_reduction(event, matched, nodes, value_classes, classes) {
-        if let Some((rule, bindings)) = exact_rule(
-            &event.instruction,
-            &event.facts,
-            &event.negations,
-            &opportunity,
-        ) {
-            let right_hand_variable =
-                matches!(opportunity.replacement, Replacement::Alias(_)).then_some("x");
-            return Some(RegionRewrite {
-                opportunity,
-                rule,
-                bindings,
-                right_hand_variable,
-                premises: Vec::new(),
-            });
-        }
-    }
-    fold_rewrite(event, matched, nodes, classes)
+    let site = Region {
+        nodes,
+        seeds,
+        classes,
+    };
+    let row = match event.rule {
+        ScalarRewrite::Row(index) => RULES.get(usize::from(index)),
+        _ => None,
+    };
+    let tier = |wanted: fn(&Cond) -> bool| {
+        row.filter(|row| wanted(&row.when))
+            .and_then(|row| row_rewrite(event, row, matched, &site))
+    };
+    tier(|when| matches!(when, Cond::True))
+        .or_else(|| fold_rewrite(event, matched, nodes, classes))
         .or_else(|| fact_rewrite(event, matched, classes, facts))
-        .or_else(|| emitting_rewrite(event, matched, nodes, classes))
+        .or_else(|| tier(|when| matches!(when, Cond::WidthMin(..))))
 }
 
-/// An emitting rule of `p0.scalar.v4`, re-derived against this region.
+/// The partition of a region, as a pattern sees it.
+struct Region<'a> {
+    nodes: &'a [EvpNode],
+    seeds: &'a [EvpSeed],
+    classes: &'a LocalClasses,
+}
+
+impl Region<'_> {
+    fn sort(&self, class: u32) -> Option<&str> {
+        let root = self.classes.find(class)?;
+        let in_class = |owner: u32| self.classes.find(owner) == Some(root);
+        self.seeds
+            .iter()
+            .find(|seed| in_class(seed.class))
+            .map(|seed| seed.sort.as_str())
+            .or_else(|| {
+                self.nodes
+                    .iter()
+                    .find(|node| in_class(node.owner))
+                    .map(|node| node.sort.as_str())
+            })
+    }
+}
+
+impl Site for Region<'_> {
+    type Id = u32;
+
+    fn same(&self, a: &u32, b: &u32) -> bool {
+        self.classes
+            .find(*a)
+            .is_some_and(|root| Some(root) == self.classes.find(*b))
+    }
+
+    fn constant(&self, operand: &u32, like: &u32, raw: u64) -> bool {
+        self.sort(*like).is_some_and(|sort| {
+            class_holds_before_constant(self.nodes, self.classes, *operand, sort, raw)
+        })
+    }
+
+    fn defined_by(&self, operand: &u32, head: &str) -> Vec<Vec<u32>> {
+        let root = self.classes.find(*operand);
+        self.nodes
+            .iter()
+            .filter(|node| {
+                node.source == EvpNodeSource::Before
+                    && node.operation == head
+                    && root.is_some()
+                    && self.classes.find(node.owner) == root
+            })
+            .map(|node| node.children.clone())
+            .collect()
+    }
+}
+
+/// A row of the `when true` or `width_min` tier, matched against this region.
 ///
-/// Section 11.6 lets a left-hand `const_like` match only a node already in the
-/// before witness closure, so a `mul` by a two this transaction derived is not
-/// `p2_300` whatever the sweep called it, and `add(?x,?x)` is a claim about one
-/// class rather than about two operands the block gave one name.
-/// `width_min(?x,2)` is read off the sort and records no premise.
-fn emitting_rewrite(
+/// Section 11.6 lets a left-hand `const_like` and a nested operation match only nodes already in
+/// the before witness closure, so a row whose constant this transaction derived is not this rule,
+/// whatever the sweep called it. `width_min` is read off the sort and records no premise.
+fn row_rewrite(
     event: &AppliedRewrite,
+    row: &'static Rule,
     matched: &EvpNode,
-    nodes: &[EvpNode],
-    classes: &LocalClasses,
+    site: &Region<'_>,
 ) -> Option<RegionRewrite> {
-    let Replacement::Emit(term) = &event.replacement else {
+    let Pat::Op(head, args) = row.lhs else {
         return None;
     };
-    if sort_width(&matched.sort)? < 2 {
-        return None;
-    }
-    let [left, right] = matched.children.as_slice() else {
-        return None;
-    };
-    let (rule, variable, emitted) = match (matched.operation.as_str(), event.rule) {
-        ("mul", ScalarRewrite::DoubleByAddition) => {
-            if class_holds_before_constant(nodes, classes, *right, &matched.sort, 2) {
-                ("p2_300_mul_two_rhs", LEFT, ScalarOperator::Add)
-            } else if class_holds_before_constant(nodes, classes, *left, &matched.sort, 2) {
-                ("p2_301_mul_two_lhs", RIGHT, ScalarOperator::Add)
-            } else {
-                return None;
-            }
-        }
-        ("add", ScalarRewrite::DoubleByShift) => {
-            if classes.find(*left)? != classes.find(*right)? {
-                return None;
-            }
-            ("p2_302_add_self_shl", LEFT, ScalarOperator::Shl)
-        }
-        ("shl", ScalarRewrite::ShiftedDoubleByAddition) => {
-            if !class_holds_before_constant(nodes, classes, *right, &matched.sort, 1) {
-                return None;
-            }
-            ("p2_303_shl_one_add", LEFT, ScalarOperator::Add)
-        }
-        _ => return None,
-    };
-    // The right-hand side the rule writes, instantiated under the one binding
-    // these four rules have. A term of any other shape is not this rule.
-    let bound = EmittedOperand::Bound(event_bound(event, variable)?);
-    let stated = if emitted == ScalarOperator::Shl {
-        vec![bound, EmittedOperand::Constant(1)]
-    } else {
-        vec![bound.clone(), bound]
-    };
-    if term.operator != emitted || term.operands != stated {
+    if matched.operation != head {
         return None;
     }
+    let bound = bind(site, args, &matched.children)?;
+    if let Cond::WidthMin(name, least) = row.when {
+        let (_, class) = bound.iter().find(|(known, _)| *known == name)?;
+        if sort_width(site.sort(*class)?)? < least {
+            return None;
+        }
+    }
+    let mut bindings = bound
+        .iter()
+        .map(|(name, class)| Some((*name, site.classes.find(*class)?)))
+        .collect::<Option<Vec<_>>>()?;
+    bindings.sort_unstable();
     Some(RegionRewrite {
         opportunity: RewriteOpportunity {
             rule: event.rule,
             replacement: event.replacement.clone(),
         },
-        rule,
-        bindings: vec![("x", BindingPath::child(variable))],
-        right_hand_variable: None,
+        rule: row.name,
+        bindings,
+        right_hand_variable: match row.rhs {
+            Rhs::Class(name) => Some(name),
+            _ => None,
+        },
         premises: Vec::new(),
     })
-}
-
-/// The operand of the sweep's instruction one child position names.
-fn event_bound(event: &AppliedRewrite, child: usize) -> Option<Value> {
-    scalar_operands(&event.instruction)
-        .get(child)
-        .map(|value| (*value).clone())
-}
-
-/// A canonical reduction of Section 8.11, re-derived against this region.
-///
-/// Section 11.6 lets a left-hand `const_like` match only a node already in the
-/// before witness closure, so a reduction whose constant this transaction
-/// derived is not this rule, whatever the sweep called it.
-fn canonical_reduction(
-    event: &AppliedRewrite,
-    matched: &EvpNode,
-    nodes: &[EvpNode],
-    value_classes: &HashMap<u32, u32>,
-    classes: &LocalClasses,
-) -> Option<RewriteOpportunity> {
-    let original = RewriteOpportunity {
-        rule: event.rule,
-        replacement: event.replacement.clone(),
-    };
-    let required_before_constants = match (&event.instruction, event.rule, &event.replacement) {
-        (Inst::Add(_, left, right), ScalarRewrite::AddZero, Replacement::Alias(value))
-        | (Inst::Or(_, left, right), ScalarRewrite::OrZero, Replacement::Alias(value)) => {
-            if value == left {
-                vec![(right, 0)]
-            } else if value == right {
-                vec![(left, 0)]
-            } else {
-                return None;
-            }
-        }
-        (Inst::Mul(_, left, right), ScalarRewrite::MulOne, Replacement::Alias(value)) => {
-            if value == left {
-                vec![(right, 1)]
-            } else if value == right {
-                vec![(left, 1)]
-            } else {
-                return None;
-            }
-        }
-        (Inst::And(_, left, right), ScalarRewrite::AndZero, Replacement::Constant(0)) => {
-            let mut values = Vec::new();
-            if is_constant(left, &event.facts, 0) {
-                values.push((left, 0));
-            }
-            if is_constant(right, &event.facts, 0) {
-                values.push((right, 0));
-            }
-            values
-        }
-        (_, ScalarRewrite::IdentityComparison, _) => {
-            // `icmp.*(?x, ?x)` is a claim about one class, not about two
-            // values the sweep happened to give one name. The sweep matches on
-            // its own rewritten stream, where an earlier alias may already have
-            // replaced one operand by the other; the region is built from
-            // `before.evo`, and there the two operands are whatever classes
-            // they are. A seed whose fact is fully known is still its own
-            // class -- a fact is not a node, and no rule in this profile joins
-            // a class to the constant its fact names -- so the identity has to
-            // be read off the partition rather than off the instruction.
-            let [left, right] = matched.children.as_slice() else {
-                return None;
-            };
-            return (classes.find(*left)? == classes.find(*right)?).then_some(original);
-        }
-        (_, ScalarRewrite::DoubleNegation, Replacement::Alias(value)) => {
-            // `sub(0, sub(0, ?x)) -> ?x` is a claim about the classes of both
-            // zeros, and the sweep reads neither off the partition: it reads
-            // its own constant environment, where a zero this transaction
-            // derived counts the same as one a before witness wrote. Section
-            // 11.6 lets a left-hand `const_like` match only a node already in
-            // the before witness closure, so the outer zero is re-derived here
-            // and the inner subtraction is looked for where the checker looks
-            // for it, in the class the outer subtraction's second child names.
-            let [zero, inner] = matched.children.as_slice() else {
-                return None;
-            };
-            if matched.operation != "sub"
-                || !class_holds_before_constant(nodes, classes, *zero, &matched.sort, 0)
-            {
-                return None;
-            }
-            let aliased = classes.find(*value_classes.get(&value.id)?)?;
-            let inner_class = classes.find(*inner)?;
-            let stated = nodes.iter().any(|node| {
-                node.source == EvpNodeSource::Before
-                    && node.operation == "sub"
-                    && node.sort == matched.sort
-                    && classes.find(node.owner) == Some(inner_class)
-                    && matches!(node.children.as_slice(), [zero, negated]
-                        if class_holds_before_constant(nodes, classes, *zero, &matched.sort, 0)
-                            && classes.find(*negated) == Some(aliased))
-            });
-            return stated.then_some(original);
-        }
-        _ => return None,
-    };
-    required_before_constants
-        .into_iter()
-        .any(|(value, raw)| {
-            class_has_before_constant(value, raw, nodes, value_classes, classes).unwrap_or(false)
-        })
-        .then_some(original)
 }
 
 /// `all_const` over the emitted node stream.
@@ -1436,13 +1255,16 @@ fn fold_rewrite(
     let left = class_constant(nodes, classes, *left_class, &sort)?;
     let right = class_constant(nodes, classes, *right_class, &sort)?;
     let folded = fold_raw(operator, left, right, &operand_ty, &event.result.ty)?;
+    let row = registry::find(registry::operator_name(operator), |when| {
+        matches!(when, Cond::AllConst)
+    })?;
     Some(RegionRewrite {
         opportunity: RewriteOpportunity {
             rule: ScalarRewrite::ConstantFold,
             replacement: Replacement::Constant(folded),
         },
-        rule: fold_rule(operator)?,
-        bindings: operand_bindings(),
+        rule: row.name,
+        bindings: positional(row, matched, classes)?,
         right_hand_variable: None,
         premises: Vec::new(),
     })
@@ -1455,177 +1277,73 @@ fn fact_rewrite(
     classes: &LocalClasses,
     facts: &RegionFacts,
 ) -> Option<RegionRewrite> {
-    let operator = ingest_scalar_inst(&event.instruction).ok()?;
+    let head = registry::operator_name(ingest_scalar_inst(&event.instruction).ok()?);
     let fact = facts.of(classes.find(matched.owner)?, classes)?;
     if fact.is_constant() {
-        // `zext(?a)`, `sext(?a)` and `trunc(?a)` name one variable; every other
-        // fact-driven fold names two.
-        let bindings = match operator {
-            ScalarOperator::ZExt | ScalarOperator::SExt | ScalarOperator::Trunc => {
-                vec![("a", BindingPath::child(LEFT))]
-            }
-            // The registry writes a shift's amount `?k`, not `?b`, and Section
-            // 11.3 requires the binding names to be exactly the rule's own.
-            ScalarOperator::Shl | ScalarOperator::LShr | ScalarOperator::AShr => vec![
-                ("a", BindingPath::child(LEFT)),
-                ("k", BindingPath::child(RIGHT)),
-            ],
-            _ => operand_bindings(),
-        };
+        let row = registry::find(head, |when| matches!(when, Cond::FullyKnown))?;
         return Some(RegionRewrite {
             opportunity: RewriteOpportunity {
                 rule: ScalarRewrite::KnownConst,
                 replacement: Replacement::Constant(fact.value()),
             },
-            rule: known_const_rule(operator)?,
-            bindings,
+            rule: row.name,
+            bindings: positional(row, matched, classes)?,
             right_hand_variable: None,
             premises: vec![PremiseSource::Matched],
         });
     }
-    let [left_class, right_class] = matched.children.as_slice() else {
+    let row = registry::fact_row(head, |at| {
+        facts.of(classes.find(*matched.children.get(at)?)?, classes)
+    })?;
+    let Rhs::Class(kept) = row.rhs else {
         return None;
     };
-    let left_fact = facts.of(*left_class, classes)?;
-    let right_fact = facts.of(*right_class, classes)?;
     let operands = scalar_operands(&event.instruction);
-    let [left, right] = operands.as_slice() else {
+    let (rule, premises) = match row.when {
+        Cond::Covers(mask, value) => (
+            ScalarRewrite::MaskCover,
+            vec![
+                PremiseSource::Variable(mask),
+                PremiseSource::Variable(value),
+            ],
+        ),
+        Cond::KnownZero(zero) => (
+            ScalarRewrite::XorKnownZero,
+            vec![PremiseSource::Variable(zero)],
+        ),
+        _ => return None,
+    };
+    Some(RegionRewrite {
+        opportunity: RewriteOpportunity {
+            rule,
+            replacement: Replacement::Alias((*operands.get(row.position(kept)?)?).clone()),
+        },
+        rule: row.name,
+        bindings: positional(row, matched, classes)?,
+        right_hand_variable: Some(kept),
+        premises,
+    })
+}
+
+/// A left side of variables, bound to the classes at their operand positions.
+fn positional(
+    row: &Rule,
+    matched: &EvpNode,
+    classes: &LocalClasses,
+) -> Option<Vec<(&'static str, u32)>> {
+    let Pat::Op(_, operands) = row.lhs else {
         return None;
     };
-    match operator {
-        ScalarOperator::And if right_fact.covers(left_fact) => Some(cover_rewrite(
-            "p1_220_and_cover_rhs",
-            RIGHT,
-            LEFT,
-            "x",
-            left,
-        )),
-        ScalarOperator::And if left_fact.covers(right_fact) => Some(cover_rewrite(
-            "p1_221_and_cover_lhs",
-            LEFT,
-            RIGHT,
-            "x",
-            right,
-        )),
-        ScalarOperator::Or if right_fact.covers(left_fact) => Some(cover_rewrite(
-            "p1_222_or_cover_rhs",
-            RIGHT,
-            LEFT,
-            "m",
-            right,
-        )),
-        ScalarOperator::Or if left_fact.covers(right_fact) => {
-            Some(cover_rewrite("p1_223_or_cover_lhs", LEFT, RIGHT, "m", left))
-        }
-        ScalarOperator::Xor if right_fact.is_known_zero() => {
-            Some(zero_rewrite("p1_224_xor_known_zero_rhs", LEFT, RIGHT, left))
-        }
-        ScalarOperator::Xor if left_fact.is_known_zero() => Some(zero_rewrite(
-            "p1_225_xor_known_zero_lhs",
-            RIGHT,
-            LEFT,
-            right,
-        )),
-        _ => None,
-    }
-}
-
-/// One `covers` rule: `?m` at child `mask`, `?x` at child `value`, and the
-/// operand the right-hand side names.
-fn cover_rewrite(
-    rule: &'static str,
-    mask: usize,
-    value: usize,
-    right_hand_variable: &'static str,
-    result: &Value,
-) -> RegionRewrite {
-    RegionRewrite {
-        opportunity: RewriteOpportunity {
-            rule: ScalarRewrite::MaskCover,
-            replacement: Replacement::Alias(result.clone()),
-        },
-        rule,
-        bindings: vec![
-            ("m", BindingPath::child(mask)),
-            ("x", BindingPath::child(value)),
-        ],
-        right_hand_variable: Some(right_hand_variable),
-        premises: vec![PremiseSource::Variable("m"), PremiseSource::Variable("x")],
-    }
-}
-
-/// One `known_zero` rule: `?x` at child `kept`, `?z` at child `zero`.
-fn zero_rewrite(rule: &'static str, kept: usize, zero: usize, result: &Value) -> RegionRewrite {
-    RegionRewrite {
-        opportunity: RewriteOpportunity {
-            rule: ScalarRewrite::XorKnownZero,
-            replacement: Replacement::Alias(result.clone()),
-        },
-        rule,
-        bindings: vec![
-            ("x", BindingPath::child(kept)),
-            ("z", BindingPath::child(zero)),
-        ],
-        right_hand_variable: Some("x"),
-        premises: vec![PremiseSource::Variable("z")],
-    }
-}
-
-fn operand_bindings() -> Vec<(&'static str, BindingPath)> {
-    vec![
-        ("a", BindingPath::child(LEFT)),
-        ("b", BindingPath::child(RIGHT)),
-    ]
-}
-
-fn fold_rule(operator: ScalarOperator) -> Option<&'static str> {
-    Some(match operator {
-        ScalarOperator::Add => "p0_100_fold_add",
-        ScalarOperator::Sub => "p0_101_fold_sub",
-        ScalarOperator::Mul => "p0_102_fold_mul",
-        ScalarOperator::And => "p0_103_fold_and",
-        ScalarOperator::Or => "p0_104_fold_or",
-        ScalarOperator::Xor => "p0_105_fold_xor",
-        ScalarOperator::ICmp(CmpOp::Eq) => "p0_106_fold_icmp_eq",
-        ScalarOperator::ICmp(CmpOp::Ne) => "p0_107_fold_icmp_ne",
-        ScalarOperator::ICmp(CmpOp::SLt) => "p0_108_fold_icmp_slt",
-        ScalarOperator::ICmp(CmpOp::SLe) => "p0_109_fold_icmp_sle",
-        ScalarOperator::ICmp(CmpOp::ULt) => "p0_110_fold_icmp_ult",
-        ScalarOperator::ICmp(CmpOp::ULe) => "p0_111_fold_icmp_ule",
-        // The registry gives these no `all_const` fold; their exact value is a
-        // fact, and `known_const_rule` is what states it.
-        ScalarOperator::Const
-        | ScalarOperator::Shl
-        | ScalarOperator::LShr
-        | ScalarOperator::AShr
-        | ScalarOperator::ZExt
-        | ScalarOperator::SExt
-        | ScalarOperator::Trunc => return None,
-    })
-}
-
-fn known_const_rule(operator: ScalarOperator) -> Option<&'static str> {
-    Some(match operator {
-        ScalarOperator::And => "p1_200_known_and",
-        ScalarOperator::Or => "p1_201_known_or",
-        ScalarOperator::Xor => "p1_202_known_xor",
-        ScalarOperator::Add => "p1_203_known_add",
-        ScalarOperator::Sub => "p1_204_known_sub",
-        ScalarOperator::Mul => "p1_205_known_mul",
-        ScalarOperator::ICmp(CmpOp::Eq) => "p1_210_known_icmp_eq",
-        ScalarOperator::ICmp(CmpOp::Ne) => "p1_211_known_icmp_ne",
-        ScalarOperator::ICmp(CmpOp::SLt) => "p1_212_known_icmp_slt",
-        ScalarOperator::ICmp(CmpOp::SLe) => "p1_213_known_icmp_sle",
-        ScalarOperator::ICmp(CmpOp::ULt) => "p1_214_known_icmp_ult",
-        ScalarOperator::ICmp(CmpOp::ULe) => "p1_215_known_icmp_ule",
-        ScalarOperator::Shl => "p1_206_known_shl",
-        ScalarOperator::LShr => "p1_207_known_lshr",
-        ScalarOperator::AShr => "p1_208_known_ashr",
-        ScalarOperator::ZExt => "p1_230_known_zext",
-        ScalarOperator::SExt => "p1_231_known_sext",
-        ScalarOperator::Trunc => "p1_232_known_trunc",
-        ScalarOperator::Const => return None,
-    })
+    let mut bound = operands
+        .iter()
+        .zip(&matched.children)
+        .map(|(operand, child)| match operand {
+            Pat::Var(name) => Some((*name, classes.find(*child)?)),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    bound.sort_unstable();
+    Some(bound)
 }
 
 /// The one constant a class holds of `sort`, if it holds exactly one.
@@ -1758,23 +1476,6 @@ fn node_transfer(node: &EvpNode, facts: &[KnownBits], classes: &LocalClasses) ->
     Some(fact)
 }
 
-fn class_has_before_constant(
-    value: &Value,
-    raw: u64,
-    nodes: &[EvpNode],
-    value_classes: &HashMap<u32, u32>,
-    classes: &LocalClasses,
-) -> Option<bool> {
-    let class = classes.find(*value_classes.get(&value.id)?)?;
-    let raw = mask_raw(raw, &value.ty)?;
-    Some(nodes.iter().any(|node| {
-        node.source == EvpNodeSource::Before
-            && node.operation == "const"
-            && classes.find(node.owner) == Some(class)
-            && matches!(node.attributes.as_slice(), [(name, value)] if name == "value" && *value == raw)
-    }))
-}
-
 fn collect_closure(
     block: &evocc_evoir::Block,
     definitions: &HashMap<u32, usize>,
@@ -1865,17 +1566,6 @@ fn join_duplicates(
 
 /// The Section 11.3 `op_id` an emitting right-hand side writes.
 ///
-/// Only the operators the four emitting rules build are named. A rule that
-/// wrote any other operator would be a rule this producer does not implement,
-/// and answering `None` here is how it says so.
-fn emitted_operation(operator: ScalarOperator) -> Option<&'static str> {
-    match operator {
-        ScalarOperator::Add => Some("add"),
-        ScalarOperator::Shl => Some("shl"),
-        _ => None,
-    }
-}
-
 fn instruction_shape(instruction: &Inst) -> Option<InstructionShape> {
     let operator = ingest_scalar_inst(instruction).ok()?;
     let payload = match instruction {
@@ -1948,34 +1638,25 @@ fn before_node(
 
 /// Only g0 can certify these forms. This does not change P0 ingestion.
 pub(crate) fn guard_instruction(inst: &Inst) -> Option<(&'static str, &'static str, Vec<&Value>)> {
-    let (op, rule, operands) = match inst {
-        Inst::DivisorNonZero(_, a) => ("divisor_nonzero", "g0_001_nonzero", vec![a]),
-        Inst::SignedDivRemNoOverflow(_, a, b) => {
-            ("signed_div_rem_no_overflow", "g0_002_div_rem", vec![a, b])
-        }
-        Inst::SignedAddDefined(_, a, b) => ("signed_add_defined", "g0_003_add", vec![a, b]),
-        Inst::SignedSubDefined(_, a, b) => ("signed_sub_defined", "g0_004_sub", vec![a, b]),
-        Inst::SignedMulDefined(_, a, b) => ("signed_mul_defined", "g0_005_mul", vec![a, b]),
+    let (op, operands) = match inst {
+        Inst::DivisorNonZero(_, a) => ("divisor_nonzero", vec![a]),
+        Inst::SignedDivRemNoOverflow(_, a, b) => ("signed_div_rem_no_overflow", vec![a, b]),
+        Inst::SignedAddDefined(_, a, b) => ("signed_add_defined", vec![a, b]),
+        Inst::SignedSubDefined(_, a, b) => ("signed_sub_defined", vec![a, b]),
+        Inst::SignedMulDefined(_, a, b) => ("signed_mul_defined", vec![a, b]),
         Inst::ShiftCountDefined {
             shifted,
             amount,
             amount_signed,
             ..
-        } => {
+        } => (
             if *amount_signed {
-                (
-                    "shift_count_defined.signed",
-                    "g0_007_signed_count",
-                    vec![shifted, amount],
-                )
+                "shift_count_defined.signed"
             } else {
-                (
-                    "shift_count_defined.unsigned",
-                    "g0_006_unsigned_count",
-                    vec![shifted, amount],
-                )
-            }
-        }
+                "shift_count_defined.unsigned"
+            },
+            vec![shifted, amount],
+        ),
         _ => return None,
     };
     if inst_results(inst).first()?.ty != EvoIRType::Bits(1)
@@ -1988,89 +1669,11 @@ pub(crate) fn guard_instruction(inst: &Inst) -> Option<(&'static str, &'static s
     {
         return None;
     }
-    Some((op, rule, operands))
-}
-
-/// Where the node stream puts one rule variable.
-///
-/// Section 11.3 requires a binding to equal the class a checker derives from
-/// the operation and children of the node the rewrite names, after the merges
-/// recorded before it. A path into that node is therefore the only admissible
-/// description of a variable; an operand of the instruction is not, because a
-/// later replacement in the same witness closure may have remapped it onto a
-/// different class holding an equal constant.
-#[derive(Clone, Copy)]
-struct BindingPath {
-    child: usize,
-    through: Option<Nested>,
-}
-
-/// A left pattern that passes through a second node on the way to a variable.
-///
-/// The whole pattern has to be matched, not just its operator: a class may own
-/// several nodes of the same operation once merges have run, and only the one
-/// whose remaining child holds the constant the pattern writes there is the
-/// node the rule matched. Resolving the variable from any other is a binding
-/// the checker recomputes differently and refuses.
-#[derive(Clone, Copy)]
-struct Nested {
-    operation: &'static str,
-    /// The child of that node the variable names.
-    inner: usize,
-    /// The child the pattern fixes, and the constant it fixes it to.
-    fixed: usize,
-    constant: u64,
+    Some((op, registry::find(op, |_| true)?.name, operands))
 }
 
 const LEFT: usize = 0;
 const RIGHT: usize = 1;
-
-impl BindingPath {
-    const fn child(child: usize) -> Self {
-        Self {
-            child,
-            through: None,
-        }
-    }
-
-    const fn nested(child: usize, through: Nested) -> Self {
-        Self {
-            child,
-            through: Some(through),
-        }
-    }
-}
-
-/// Resolve one variable against the emitted node stream and the partition as it
-/// stands before this rewrite.
-fn binding_class(
-    nodes: &[EvpNode],
-    classes: &LocalClasses,
-    node: u32,
-    path: BindingPath,
-) -> Option<u32> {
-    let named = nodes.get(node as usize)?;
-    let class = classes.find(*named.children.get(path.child)?)?;
-    let Some(nested) = path.through else {
-        return Some(class);
-    };
-    nodes
-        .iter()
-        .filter(|candidate| {
-            candidate.source == EvpNodeSource::Before
-                && candidate.operation == nested.operation
-                && candidate.sort == named.sort
-                && classes.find(candidate.owner) == Some(class)
-        })
-        .find_map(|candidate| {
-            let fixed = *candidate.children.get(nested.fixed)?;
-            if !class_holds_before_constant(nodes, classes, fixed, &candidate.sort, nested.constant)
-            {
-                return None;
-            }
-            classes.find(*candidate.children.get(nested.inner)?)
-        })
-}
 
 /// Whether a class owns a before-witness `const` of `sort` and `raw`.
 fn class_holds_before_constant(
@@ -2090,124 +1693,6 @@ fn class_holds_before_constant(
             && classes.find(node.owner) == Some(root)
             && matches!(node.attributes.as_slice(), [(name, value)] if name == "value" && *value == raw)
     })
-}
-
-fn exact_rule(
-    instruction: &Inst,
-    facts: &HashMap<u32, ScalarFact>,
-    negations: &NegationEnv,
-    opportunity: &RewriteOpportunity,
-) -> Option<(&'static str, Vec<(&'static str, BindingPath)>)> {
-    let x = |child: usize| vec![("x", BindingPath::child(child))];
-    let ab = || {
-        vec![
-            ("a", BindingPath::child(LEFT)),
-            ("b", BindingPath::child(RIGHT)),
-        ]
-    };
-    match (instruction, opportunity.rule, &opportunity.replacement) {
-        (Inst::Add(_, left, right), ScalarRewrite::AddZero, Replacement::Alias(value)) => {
-            if value == left {
-                Some(("p0_001_add_zero_rhs", x(LEFT)))
-            } else if value == right {
-                Some(("p0_002_add_zero_lhs", x(RIGHT)))
-            } else {
-                None
-            }
-        }
-        (Inst::Mul(_, left, right), ScalarRewrite::MulOne, Replacement::Alias(value)) => {
-            if value == left {
-                Some(("p0_003_mul_one_rhs", x(LEFT)))
-            } else if value == right {
-                Some(("p0_004_mul_one_lhs", x(RIGHT)))
-            } else {
-                None
-            }
-        }
-        (Inst::And(_, left, right), ScalarRewrite::AndZero, Replacement::Constant(0)) => {
-            if is_constant(right, facts, 0) {
-                Some(("p0_005_and_zero_rhs", x(LEFT)))
-            } else if is_constant(left, facts, 0) {
-                Some(("p0_006_and_zero_lhs", x(RIGHT)))
-            } else {
-                None
-            }
-        }
-        (Inst::Or(_, left, right), ScalarRewrite::OrZero, Replacement::Alias(value)) => {
-            if value == left {
-                Some(("p0_007_or_zero_rhs", x(LEFT)))
-            } else if value == right {
-                Some(("p0_008_or_zero_lhs", x(RIGHT)))
-            } else {
-                None
-            }
-        }
-        (Inst::Sub(_, _, right), ScalarRewrite::DoubleNegation, Replacement::Alias(value)) => {
-            negations
-                .get(&right.id)
-                .is_some_and(|operand| operand == value)
-                .then(|| {
-                    (
-                        "p0_009_double_neg",
-                        vec![(
-                            "x",
-                            BindingPath::nested(
-                                RIGHT,
-                                Nested {
-                                    operation: "sub",
-                                    inner: RIGHT,
-                                    fixed: LEFT,
-                                    constant: 0,
-                                },
-                            ),
-                        )],
-                    )
-                })
-        }
-        (
-            Inst::ICmp(_, comparison, left, right),
-            ScalarRewrite::IdentityComparison,
-            Replacement::Constant(_),
-        ) if left == right => Some((
-            match comparison {
-                CmpOp::Eq => "p0_010_icmp_eq_self",
-                CmpOp::Ne => "p0_011_icmp_ne_self",
-                CmpOp::SLt => "p0_012_icmp_slt_self",
-                CmpOp::SLe => "p0_013_icmp_sle_self",
-                CmpOp::ULt => "p0_014_icmp_ult_self",
-                CmpOp::ULe => "p0_015_icmp_ule_self",
-            },
-            x(LEFT),
-        )),
-        (instruction, ScalarRewrite::ConstantFold, Replacement::Constant(_)) => {
-            let operands = scalar_operands(instruction);
-            let [_left, _right] = operands.as_slice() else {
-                return None;
-            };
-            let rule = match instruction {
-                Inst::Add(..) => "p0_100_fold_add",
-                Inst::Sub(..) => "p0_101_fold_sub",
-                Inst::Mul(..) => "p0_102_fold_mul",
-                Inst::And(..) => "p0_103_fold_and",
-                Inst::Or(..) => "p0_104_fold_or",
-                Inst::Xor(..) => "p0_105_fold_xor",
-                Inst::ICmp(_, CmpOp::Eq, ..) => "p0_106_fold_icmp_eq",
-                Inst::ICmp(_, CmpOp::Ne, ..) => "p0_107_fold_icmp_ne",
-                Inst::ICmp(_, CmpOp::SLt, ..) => "p0_108_fold_icmp_slt",
-                Inst::ICmp(_, CmpOp::SLe, ..) => "p0_109_fold_icmp_sle",
-                Inst::ICmp(_, CmpOp::ULt, ..) => "p0_110_fold_icmp_ult",
-                Inst::ICmp(_, CmpOp::ULe, ..) => "p0_111_fold_icmp_ule",
-                _ => return None,
-            };
-            Some((rule, ab()))
-        }
-        _ => None,
-    }
-}
-
-fn is_constant(value: &Value, facts: &HashMap<u32, ScalarFact>, raw: u64) -> bool {
-    matches!(facts.get(&value.id), Some(ScalarFact::Constant { raw: actual, ty })
-        if ty == &value.ty && mask_raw(raw, ty) == Some(*actual))
 }
 
 enum SelectedSource {

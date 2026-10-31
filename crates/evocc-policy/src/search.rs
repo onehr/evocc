@@ -70,7 +70,7 @@ pub const SEARCHED_WEIGHTS: OperatorWeights =
 pub fn searched_policy(weights: OperatorWeights) -> ExtractionPolicy {
     ExtractionPolicy::new(
         SEARCHED_POLICY_NAME,
-        RegistryCeiling::V4,
+        RegistryCeiling::DEFAULT,
         CostFunction::Vector(weights),
         SchedulePolicy::default(),
     )

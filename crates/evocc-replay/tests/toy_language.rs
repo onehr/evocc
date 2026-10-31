@@ -457,6 +457,39 @@ fn congruent(with_add_zero: bool) -> (EvpRegion, Manifest) {
     region(&CONGRUENT, 6, events, &[(6, Pick(6))], 6)
 }
 
+/// `x * 2 * 2 * ...` with `levels` products. `mul_two` makes each product the sum of the previous
+/// class with itself, so the node that the extraction emits at one level uses the class of the
+/// level before it twice.
+fn doublings(levels: usize) -> (Vec<Line>, (EvpRegion, Manifest)) {
+    let mut program = vec![Line::Input, Line::Num(2)];
+    program.extend(
+        (0..levels).map(|level| Line::Op("mul", if level == 0 { 0 } else { level + 1 }, 1)),
+    );
+    let levels32 = u32::try_from(levels).unwrap();
+    let mut events = vec![before(0, 1, "const", Some(2), &[])];
+    for level in 0..levels32 {
+        let previous = if level == 0 { 0 } else { level + 1 };
+        events.push(before(level + 1, level + 2, "mul", None, &[previous, 1]));
+    }
+    let mut extractions = vec![(0, Seed(0))];
+    for level in 0..levels32 {
+        let previous = if level == 0 { 0 } else { level + 1 };
+        let (node, owner) = (levels32 + 1 + level, levels32 + 2 + level);
+        events.push(derived(node, owner, "add", None, &[previous, previous]));
+        events.push(rewrite(
+            "mul_two",
+            level + 2,
+            owner,
+            level + 1,
+            Named(node),
+            &[("x", previous)],
+        ));
+        extractions.push((level + 2, Pick(node)));
+    }
+    let certificate = region(&program, levels + 1, events, &extractions, levels32 + 1);
+    (program, certificate)
+}
+
 fn derived_const(node: u32, owner: u32, value: u64) -> Choice {
     Choice::Fresh(EvpNode {
         node,
@@ -515,6 +548,18 @@ fn a_congruence_lets_a_later_rewrite_fire() {
         replacement.selections,
         [selection(6, derived_const(6, 7, 0))]
     );
+}
+
+#[test]
+fn an_extraction_is_not_judged_by_its_cost() {
+    // The cost of level `n` is twice the cost of level `n - 1` plus one: at 70 levels it needs more
+    // than 64 bits. The crate judges no cost, so that number must not decide the verdict.
+    for levels in [1, 3, 70] {
+        let (program, certificate) = doublings(levels);
+        let replacement = only(check(&Nat::v1(&program), &certificate).unwrap());
+        assert_eq!(replacement.selections.len(), levels + 1);
+        assert_eq!(replacement.root_class, u32::try_from(levels).unwrap() + 1);
+    }
 }
 
 fn rejected(language: &Nat, certificate: &(EvpRegion, Manifest), reason: &str) {

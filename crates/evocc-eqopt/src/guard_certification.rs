@@ -101,15 +101,15 @@ pub(super) fn optimize(
         report.fell_back = true;
         report.internal_error = Some("guard root splice failed validation".to_owned());
         let mut zero = zero_transaction(module, input, report);
-        zero.outcome.certificate.registry_name = GUARD_REGISTRY.to_owned();
-        zero.outcome.certificate.registry_digest = GUARD_DIGEST.to_owned();
+        zero.outcome.certificate.registry_name = RegistryCeiling::GuardV1.name().to_owned();
+        zero.outcome.certificate.registry_digest = RegistryCeiling::GuardV1.digest().to_owned();
         zero.outcome.report.proof_authority = ProofAuthority::Reviewed {
-            registry: GUARD_REGISTRY,
+            registry: RegistryCeiling::GuardV1.name(),
         };
         return zero;
     };
     report.proof_authority = ProofAuthority::Reviewed {
-        registry: GUARD_REGISTRY,
+        registry: RegistryCeiling::GuardV1.name(),
     };
     report.regions_admitted = regions.len();
     report.graph_nodes = proof_nodes;
@@ -125,8 +125,8 @@ pub(super) fn optimize(
         .count();
     let certificate = EvpCertificate {
         version: EvpVersion::Evp2,
-        registry_name: GUARD_REGISTRY.to_owned(),
-        registry_digest: GUARD_DIGEST.to_owned(),
+        registry_name: RegistryCeiling::GuardV1.name().to_owned(),
+        registry_digest: RegistryCeiling::GuardV1.digest().to_owned(),
         input_digest: sha256_hex(input.as_bytes()),
         output_digest: sha256_hex(render_target_module(&output, target).as_bytes()),
         budget: Some(scheduler_record(&regions, report.budget_exhausted)),
@@ -335,7 +335,7 @@ fn build(
             instruction: instruction.clone(),
             facts: HashMap::new(),
             twin: None,
-            negations: HashMap::new(),
+            definitions: HashMap::new(),
             known,
             rule: ScalarRewrite::GuardKnownTrue,
             replacement: Replacement::Constant(1),

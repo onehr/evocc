@@ -27,31 +27,62 @@ SPEC = (ROOT / "spec" / "evoir.md").read_text(encoding="utf-8")
 
 
 class ExtractionTest(unittest.TestCase):
-    def test_the_block_hashes_to_the_digest_the_specification_prints(self):
+    def test_the_blocks_of_a_family_hash_to_the_digest_the_specification_prints(self):
         import hashlib
 
-        block, stated = gen.extract_block(SPEC, "p0.scalar.v4")
-        self.assertEqual(hashlib.sha256(block.encode("utf-8")).hexdigest(), stated)
+        text, stated = gen.extract_registry(SPEC, "p0.scalar.v4")
+        self.assertEqual(hashlib.sha256(text.encode("utf-8")).hexdigest(), stated)
 
     def test_every_reviewed_registry_of_the_specification_hashes(self):
         import hashlib
 
-        for name in ["p0.scalar.v1", "p0.scalar.v2", "p0.scalar.v3", "p0.scalar.v4", "g0.ub.v1"]:
-            block, stated = gen.extract_block(SPEC, name)
+        names = gen.printed_registries(SPEC)
+        self.assertIn("p0.scalar.v1", names)
+        self.assertIn("g0.ub.v1", names)
+        for name in names:
+            text, stated = gen.extract_registry(SPEC, name)
             self.assertEqual(
-                hashlib.sha256(block.encode("utf-8")).hexdigest(),
+                hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 stated,
                 f"{name} does not hash to its stated digest",
             )
 
+    def test_a_block_prints_only_the_rules_its_revision_adds(self):
+        previous = ""
+        for name in gen.registry_chain("p0.scalar.v4"):
+            block, _ = gen.extract_block(SPEC, name)
+            text, _ = gen.extract_registry(SPEC, name)
+            self.assertEqual(text, previous + block)
+            previous = text
+
     def test_an_unprinted_registry_is_refused(self):
         with self.assertRaises(gen.RegistryError):
-            gen.extract_block(SPEC, "p0.scalar.v9")
+            gen.extract_registry(SPEC, "p0.scalar.v99")
+
+    def test_the_default_registry_is_the_widest_printed_revision(self):
+        revisions = [n for n in gen.printed_registries(SPEC) if n.startswith("p0.scalar.v")]
+        widest = f"p0.scalar.v{len(revisions)}"
+        self.assertEqual(revisions[-1], widest)
+        self.assertEqual(
+            gen.choose_registries(SPEC, None, None),
+            (widest, f"p0.scalar.v{len(revisions) - 1}"),
+        )
+        self.assertEqual(
+            gen.choose_registries(SPEC, "g0.ub.v1", None), ("g0.ub.v1", "g0.ub.v1")
+        )
+
+    def test_a_family_is_the_revisions_up_to_the_named_one(self):
+        self.assertEqual(
+            gen.registry_chain("p0.scalar.v3"),
+            ["p0.scalar.v1", "p0.scalar.v2", "p0.scalar.v3"],
+        )
+        self.assertEqual(gen.registry_chain("g0.ub.v1"), ["g0.ub.v1"])
+        self.assertEqual(gen.registry_chain("p0.test"), ["p0.test"])
 
 
 class RoundTripTest(unittest.TestCase):
     def test_independent_guard_registry_has_only_the_seven_approved_forms(self):
-        block, digest = gen.extract_block(SPEC,"g0.ub.v1")
+        block, digest = gen.extract_registry(SPEC, "g0.ub.v1")
         rules = [gen.parse_rule(line) for line in block.splitlines()]
         self.assertEqual(len(rules),7)
         self.assertEqual("".join(rule.render()+"\n" for rule in rules),block)
@@ -61,11 +92,13 @@ class RoundTripTest(unittest.TestCase):
             gen.parse_rule("g0_008 signed_shl_defined(?a,?k) => known_const when fully_known")
 
     def test_the_decoded_rules_render_back_to_the_block(self):
-        block, _ = gen.extract_block(SPEC, "p0.scalar.v4")
-        lines = [line for line in block.split("\n") if line]
-        self.assertEqual(len(lines), 55)
-        rendered = "".join(gen.parse_rule(line).render() + "\n" for line in lines)
-        self.assertEqual(rendered, block)
+        for name in gen.printed_registries(SPEC):
+            block, _ = gen.extract_registry(SPEC, name)
+            lines = [line for line in block.split("\n") if line]
+            ids = [line.split(" ", 1)[0] for line in lines]
+            self.assertEqual(len(ids), len(set(ids)), f"{name} repeats a rule id")
+            rendered = "".join(gen.parse_rule(line).render() + "\n" for line in lines)
+            self.assertEqual(rendered, block, name)
 
     def test_each_rule_shape_survives_the_round_trip(self):
         samples = [
@@ -118,30 +151,31 @@ def digest_of(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def synthetic_spec(prev: str, later: str, prev_digest=None, later_digest=None) -> str:
-    """A specification printing two reviewed registries, in the shape Section
-    11.6 uses."""
+def synthetic_spec(*registries, stated=None) -> str:
+    """A specification printing reviewed registries in the shape Section 11.6
+    uses.  Each entry is a name, the block printed (the rules its revision
+    adds) and the bytes its digest covers (the blocks of its family up to it).
+    `stated` replaces a digest by name."""
 
-    def block(name: str, body: str, stated: str) -> str:
-        return (
+    out = ""
+    for name, body, covered in registries:
+        digest = (stated or {}).get(name) or digest_of(covered)
+        out += (
             "**Reviewed registry `"
             + name
             + "`.** Its digest is `"
-            + stated
-            + "`, computed as for the earlier registries:\n\n```text\n"
+            + digest
+            + "`:\n\n```text\n"
             + body
             + "```\n\n"
         )
-
-    return block("p0.test.prev", prev, prev_digest or digest_of(prev)) + block(
-        "p0.test", later, later_digest or digest_of(later)
-    )
+    return out
 
 
 class DigestGuardTest(unittest.TestCase):
     """A block whose bytes were changed must stop the generator."""
 
-    def run_generator(self, spec_text: str, out: Path) -> int:
+    def run_generator(self, spec_text: str, out: Path, registry="p0.test.v2", prefix="p0.test.v1") -> int:
         """The generator prints its refusal, which is the point; the test log
         should not read as if the refusal were the test failing."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,9 +188,9 @@ class DigestGuardTest(unittest.TestCase):
                         "--spec",
                         str(spec_path),
                         "--registry",
-                        "p0.test",
+                        registry,
                         "--prefix-registry",
-                        "p0.test.prev",
+                        prefix,
                         "--out",
                         str(out),
                     ]
@@ -165,9 +199,12 @@ class DigestGuardTest(unittest.TestCase):
             return code
 
     def test_a_changed_rule_stops_the_generator(self):
-        later = FIRST + SECOND
-        tampered = later.replace("const_like(?x,0)", "const_like(?x,1)")
-        text = synthetic_spec(FIRST, tampered, later_digest=digest_of(later))
+        tampered = SECOND.replace("const_like(?x,0)", "const_like(?x,1)")
+        text = synthetic_spec(
+            ("p0.test.v1", FIRST, FIRST),
+            ("p0.test.v2", tampered, FIRST + tampered),
+            stated={"p0.test.v2": digest_of(FIRST + SECOND)},
+        )
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "Registry.lean"
             self.assertEqual(self.run_generator(text, out), 2)
@@ -175,23 +212,30 @@ class DigestGuardTest(unittest.TestCase):
             self.assertIn("digest mismatch", self.said)
 
     def test_an_earlier_registry_that_is_not_a_prefix_stops_the_generator(self):
-        text = synthetic_spec(SECOND, FIRST + SECOND)
+        text = synthetic_spec(
+            ("p0.test.v1", FIRST, FIRST),
+            ("p0.test.v2", SECOND, FIRST + SECOND),
+            ("p0.other.v1", SECOND, SECOND),
+        )
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "Registry.lean"
-            self.assertEqual(self.run_generator(text, out), 2)
+            self.assertEqual(self.run_generator(text, out, prefix="p0.other.v1"), 2)
             self.assertFalse(out.exists())
             self.assertIn("not a byte prefix", self.said)
 
     def test_a_matching_block_is_written(self):
-        text = synthetic_spec(FIRST, FIRST + SECOND)
+        text = synthetic_spec(
+            ("p0.test.v1", FIRST, FIRST), ("p0.test.v2", SECOND, FIRST + SECOND)
+        )
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "Registry.lean"
             self.assertEqual(self.run_generator(text, out), 0)
             written = out.read_text(encoding="utf-8")
         self.assertIn("def rule_p0_001_add_zero_rhs : Rule :=", written)
+        self.assertIn("def rule_p0_002_add_zero_lhs : Rule :=", written)
         self.assertIn('.bin .add false (.var "x") (.constLike "x" 0)', written)
         self.assertIn("def registry : List Rule :=", written)
-        self.assertIn('def registryPrefixName : String := "p0.test.prev"', written)
+        self.assertIn('def registryPrefixName : String := "p0.test.v1"', written)
         self.assertIn("def registryPrefixCount : Nat := 1", written)
         self.assertNotIn("theorem", written)
         self.assertNotIn("Prop", written)
@@ -218,8 +262,6 @@ class GeneratedFileTest(unittest.TestCase):
             [
                 "--spec",
                 str(ROOT / "spec" / "evoir.md"),
-                "--registry",
-                "p0.scalar.v4",
                 "--out",
                 str(ROOT / "lean" / "EvoIR" / "Registry.lean"),
                 "--check",

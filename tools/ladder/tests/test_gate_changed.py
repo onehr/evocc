@@ -15,7 +15,7 @@ GATE = Path(__file__).resolve().parents[2] / "gate-changed.sh"
 
 class ChangedGateTest(unittest.TestCase):
     def run_gate(self, changed="", status="", fail_test=False, sources=None, full=False, extra=(),
-                 generator_exit=0, size_exit=0):
+                 generator_exit=0, size_exit=0, registry_exit=0):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "tools").mkdir()
@@ -31,6 +31,12 @@ class ChangedGateTest(unittest.TestCase):
                 "assert sys.argv[1:] == ['--check']\n"
                 "print('generated-target-checked')\n"
                 f"sys.exit({generator_exit})\n"
+            )
+            (root / "tools/registry_to_rust.py").write_text(
+                "import sys\n"
+                "assert sys.argv[1:] == ['--check']\n"
+                "print('registry-table-checked')\n"
+                f"sys.exit({registry_exit})\n"
             )
             (root / "tools/check-spec-pins.py").write_text(
                 "import sys\n"
@@ -107,6 +113,21 @@ class ChangedGateTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 9, result.stdout + result.stderr)
                 self.assertIn("generated-target-checked", result.stdout)
                 self.assertEqual(calls, [])
+
+    def test_a_stale_producer_rule_table_fails_before_any_cargo_gate(self):
+        for full in (True, False):
+            with self.subTest(full=full):
+                result, calls = self.run_gate(full=full, registry_exit=7,
+                                              changed="crates/leaf/src/lib.rs")
+                self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+                self.assertIn("registry-table-checked", result.stdout)
+                self.assertEqual(calls, [])
+
+    def test_the_producer_rule_table_is_checked_even_without_a_cargo_change(self):
+        result, calls = self.run_gate(changed="docs/evidence.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("registry-table-checked", result.stdout)
+        self.assertEqual(calls, [])
 
     def test_generated_target_facts_are_checked_even_without_a_cargo_change(self):
         result, calls = self.run_gate(changed="docs/evidence.md")

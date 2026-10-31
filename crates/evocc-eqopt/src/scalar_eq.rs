@@ -12,6 +12,7 @@ use evocc_evoir::{inst_results, CmpOp, Inst, Module, Value};
 
 use crate::eligibility::Admission;
 use crate::known_bits::{Comparison, KnownBits};
+use crate::registry::{self, Cond, Rhs};
 use crate::seed_facts::SeedFacts;
 
 pub(crate) use evocc_evoir::{remap_inst_uses, resolve_alias};
@@ -148,12 +149,10 @@ impl Default for ScalarEqBudget {
 /// P0 rule identity recorded alongside every independently replayable proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScalarRewrite {
-    AddZero,
-    MulOne,
-    AndZero,
-    OrZero,
-    DoubleNegation,
-    IdentityComparison,
+    /// A row of the `when true` or `width_min` tier, by its index in the table of
+    /// `registry_table.rs`: an identity, a constant, a truth value or an emitting
+    /// right-hand side.
+    Row(u16),
     ConstantFold,
     /// A class whose every bit the analysis knows, replaced by that constant.
     KnownConst,
@@ -161,13 +160,6 @@ pub enum ScalarRewrite {
     MaskCover,
     /// `xor` against an operand every bit of which is known zero.
     XorKnownZero,
-    /// `mul(?x, 2)` in either operand order, rewritten to `add(?x, ?x)`.
-    /// The first rule whose right-hand side emits an instruction.
-    DoubleByAddition,
-    /// `add(?x, ?x)`, rewritten to `shl(?x, 1)`.
-    DoubleByShift,
-    /// `shl(?x, 1)`, rewritten to `add(?x, ?x)`.
-    ShiftedDoubleByAddition,
     /// Not a rule at all: the instruction is an earlier one's structural
     /// duplicate, and Section 7.4 makes the two one value. What justifies the
     /// replacement is the congruence the region records, not a rewrite.
@@ -179,21 +171,13 @@ pub enum ScalarRewrite {
 impl ScalarRewrite {
     const fn rule_id(self) -> u32 {
         match self {
-            Self::AddZero => 1,
-            Self::MulOne => 2,
-            Self::AndZero => 3,
-            Self::OrZero => 4,
-            Self::DoubleNegation => 5,
-            Self::IdentityComparison => 6,
             Self::ConstantFold => 7,
             Self::KnownConst => 8,
             Self::MaskCover => 9,
             Self::XorKnownZero => 10,
             Self::Congruent => 11,
-            Self::DoubleByAddition => 12,
-            Self::DoubleByShift => 13,
-            Self::ShiftedDoubleByAddition => 14,
             Self::GuardKnownTrue => 15,
+            Self::Row(index) => 1_000 + index as u32,
         }
     }
 }
@@ -311,15 +295,16 @@ pub(crate) enum ScalarFact {
     Constant { raw: u64, ty: EvoIRType },
 }
 
-/// Which value each `sub(0, %v)` negates.
+/// The instruction that defines each value some pattern nests.
 ///
-/// Kept beside the constant environment rather than inside it because a
-/// negation of a constant is both facts at once: `-(-3)` is `3`, and the
-/// double-negation rule of the reviewed registry matches on the shape while
+/// A left side such as `sub(0, sub(0, ?x))` matches through the definition of
+/// its second operand. The sweep keeps these beside the constant environment
+/// because a negation of a constant is both facts at once: `-(-3)` is `3`, and
+/// the double-negation rule of the reviewed registry matches on the shape while
 /// the fold matches on the value. Recording only the value would make the rule
 /// unreachable wherever the inner negation happens to fold, which is exactly
 /// where a C front end writes it.
-pub(crate) type NegationEnv = HashMap<u32, Value>;
+pub(crate) type Definitions = HashMap<u32, Inst>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Replacement {
@@ -375,7 +360,7 @@ pub(crate) struct AppliedRewrite {
     /// Carried so the re-derivation can check Section 7.4 for itself instead of
     /// taking the sweep's word that two instructions were the same node.
     pub(crate) twin: Option<Inst>,
-    pub(crate) negations: NegationEnv,
+    pub(crate) definitions: Definitions,
     /// What Section 8.10 knew about each value's bits where the rewrite was
     /// selected. Recorded beside `facts` rather than folded into it because the
     /// two answer different questions: one names constants the block wrote,
@@ -432,10 +417,14 @@ impl AppliedRewrite {
         instantiates(rewrite_opportunity(
             &self.instruction,
             &self.facts,
-            &self.negations,
+            &self.definitions,
         )) || instantiates(constant_fold(&self.instruction, &self.facts))
             || instantiates(fact_driven_opportunity(&self.instruction, &self.known))
-            || instantiates(emitting_opportunity(&self.instruction, &self.facts))
+            || instantiates(emitting_opportunity(
+                &self.instruction,
+                &self.facts,
+                &self.definitions,
+            ))
     }
 }
 
@@ -571,7 +560,7 @@ pub(crate) fn optimize_scalar_module_with_events(
             let mut congruent: HashMap<(ScalarOperator, EvoIRType, Vec<u32>), (Value, Inst)> =
                 HashMap::new();
             let mut facts = HashMap::new();
-            let mut negations = NegationEnv::new();
+            let mut definitions = Definitions::new();
             // A block argument is no longer opaque: it carries what every
             // edge into this block agrees on.
             let mut known = seed_facts.arguments_of(&original.functions[index].blocks[block_index]);
@@ -600,10 +589,10 @@ pub(crate) fn optimize_scalar_module_with_events(
                 // Section 8.11 runs the tiers in order, so a canonical
                 // reduction or a fold is preferred and the fact-driven rules
                 // answer only what neither could.
-                record_negation(&inst, &facts, &mut negations);
-                let opportunity = rewrite_opportunity(&inst, &facts, &negations)
+                record_definition(&inst, &mut definitions);
+                let opportunity = rewrite_opportunity(&inst, &facts, &definitions)
                     .or_else(|| fact_driven_opportunity(&inst, &known))
-                    .or_else(|| emitting_opportunity(&inst, &facts));
+                    .or_else(|| emitting_opportunity(&inst, &facts, &definitions));
                 let shape = scalar_result(&inst).cloned().map(|result| {
                     (
                         result.clone(),
@@ -647,7 +636,7 @@ pub(crate) fn optimize_scalar_module_with_events(
                         instruction: inst.clone(),
                         facts: facts.clone(),
                         twin: Some(twin_instruction),
-                        negations: negations.clone(),
+                        definitions: definitions.clone(),
                         known: known.clone(),
                         rule: ScalarRewrite::Congruent,
                         replacement: Replacement::Alias(twin),
@@ -752,7 +741,7 @@ pub(crate) fn optimize_scalar_module_with_events(
                     instruction: inst,
                     facts: facts.clone(),
                     twin: None,
-                    negations: negations.clone(),
+                    definitions: definitions.clone(),
                     known: known.clone(),
                     rule: opportunity
                         .expect("receipt requires a rewrite opportunity")
@@ -1009,176 +998,45 @@ pub(crate) fn fact_driven_opportunity(inst: &Inst, known: &KnownEnv) -> Option<R
     if fact.is_constant() {
         return constant(ScalarRewrite::KnownConst, fact.value());
     }
-    match inst {
-        Inst::And(_, left, right) => {
-            let (left_fact, right_fact) = (known_of(left, known)?, known_of(right, known)?);
-            if right_fact.covers(left_fact) {
-                alias(ScalarRewrite::MaskCover, left)
-            } else if left_fact.covers(right_fact) {
-                alias(ScalarRewrite::MaskCover, right)
-            } else {
-                None
-            }
-        }
-        Inst::Or(_, left, right) => {
-            let (left_fact, right_fact) = (known_of(left, known)?, known_of(right, known)?);
-            if right_fact.covers(left_fact) {
-                alias(ScalarRewrite::MaskCover, right)
-            } else if left_fact.covers(right_fact) {
-                alias(ScalarRewrite::MaskCover, left)
-            } else {
-                None
-            }
-        }
-        Inst::Xor(_, left, right) => {
-            if known_of(right, known)?.is_known_zero() {
-                alias(ScalarRewrite::XorKnownZero, left)
-            } else if known_of(left, known)?.is_known_zero() {
-                alias(ScalarRewrite::XorKnownZero, right)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
+    let operands = scalar_operands(inst);
+    let row = registry::fact_row(
+        registry::operator_name(ingest_scalar_inst(inst).ok()?),
+        |at| known_of(operands.get(at)?, known),
+    )?;
+    let Rhs::Class(kept) = row.rhs else {
+        return None;
+    };
+    let rule = match row.when {
+        Cond::Covers(..) => ScalarRewrite::MaskCover,
+        _ => ScalarRewrite::XorKnownZero,
+    };
+    alias(rule, operands.get(row.position(kept)?)?)
 }
 
+/// The `when true` rows of the registry, then the folds: Section 8.11 runs the
+/// tiers in order, and within a tier the first row in registry order wins.
 pub(crate) fn rewrite_opportunity(
     inst: &Inst,
     facts: &HashMap<u32, ScalarFact>,
-    negations: &NegationEnv,
+    definitions: &Definitions,
 ) -> Option<RewriteOpportunity> {
-    match inst {
-        Inst::Add(_, left, right) => {
-            if is_constant(right, facts, 0) {
-                alias(ScalarRewrite::AddZero, left)
-            } else if is_constant(left, facts, 0) {
-                alias(ScalarRewrite::AddZero, right)
-            } else {
-                constant_fold(inst, facts)
-            }
-        }
-        Inst::Mul(_, left, right) => {
-            if is_constant(right, facts, 1) {
-                alias(ScalarRewrite::MulOne, left)
-            } else if is_constant(left, facts, 1) {
-                alias(ScalarRewrite::MulOne, right)
-            } else {
-                constant_fold(inst, facts)
-            }
-        }
-        Inst::And(_, left, right) => {
-            if is_constant(left, facts, 0) || is_constant(right, facts, 0) {
-                constant(ScalarRewrite::AndZero, 0)
-            } else {
-                constant_fold(inst, facts)
-            }
-        }
-        Inst::Or(_, left, right) => {
-            if is_constant(right, facts, 0) {
-                alias(ScalarRewrite::OrZero, left)
-            } else if is_constant(left, facts, 0) {
-                alias(ScalarRewrite::OrZero, right)
-            } else {
-                constant_fold(inst, facts)
-            }
-        }
-        Inst::Sub(_, left, right) if is_constant(left, facts, 0) => {
-            if let Some(operand) = negations.get(&right.id) {
-                alias(ScalarRewrite::DoubleNegation, operand)
-            } else {
-                constant_fold(inst, facts)
-            }
-        }
-        Inst::ICmp(_, comparison, left, right) if left == right => {
-            let raw = u64::from(matches!(comparison, CmpOp::Eq | CmpOp::SLe | CmpOp::ULe));
-            constant(ScalarRewrite::IdentityComparison, raw)
-        }
-        _ => constant_fold(inst, facts),
-    }
+    registry::fire(inst, facts, definitions, |when| matches!(when, Cond::True))
+        .or_else(|| constant_fold(inst, facts))
 }
 
-/// The emitting rules of `p0.scalar.v4`, applied after every earlier tier.
+/// The emitting rows, applied after every earlier tier.
 ///
 /// Section 11.6 fixes the order: within a tier the producer applies the first
-/// applicable rule in registry order, and these four are printed after every
+/// applicable rule in registry order, and these rows are printed after every
 /// canonical reduction, every `all_const` fold and every fact-driven rule. A
 /// `mul(?x, 2)` whose `?x` is itself constant is therefore folded, not doubled.
-///
-/// `width_min(?x, 2)` holds when the sort of `?x` is `bits<N>` with `N >= 2`.
-/// It reads no class and records no premise, which is why these rules sit in a
-/// registry revision without being Tier B rules.
 pub(crate) fn emitting_opportunity(
     inst: &Inst,
     facts: &HashMap<u32, ScalarFact>,
+    definitions: &Definitions,
 ) -> Option<RewriteOpportunity> {
-    match inst {
-        Inst::Mul(_, left, right) => {
-            let doubled = if is_constant(right, facts, 2) {
-                left
-            } else if is_constant(left, facts, 2) {
-                right
-            } else {
-                return None;
-            };
-            emit(
-                ScalarRewrite::DoubleByAddition,
-                ScalarOperator::Add,
-                doubled,
-                vec![
-                    EmittedOperand::Bound(doubled.clone()),
-                    EmittedOperand::Bound(doubled.clone()),
-                ],
-            )
-        }
-        Inst::Add(_, left, right) if left == right => emit(
-            ScalarRewrite::DoubleByShift,
-            ScalarOperator::Shl,
-            left,
-            vec![
-                EmittedOperand::Bound(left.clone()),
-                EmittedOperand::Constant(1),
-            ],
-        ),
-        // `shl(?x, const_like(?x, 1))` fixes the amount's sort to the shifted
-        // value's own sort. A shift by a one of some other width is a different
-        // left pattern and this rule does not state it.
-        Inst::Shl(_, shifted, amount)
-            if amount.ty == shifted.ty && is_constant(amount, facts, 1) =>
-        {
-            emit(
-                ScalarRewrite::ShiftedDoubleByAddition,
-                ScalarOperator::Add,
-                shifted,
-                vec![
-                    EmittedOperand::Bound(shifted.clone()),
-                    EmittedOperand::Bound(shifted.clone()),
-                ],
-            )
-        }
-        _ => None,
-    }
-}
-
-/// `width_min(?x, 2)` and the emitted term, or nothing.
-fn emit(
-    rule: ScalarRewrite,
-    operator: ScalarOperator,
-    bound: &Value,
-    operands: Vec<EmittedOperand>,
-) -> Option<RewriteOpportunity> {
-    // `width_min(?x, 2)` reads the sort of `?x`, and a value outside this
-    // profile's `bits<N>` bound has no sort the rule can read.
-    if scalar_width(&bound.ty).is_none_or(|width| width < 2) {
-        return None;
-    }
-    Some(RewriteOpportunity {
-        rule,
-        replacement: Replacement::Emit(Emitted {
-            operator,
-            result_ty: bound.ty.clone(),
-            operands,
-        }),
+    registry::fire(inst, facts, definitions, |when| {
+        matches!(when, Cond::WidthMin(..))
     })
 }
 
@@ -1298,20 +1156,17 @@ pub(crate) fn record_fact(inst: &Inst, facts: &mut HashMap<u32, ScalarFact>) {
     }
 }
 
-/// Record the shape of one instruction before any replacement takes its place.
-pub(crate) fn record_negation(
-    inst: &Inst,
-    facts: &HashMap<u32, ScalarFact>,
-    negations: &mut NegationEnv,
-) {
-    if let Inst::Sub(result, left, right) = inst {
-        if is_constant(left, facts, 0) {
-            negations.insert(result.id, right.clone());
+/// Record an instruction before any replacement takes its place, when some
+/// pattern nests its operation.
+pub(crate) fn record_definition(inst: &Inst, definitions: &mut Definitions) {
+    if let (Some(result), Ok(operator)) = (scalar_result(inst), ingest_scalar_inst(inst)) {
+        if registry::is_nested(registry::operator_name(operator)) {
+            definitions.insert(result.id, inst.clone());
         }
     }
 }
 
-fn is_constant(value: &Value, facts: &HashMap<u32, ScalarFact>, expected: u64) -> bool {
+pub(crate) fn is_constant(value: &Value, facts: &HashMap<u32, ScalarFact>, expected: u64) -> bool {
     mask_raw(expected, &value.ty)
         .is_some_and(|expected| constant_raw(value, facts) == Some(expected))
 }

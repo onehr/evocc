@@ -31,7 +31,7 @@ must keep their shape:
 
 | Part | Reader |
 |---|---|
-| Rule registries `p0.scalar.v1` to `p0.scalar.v4` and `g0.ub.v1` (Section 11.6) | Byte-pinned by the SHA-256 digest printed beside each block; `crates/evocc-eqopt/tests/registry_digests.rs`, `tools/lean/registry_to_lean.py`, `tools/lean/audit.py` |
+| Rule registries (Section 11.6) | Byte-pinned by the SHA-256 digest printed beside each block; `crates/evocc-eqopt/tests/registry_digests.rs`, `tools/registry_to_rust.py`, `tools/lean/registry_to_lean.py`, `tools/lean/audit.py` |
 | Diagnostic table (Section 6.3) | `crates/evocc/build.rs`, `crates/evocc/tests/explain_pages.rs`, `crates/evocc/tests/check_product.rs` |
 | Grammar productions and shape blocks (Sections 9.3, 9.3.1, 9.3.2) | `crates/evocc-evoir/tests/spec_grammar_contract.rs`, `tools/check-textual-grammar.py` |
 | Revision line of this header | `tools/check-spec-pins.py`, `tools/render-status.py`, `tools/lean/audit.py` |
@@ -8665,8 +8665,8 @@ exit non-zero for reasons outside this table.
 
 The Cargo test
 `crates/evocc-proofcheck/tests/normal_dependencies.rs` reads Cargo's normal-edge
-dependency closure of `evocc-proofcheck`, `evocc-evoir` and `evocc-replay`, with all
-features and targets. Dev-only dependencies do not enter this closure.
+dependency closure of `evocc-proofcheck`, `evocc-evoir`, `evocc-replay` and `evocc-eqopt`,
+with all features and targets. Dev-only dependencies do not enter this closure.
 
 ```text
 evocc-evoir        IR types, Section 9 parser and renderer, validator, interpreter
@@ -8674,6 +8674,7 @@ evocc-evoir        IR types, Section 9 parser and renderer, validator, interpret
 
 evocc-eqopt        the optimizer and the equality state
                    depends on evocc-evoir, the e-graph, and the proof crate
+                   must not depend on evocc-replay or evocc-proofcheck
 
 evocc-proofcheck   depends on evocc-evoir, evocc-proof and evocc-replay only
                    must not depend on evocc-eqopt or on the e-graph
@@ -8724,9 +8725,7 @@ supplies the rules it is checked against establishes only that its recorded
 merges follow from its own recorded claims.
 
 **Reviewed registry `p0.scalar.v1`.** This registry is normative. Its digest is
-`ebdf519184f7dd3eae0daea8b54342692ec98493e04bf506c6a1e963ed8648f9`, the
-SHA-256 of the bytes in the following code block
-starting at the first `p0_` and including the newline after the last rule:
+`ebdf519184f7dd3eae0daea8b54342692ec98493e04bf506c6a1e963ed8648f9`:
 
 ```text
 p0_001_add_zero_rhs add(?x,const_like(?x,0)) => ?x when true
@@ -8759,39 +8758,10 @@ p0_111_fold_icmp_ule icmp.ule(?a,?b) => fold.icmp.ule(?a,?b) when all_const
 ```
 
 **Reviewed registry `p0.scalar.v2`.** This registry is normative for `evp2`
-certificates and includes every rule of `p0.scalar.v1` unchanged, followed by
-the Tier B rules. Its digest is `c1691808ebe55a3b2520a0456345e7c38a23fa2732e0827393dcf12523024bce`, the SHA-256 of the
-bytes of the following code block starting at the first rule id and including
-the newline after the last rule:
+certificates. It adds the Tier B rules to `p0.scalar.v1`. Its digest is
+`c1691808ebe55a3b2520a0456345e7c38a23fa2732e0827393dcf12523024bce`:
 
 ```text
-p0_001_add_zero_rhs add(?x,const_like(?x,0)) => ?x when true
-p0_002_add_zero_lhs add(const_like(?x,0),?x) => ?x when true
-p0_003_mul_one_rhs mul(?x,const_like(?x,1)) => ?x when true
-p0_004_mul_one_lhs mul(const_like(?x,1),?x) => ?x when true
-p0_005_and_zero_rhs and(?x,const_like(?x,0)) => const_like(?x,0) when true
-p0_006_and_zero_lhs and(const_like(?x,0),?x) => const_like(?x,0) when true
-p0_007_or_zero_rhs or(?x,const_like(?x,0)) => ?x when true
-p0_008_or_zero_lhs or(const_like(?x,0),?x) => ?x when true
-p0_009_double_neg sub(const_like(?x,0),sub(const_like(?x,0),?x)) => ?x when true
-p0_010_icmp_eq_self icmp.eq(?x,?x) => bool(1) when true
-p0_011_icmp_ne_self icmp.ne(?x,?x) => bool(0) when true
-p0_012_icmp_slt_self icmp.slt(?x,?x) => bool(0) when true
-p0_013_icmp_sle_self icmp.sle(?x,?x) => bool(1) when true
-p0_014_icmp_ult_self icmp.ult(?x,?x) => bool(0) when true
-p0_015_icmp_ule_self icmp.ule(?x,?x) => bool(1) when true
-p0_100_fold_add add(?a,?b) => fold.add(?a,?b) when all_const
-p0_101_fold_sub sub(?a,?b) => fold.sub(?a,?b) when all_const
-p0_102_fold_mul mul(?a,?b) => fold.mul(?a,?b) when all_const
-p0_103_fold_and and(?a,?b) => fold.and(?a,?b) when all_const
-p0_104_fold_or or(?a,?b) => fold.or(?a,?b) when all_const
-p0_105_fold_xor xor(?a,?b) => fold.xor(?a,?b) when all_const
-p0_106_fold_icmp_eq icmp.eq(?a,?b) => fold.icmp.eq(?a,?b) when all_const
-p0_107_fold_icmp_ne icmp.ne(?a,?b) => fold.icmp.ne(?a,?b) when all_const
-p0_108_fold_icmp_slt icmp.slt(?a,?b) => fold.icmp.slt(?a,?b) when all_const
-p0_109_fold_icmp_sle icmp.sle(?a,?b) => fold.icmp.sle(?a,?b) when all_const
-p0_110_fold_icmp_ult icmp.ult(?a,?b) => fold.icmp.ult(?a,?b) when all_const
-p0_111_fold_icmp_ule icmp.ule(?a,?b) => fold.icmp.ule(?a,?b) when all_const
 p1_200_known_and and(?a,?b) => known_const when fully_known
 p1_201_known_or or(?a,?b) => known_const when fully_known
 p1_202_known_xor xor(?a,?b) => known_const when fully_known
@@ -8813,55 +8783,11 @@ p1_225_xor_known_zero_lhs xor(?z,?x) => ?x when known_zero(?z)
 ```
 
 **Reviewed registry `p0.scalar.v3`.** This registry is normative for `evp2`
-certificates and includes every rule of `p0.scalar.v2` unchanged, followed by
-the fact-driven folds for the shifts and width changes of Section 8.5. Its digest is `aca1f15b47e602ce18c593e06d77008862947c7c7252a9f76bb823c71f53fb15`, computed as for the earlier registries:
+certificates. It adds the fact-driven folds for the shifts and width changes of
+Section 8.5 to `p0.scalar.v2`. Its digest is
+`aca1f15b47e602ce18c593e06d77008862947c7c7252a9f76bb823c71f53fb15`:
 
 ```text
-p0_001_add_zero_rhs add(?x,const_like(?x,0)) => ?x when true
-p0_002_add_zero_lhs add(const_like(?x,0),?x) => ?x when true
-p0_003_mul_one_rhs mul(?x,const_like(?x,1)) => ?x when true
-p0_004_mul_one_lhs mul(const_like(?x,1),?x) => ?x when true
-p0_005_and_zero_rhs and(?x,const_like(?x,0)) => const_like(?x,0) when true
-p0_006_and_zero_lhs and(const_like(?x,0),?x) => const_like(?x,0) when true
-p0_007_or_zero_rhs or(?x,const_like(?x,0)) => ?x when true
-p0_008_or_zero_lhs or(const_like(?x,0),?x) => ?x when true
-p0_009_double_neg sub(const_like(?x,0),sub(const_like(?x,0),?x)) => ?x when true
-p0_010_icmp_eq_self icmp.eq(?x,?x) => bool(1) when true
-p0_011_icmp_ne_self icmp.ne(?x,?x) => bool(0) when true
-p0_012_icmp_slt_self icmp.slt(?x,?x) => bool(0) when true
-p0_013_icmp_sle_self icmp.sle(?x,?x) => bool(1) when true
-p0_014_icmp_ult_self icmp.ult(?x,?x) => bool(0) when true
-p0_015_icmp_ule_self icmp.ule(?x,?x) => bool(1) when true
-p0_100_fold_add add(?a,?b) => fold.add(?a,?b) when all_const
-p0_101_fold_sub sub(?a,?b) => fold.sub(?a,?b) when all_const
-p0_102_fold_mul mul(?a,?b) => fold.mul(?a,?b) when all_const
-p0_103_fold_and and(?a,?b) => fold.and(?a,?b) when all_const
-p0_104_fold_or or(?a,?b) => fold.or(?a,?b) when all_const
-p0_105_fold_xor xor(?a,?b) => fold.xor(?a,?b) when all_const
-p0_106_fold_icmp_eq icmp.eq(?a,?b) => fold.icmp.eq(?a,?b) when all_const
-p0_107_fold_icmp_ne icmp.ne(?a,?b) => fold.icmp.ne(?a,?b) when all_const
-p0_108_fold_icmp_slt icmp.slt(?a,?b) => fold.icmp.slt(?a,?b) when all_const
-p0_109_fold_icmp_sle icmp.sle(?a,?b) => fold.icmp.sle(?a,?b) when all_const
-p0_110_fold_icmp_ult icmp.ult(?a,?b) => fold.icmp.ult(?a,?b) when all_const
-p0_111_fold_icmp_ule icmp.ule(?a,?b) => fold.icmp.ule(?a,?b) when all_const
-p1_200_known_and and(?a,?b) => known_const when fully_known
-p1_201_known_or or(?a,?b) => known_const when fully_known
-p1_202_known_xor xor(?a,?b) => known_const when fully_known
-p1_203_known_add add(?a,?b) => known_const when fully_known
-p1_204_known_sub sub(?a,?b) => known_const when fully_known
-p1_205_known_mul mul(?a,?b) => known_const when fully_known
-p1_210_known_icmp_eq icmp.eq(?a,?b) => known_const when fully_known
-p1_211_known_icmp_ne icmp.ne(?a,?b) => known_const when fully_known
-p1_212_known_icmp_slt icmp.slt(?a,?b) => known_const when fully_known
-p1_213_known_icmp_sle icmp.sle(?a,?b) => known_const when fully_known
-p1_214_known_icmp_ult icmp.ult(?a,?b) => known_const when fully_known
-p1_215_known_icmp_ule icmp.ule(?a,?b) => known_const when fully_known
-p1_220_and_cover_rhs and(?x,?m) => ?x when covers(?m,?x)
-p1_221_and_cover_lhs and(?m,?x) => ?x when covers(?m,?x)
-p1_222_or_cover_rhs or(?x,?m) => ?m when covers(?m,?x)
-p1_223_or_cover_lhs or(?m,?x) => ?m when covers(?m,?x)
-p1_224_xor_known_zero_rhs xor(?x,?z) => ?x when known_zero(?z)
-p1_225_xor_known_zero_lhs xor(?z,?x) => ?x when known_zero(?z)
 p1_206_known_shl shl(?a,?k) => known_const when fully_known
 p1_207_known_lshr lshr(?a,?k) => known_const when fully_known
 p1_208_known_ashr ashr(?a,?k) => known_const when fully_known
@@ -8871,63 +8797,12 @@ p1_232_known_trunc trunc(?a) => known_const when fully_known
 ```
 
 **Reviewed registry `p0.scalar.v4`.** This registry is normative for `evp2`
-certificates and includes every rule of `p0.scalar.v3` unchanged, followed by
-the first emitting rules: the three spellings of doubling are one class, and
-which of them survives is the policy's choice. Its digest is `1a5391603386e18e18bfb1b2fc61985c9eb252c6e65bcb3259104bd49b2a9d74`, computed
-as for the earlier registries:
+certificates. It adds the first emitting rules to `p0.scalar.v3`: the three
+spellings of doubling are one class, and which of them survives is the policy's
+choice. Its digest is
+`1a5391603386e18e18bfb1b2fc61985c9eb252c6e65bcb3259104bd49b2a9d74`:
 
 ```text
-p0_001_add_zero_rhs add(?x,const_like(?x,0)) => ?x when true
-p0_002_add_zero_lhs add(const_like(?x,0),?x) => ?x when true
-p0_003_mul_one_rhs mul(?x,const_like(?x,1)) => ?x when true
-p0_004_mul_one_lhs mul(const_like(?x,1),?x) => ?x when true
-p0_005_and_zero_rhs and(?x,const_like(?x,0)) => const_like(?x,0) when true
-p0_006_and_zero_lhs and(const_like(?x,0),?x) => const_like(?x,0) when true
-p0_007_or_zero_rhs or(?x,const_like(?x,0)) => ?x when true
-p0_008_or_zero_lhs or(const_like(?x,0),?x) => ?x when true
-p0_009_double_neg sub(const_like(?x,0),sub(const_like(?x,0),?x)) => ?x when true
-p0_010_icmp_eq_self icmp.eq(?x,?x) => bool(1) when true
-p0_011_icmp_ne_self icmp.ne(?x,?x) => bool(0) when true
-p0_012_icmp_slt_self icmp.slt(?x,?x) => bool(0) when true
-p0_013_icmp_sle_self icmp.sle(?x,?x) => bool(1) when true
-p0_014_icmp_ult_self icmp.ult(?x,?x) => bool(0) when true
-p0_015_icmp_ule_self icmp.ule(?x,?x) => bool(1) when true
-p0_100_fold_add add(?a,?b) => fold.add(?a,?b) when all_const
-p0_101_fold_sub sub(?a,?b) => fold.sub(?a,?b) when all_const
-p0_102_fold_mul mul(?a,?b) => fold.mul(?a,?b) when all_const
-p0_103_fold_and and(?a,?b) => fold.and(?a,?b) when all_const
-p0_104_fold_or or(?a,?b) => fold.or(?a,?b) when all_const
-p0_105_fold_xor xor(?a,?b) => fold.xor(?a,?b) when all_const
-p0_106_fold_icmp_eq icmp.eq(?a,?b) => fold.icmp.eq(?a,?b) when all_const
-p0_107_fold_icmp_ne icmp.ne(?a,?b) => fold.icmp.ne(?a,?b) when all_const
-p0_108_fold_icmp_slt icmp.slt(?a,?b) => fold.icmp.slt(?a,?b) when all_const
-p0_109_fold_icmp_sle icmp.sle(?a,?b) => fold.icmp.sle(?a,?b) when all_const
-p0_110_fold_icmp_ult icmp.ult(?a,?b) => fold.icmp.ult(?a,?b) when all_const
-p0_111_fold_icmp_ule icmp.ule(?a,?b) => fold.icmp.ule(?a,?b) when all_const
-p1_200_known_and and(?a,?b) => known_const when fully_known
-p1_201_known_or or(?a,?b) => known_const when fully_known
-p1_202_known_xor xor(?a,?b) => known_const when fully_known
-p1_203_known_add add(?a,?b) => known_const when fully_known
-p1_204_known_sub sub(?a,?b) => known_const when fully_known
-p1_205_known_mul mul(?a,?b) => known_const when fully_known
-p1_210_known_icmp_eq icmp.eq(?a,?b) => known_const when fully_known
-p1_211_known_icmp_ne icmp.ne(?a,?b) => known_const when fully_known
-p1_212_known_icmp_slt icmp.slt(?a,?b) => known_const when fully_known
-p1_213_known_icmp_sle icmp.sle(?a,?b) => known_const when fully_known
-p1_214_known_icmp_ult icmp.ult(?a,?b) => known_const when fully_known
-p1_215_known_icmp_ule icmp.ule(?a,?b) => known_const when fully_known
-p1_220_and_cover_rhs and(?x,?m) => ?x when covers(?m,?x)
-p1_221_and_cover_lhs and(?m,?x) => ?x when covers(?m,?x)
-p1_222_or_cover_rhs or(?x,?m) => ?m when covers(?m,?x)
-p1_223_or_cover_lhs or(?m,?x) => ?m when covers(?m,?x)
-p1_224_xor_known_zero_rhs xor(?x,?z) => ?x when known_zero(?z)
-p1_225_xor_known_zero_lhs xor(?z,?x) => ?x when known_zero(?z)
-p1_206_known_shl shl(?a,?k) => known_const when fully_known
-p1_207_known_lshr lshr(?a,?k) => known_const when fully_known
-p1_208_known_ashr ashr(?a,?k) => known_const when fully_known
-p1_230_known_zext zext(?a) => known_const when fully_known
-p1_231_known_sext sext(?a) => known_const when fully_known
-p1_232_known_trunc trunc(?a) => known_const when fully_known
 p2_300_mul_two_rhs mul(?x,const_like(?x,2)) => add(?x,?x) when width_min(?x,2)
 p2_301_mul_two_lhs mul(const_like(?x,2),?x) => add(?x,?x) when width_min(?x,2)
 p2_302_add_self_shl add(?x,?x) => shl(?x,const_like(?x,1)) when width_min(?x,2)
@@ -8955,9 +8830,13 @@ g0_007_signed_count shift_count_defined.signed(?a,?k) => known_const when fully_
 
 **Registries and revisions.** A registry is admissible only when this
 specification prints its rule block and digest; a producer and a checker may
-not agree on a registry between themselves. A revision includes every rule of the registry it revises, unchanged
-and in the same order, before its new rules, so a rule id keeps its meaning
-across revisions. `evp1` accepts `p0.scalar.v1` only; `evp2` accepts
+not agree on a registry between themselves. A block prints the rules that its
+revision adds. A revision includes every rule of the registry it revises,
+unchanged and in the same order, before its new rules, so a rule id keeps its
+meaning across revisions. The digest of a registry is the SHA-256 of the blocks
+of its family up to it, concatenated, from the first rule id through the
+newline after the last rule. Registries `NAME.vN` with one `NAME` are a family,
+and `g0.ub.v1` is a family of its own. `evp1` accepts `p0.scalar.v1` only; `evp2` accepts
 `p0.scalar.v1` through `p0.scalar.v4`, or the independent `g0.ub.v1` under its
 own eligibility profile (Section 8.12).
 
@@ -8990,10 +8869,10 @@ rewrite requires `evp2`, and `known_const` is a right-hand builder and
 therefore requires a `node:` proof reference.
 
 No EVP version accepts a registry name or digest other than those this section
-prints. The producer and checker each
-implement these rules from this specification; the checker does not import the
-producer's registry table, and the certificate carries only the fixed name and
-digest rather than rule definitions.
+prints. `tools/registry_to_rust.py` generates the producer's rule table from
+these blocks, and the checker's table is written by hand from them. The checker
+does not import the producer's table, and the certificate carries only the
+fixed name and digest rather than rule definitions.
 
 Variables bind e-classes and repeated variables require the same canonical
 class. `const_like(?x,K)` matches or constructs a `const` node with the same
@@ -9196,6 +9075,16 @@ to the signature spelling.
 ## Revision
 
 **Revision 3.7.0, 2026-11-01.** On `aarch64-apple-darwin` an unnamed bit-field no longer raises record alignment. On both AArch64 targets an explicit member alignment sets the bit position of a bit-field, and a packed or unnamed union bit-field takes its width in bytes, as on the two other targets (10.1.3). Apple clang 21 lays out the Darwin records so, and GCC 14 and Clang 19 the Linux records. Of the 30 probe shapes of `crates/evocc/tests/bit_field_layout.rs`, 13 agreed on Darwin and 26 on AArch64 Linux before the change; all 30 agree on each of the four targets after it. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
+
+**Revision 3.6.0, 2026-10-31.** A registry block prints the rules that its
+revision adds, and the digest of a registry is the SHA-256 of the blocks of its
+family up to it, concatenated (11.6). No digest changes. `tools/registry_to_rust.py`
+generates the producer's rule table from the blocks (11.6). The production
+closure of `evocc-eqopt` must not contain `evocc-replay` or `evocc-proofcheck`
+(11.5). The extraction check no longer sums a cost, because the checker judges
+none (11.3): a region of 70 nested doublings is accepted, and it was rejected
+with status 3. No registry digest, grammar production, row of the Section 6.3
+table or proved Core domain changes.
 
 **Revision 3.5.0, 2026-10-31.** The replay of a certificate and the check of its extraction map move from `evocc-proofcheck` to the crate `evocc-replay`, which depends on `evocc-proof` only and which the producer does not share (11.5, 11.7). The registries, the certificate format, the exit statuses and the verdicts of the checker do not change. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
 
@@ -9757,6 +9646,7 @@ The complete history is in git: `git log -- docs/evoir-spec.md spec/evoir.md`.
    `cargo build -p evocc`;
    `cargo test -p evocc-evoir --test spec_grammar_contract -p evocc-eqopt --test registry_digests -p evocc --test check_product`;
    `python3 tools/check-textual-grammar.py`;
+   `python3 tools/registry_to_rust.py --check`;
    `python3 -m unittest tools.lean.tests.test_registry_to_lean`.
 
 **What the 1.x series added** (informative):

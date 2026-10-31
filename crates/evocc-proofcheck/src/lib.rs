@@ -215,11 +215,15 @@ fn scheduler_record_holds(certificate: &EvpCertificate) -> bool {
 /// registry this checker knows while carrying another's digest would be
 /// claiming rules neither side agreed on.
 fn admitted_registry(certificate: &EvpCertificate) -> Option<Registry> {
-    let named = (
-        certificate.registry_name.as_str(),
-        certificate.registry_digest.as_str(),
-    );
-    match (certificate.version, named) {
+    admitted(
+        certificate.version,
+        &certificate.registry_name,
+        &certificate.registry_digest,
+    )
+}
+
+fn admitted(version: EvpVersion, name: &str, digest: &str) -> Option<Registry> {
+    match (version, (name, digest)) {
         (_, (REGISTRY_V1, REGISTRY_SHA256)) => Some(Registry::Reviewed),
         (EvpVersion::Evp2, (REGISTRY_V2, REGISTRY_V2_SHA256)) => Some(Registry::Revised),
         (EvpVersion::Evp2, (REGISTRY_V3, REGISTRY_V3_SHA256)) => Some(Registry::Widened),
