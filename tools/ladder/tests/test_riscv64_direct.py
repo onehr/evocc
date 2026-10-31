@@ -17,6 +17,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -267,6 +268,15 @@ class Aarch64RungsAreUnchanged(unittest.TestCase):
 
     def adapter(self, name: str):
         return load(f"adapter_{name}", f"{name}.py")
+
+    def test_a_link_mode_adds_its_options_to_the_compiler_command_of_both_builds(self) -> None:
+        base = f"{direct.EVOCC_CC}"
+        self.assertEqual(direct.command(base, types.SimpleNamespace()), base)
+        self.assertEqual(direct.command(base, types.SimpleNamespace(link_mode=None)), base)
+        for mode, options in (("static", "-static"), ("pie", "-pie"), ("shared", "-fPIC -pie")):
+            args = types.SimpleNamespace(link_mode=mode)
+            self.assertEqual(direct.command(base, args), f"{base} {options}")
+            self.assertEqual(direct.command(direct.REFERENCE_CC, args), f"{direct.REFERENCE_CC} {options}")
 
     def test_the_default_target_is_aarch64_and_names_no_direct_build(self) -> None:
         subject = ladder.Subject(name="probe", rung="E0", pin="", url="", sha256="", tree="t",

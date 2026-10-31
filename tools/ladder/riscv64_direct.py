@@ -58,6 +58,16 @@ SYSROOT_CONTRACT = ROOT / "contracts" / f"sysroot-{TARGET}.json"
 RECEIPTS = ROOT / "tests" / "contracts"
 ISA = ("-march=rv64gc", "-mabi=lp64d")
 REFERENCE_CC = "riscv64-linux-gnu-gcc-14 " + " ".join(ISA)
+#: What each link mode adds to the command that compiles and links a unit. A
+#: unit that is only compiled ignores the link options. Without a mode the
+#: driver links what GCC 14 links by default, a dynamic PIE.
+LINK_MODES = {"static": "-static", "pie": "-pie", "shared": "-fPIC -pie"}
+
+
+def command(base: str, args) -> str:
+    """`base`, the compiler command of a run, with the link mode of `args`."""
+    mode = getattr(args, "link_mode", None)
+    return f"{base} {LINK_MODES[mode]}" if mode else base
 EVOCC_CC = f"evocc --target={TARGET}"
 #: AGENTS.md: start nothing below 25 GiB of free disk.
 MIN_FREE_BYTES = 25 * 1024 ** 3
@@ -553,7 +563,7 @@ def measure(subject, args) -> dict:
     results = {}
     modes = ("evocc",) if getattr(args, "no_reference", False) else ("reference", "evocc")
     for mode in modes:
-        compiler = EVOCC_CC if mode == "evocc" else REFERENCE_CC
+        compiler = command(EVOCC_CC if mode == "evocc" else REFERENCE_CC, args)
         mounts = base_mounts(evocc)
         mounts[sources[mode]] = ("/work/src", False)
         mounts[run_dir / "harness"] = ("/work/harness", False)
@@ -576,6 +586,7 @@ def measure(subject, args) -> dict:
         }
         print(f"{subject.name} {mode}: {status}", flush=True)
     receipt = receipt_of(subject, direct, run_id, image, evocc, results, run_dir)
+    receipt["linkMode"] = getattr(args, "link_mode", None)
     return finish(subject, receipt, run_dir, results.get("evocc", {}).get("passed", False), args)
 
 
@@ -628,12 +639,14 @@ def finish(subject, receipt: dict, run_dir: Path, passed: bool, args) -> dict:
         f"{'passing' if passed else 'failing'} direct build for {TARGET}; "
         f"{totals.get('objects', 0)} objects audited, {totals.get('offenses', 'no')} offenses")
     (run_dir / "receipt.json").write_text(json.dumps(receipt, indent=1) + "\n")
-    path = RECEIPTS / f"riscv64-ladder-{subject.name}-{receipt['run'][:8]}-receipt.json"
+    link_mode = f"-{receipt['linkMode']}" if receipt.get("linkMode") else ""
+    stem = f"riscv64-ladder-{subject.name}{link_mode}-{receipt['run'][:8]}"
+    path = RECEIPTS / f"{stem}-receipt.json"
     if args.write_receipt and receipt["passed"]:
         number = 1
         while path.exists():
             number += 1
-            path = path.with_name(f"riscv64-ladder-{subject.name}-{receipt['run'][:8]}-{number}-receipt.json")
+            path = path.with_name(f"{stem}-{number}-receipt.json")
         path.write_text(json.dumps(receipt, indent=1) + "\n")
         print("receipt:", path.relative_to(ROOT))
     print(receipt["summaryLine"])
@@ -709,7 +722,7 @@ def ctest(args) -> dict:
     modes = ("evocc",) if getattr(args, "no_reference", False) else ("reference", "evocc")
     results = {}
     for mode in modes:
-        compiler = EVOCC_CC if mode == "evocc" else REFERENCE_CC
+        compiler = command(EVOCC_CC if mode == "evocc" else REFERENCE_CC, args)
         sources = run_dir / f"src-{mode}"
         logs = run_dir / f"logs-{mode}"
         sources.mkdir(parents=True)
@@ -767,6 +780,7 @@ def ctest(args) -> dict:
             "The suite's posix runner compares standard output and standard error together; "
             "passingProgramsWithEmptyStderr counts the programs for which that is the same."],
     }
+    receipt["linkMode"] = getattr(args, "link_mode", None)
     return finish(subject, receipt, run_dir, results["evocc"]["passed"], args)
 
 
@@ -776,6 +790,9 @@ def add_arguments(parser) -> None:
     parser.add_argument("--linux-evocc", help="the Linux ARM64 build of the compiler (RISC-V64 only)")
     parser.add_argument("--no-reference", action="store_true",
                         help="skip the build and the suite of the reference compiler (RISC-V64 only)")
+    parser.add_argument("--link-mode", choices=sorted(LINK_MODES),
+                        help="link every program of both builds static, as a PIE, or compiled -fPIC "
+                        "and linked as a PIE (RISC-V64 only); the default is the driver's own PIE")
     parser.add_argument("--keep", action="store_true",
                         help="keep the run directory after a pass (RISC-V64 only)")
     parser.add_argument("--no-receipt", dest="write_receipt", action="store_false",
