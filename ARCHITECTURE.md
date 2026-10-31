@@ -39,6 +39,7 @@ source, target and execution-check limits.
 | [evocc-passes](crates/evocc-passes/) | Development pass orchestration and validation records. | `ModulePass`, `PipelineReport`, `run_pipeline` | `evoir`, `proof`, `randgate`, `types` |
 | [evocc-policy](crates/evocc-policy/) | Deterministic policy evaluation and bounded search. | `Corpus`, `PolicyReport`, `evaluate`; binaries `evo-policy-eval`, `evo-cost-search`, `evo-cost-axes` | `eqopt`, `evoir`, `proof`, `randgate` |
 | [evocc-proof](crates/evocc-proof/) | Shared proof records, text and checker process control. | `EvpCertificate`, `StandaloneProofChecker`, `parse_evp1` | none |
-| [evocc-proofcheck](crates/evocc-proofcheck/) | Independent scalar certificate replay. | binaries `evo-proofcheck`, `evo-facts-vectors`; `main`, which `evocc-checker` also runs | `evoir`, `proof` |
+| [evocc-proofcheck](crates/evocc-proofcheck/) | Independent scalar certificate replay: the EvoIR language of `evocc-replay`. | binaries `evo-proofcheck`, `evo-facts-vectors`; `main`, which `evocc-checker` also runs | `evoir`, `proof`, `replay` |
 | [evocc-randgate](crates/evocc-randgate/) | Generated-program differential checks and shrinking. | `GeneratorConfig`, `CampaignReport`, `run_campaign`; binary `evo-randgate` | `eqopt`, `evoir`, `memory`, `mir`, `proof`, `types` |
+| [evocc-replay](crates/evocc-replay/) | Generic replay of rewrite certificates: classes, merges, rules, congruence and extraction. A language plugs in its operators, registry and side conditions. | `Language`, `replay_regions`, `Rule`, `Replacement` | `proof` |
 | [evocc-types](crates/evocc-types/) | C type identity, target layout and bit-exact floating values. | `CType`, `CanonicalType`, `TypeInterner` | `rustc_apfloat` |

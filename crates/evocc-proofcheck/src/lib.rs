@@ -5,6 +5,10 @@
 //! malformed input from invalid claims. Production dependencies exclude
 //! the optimizer and e-graph; integration tests enforce this boundary.
 //!
+//! The replay of the events and the check of the extraction are in `evocc-replay`.
+//! This crate is the EvoIR language of that replay: eligibility, seed facts, the registries
+//! of Section 11.6 and the reassembly.
+//!
 //! This Rust checker is not `evoir-sem`, the Lean pipeline executable.
 
 use std::fs;
@@ -16,11 +20,14 @@ use evocc_proof::{parse_evp1, sha256_hex, EvpCertificate, EvpEvent, EvpStop, Evp
 mod eligibility;
 mod facts;
 mod reassemble;
+mod registry;
 mod replay;
+mod rules;
 mod seed_facts;
 
 use reassemble::reassemble;
-use replay::{replay_region, RegionReplacement, Registry};
+use registry::Registry;
+use replay::replay_all;
 use seed_facts::SeedFacts;
 
 const REGISTRY_V1: &str = "p0.scalar.v1";
@@ -130,9 +137,9 @@ pub fn main() -> ExitCode {
         if seed_facts.inductive(&before_module).is_err() {
             return ExitCode::from(3);
         }
-        match claim(
-            &certificate,
+        match replay_all(
             &before_module,
+            &certificate.regions,
             &eligible,
             &seed_facts,
             registry,
@@ -234,33 +241,4 @@ fn module_error_status(error: evocc_evoir::ModuleParseError) -> ExitCode {
         evocc_evoir::ModuleParseError::Malformed(_) => ExitCode::from(2),
         evocc_evoir::ModuleParseError::Invalid(_) => ExitCode::from(3),
     }
-}
-
-fn claim(
-    certificate: &EvpCertificate,
-    module: &evocc_evoir::Module,
-    eligible: &[eligibility::EligibleRegion],
-    seed_facts: &SeedFacts,
-    registry: Registry,
-) -> Result<Vec<RegionReplacement>, ()> {
-    let mut replacements = Vec::new();
-    let mut previous = None;
-    for region in &certificate.regions {
-        let index = eligible
-            .iter()
-            .position(|candidate| candidate.id == region.id)
-            .ok_or(())?;
-        if previous.is_some_and(|previous| index <= previous) {
-            return Err(());
-        }
-        previous = Some(index);
-        replacements.push(replay_region(
-            module,
-            region,
-            &eligible[index],
-            seed_facts,
-            registry,
-        )?);
-    }
-    Ok(replacements)
 }

@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.4.0** | **Pinned ground truth**
+**Revision 3.5.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -8662,8 +8662,8 @@ exit non-zero for reasons outside this table.
 
 The Cargo test
 `crates/evocc-proofcheck/tests/normal_dependencies.rs` reads Cargo's normal-edge
-dependency closure with all features and targets. Dev-only dependencies do not
-enter this closure.
+dependency closure of `evocc-proofcheck`, `evocc-evoir` and `evocc-replay`, with all
+features and targets. Dev-only dependencies do not enter this closure.
 
 ```text
 evocc-evoir        IR types, Section 9 parser and renderer, validator, interpreter
@@ -8672,8 +8672,12 @@ evocc-evoir        IR types, Section 9 parser and renderer, validator, interpret
 evocc-eqopt        the optimizer and the equality state
                    depends on evocc-evoir, the e-graph, and the proof crate
 
-evocc-proofcheck   depends on evocc-evoir and evocc-proof only
+evocc-proofcheck   depends on evocc-evoir, evocc-proof and evocc-replay only
                    must not depend on evocc-eqopt or on the e-graph
+
+evocc-replay       the replay of a certificate that no language changes
+                   depends on evocc-proof only
+                   must not depend on evocc-eqopt, on the e-graph or on an external crate
 ```
 
 An IR crate that depends on the e-graph places the optimizer in the transitive
@@ -9070,7 +9074,7 @@ words.
 |---|---|---|
 | A1 | Section 8.5 eligibility and taint: every value the e-graph touches is total, poison-free and effect-free | The producer's and the checker's separate Rust implementations; both enumerate results through the shared `inst_results` (A4) |
 | A2 | The function-level seed-fact fixed point of Section 8.10: entry arguments top, every edge including back edges | The checker's own recomputation; an inductive-invariant check of the final table adds independent evidence |
-| A3 | The checker's replay, extraction and reassembly, including the association of facts with the right class in the pre-merge state | Rust, Section 11.2; the reassembly renumbers operands with `all_values_mut`, a copy of the producer's function |
+| A3 | The checker's replay, extraction and reassembly, including the association of facts with the right class in the pre-merge state | Rust, Section 11.2; `evocc-replay` holds the replay and the extraction check, which the producer does not share, and `evocc-proofcheck` the facts and the reassembly; the reassembly renumbers operands with `all_values_mut`, a copy of the producer's function |
 | A4 | The code that producer and checker share (Section 11.6): the Section 9 parser and renderer, `validate_module` and `inst_results` of `evocc-evoir`, and the certificate reader and writer of `evocc-proof` | Rust; the field sentinel and the traversal test of `crates/evocc-evoir/tests/section9_completeness.rs` (all 59 instruction variants) are evidence, not proof |
 | A5 | The Lean kernel, and on SAT-backed proofs the per-theorem native reflection axioms and the compiler behind them | Lean toolchain pinned in `lean/lean-toolchain` |
 | A6 | The registry decoder, the Lean semantics definitions and the audit script | Reviewed code; round-trip comparison of decoded data against the digest-bound text |
@@ -9187,6 +9191,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.5.0, 2026-10-31.** The replay of a certificate and the check of its extraction map move from `evocc-proofcheck` to the crate `evocc-replay`, which depends on `evocc-proof` only and which the producer does not share (11.5, 11.7). The registries, the certificate format, the exit statuses and the verdicts of the checker do not change. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.4.0, 2026-10-31.** On `riscv64-unknown-linux-gnu` an unnamed
 bit-field does not raise record alignment, an explicit member alignment sets

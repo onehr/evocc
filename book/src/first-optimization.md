@@ -80,7 +80,7 @@ rule a second time.
 | Contract | [EvoIR registry](https://github.com/onehr/evocc/blob/main/spec/evoir.md#116-what-is-shared-and-what-is-not) | Gives the rule a stable ID, patterns and conditions. The registry has a version and digest. |
 | Producer | [`rewrite_opportunity`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/scalar_eq.rs) | Recognizes addition by zero and proposes an alias of the other operand. |
 | Certificate | [`exact_rule`](https://github.com/onehr/evocc/blob/main/crates/evocc-eqopt/src/evp1.rs) | Records `p0_001_add_zero_rhs` and the binding of `?x`. |
-| Independent replay | [`replay.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-proofcheck/src/replay.rs) | Checks the operation, operand order, same-width zero and replacement without trusting the producer. |
+| Independent replay | [`registry.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-proofcheck/src/registry.rs) | Holds the rule as a pattern. The replay of `evocc-replay` checks the operation, operand order, same-width zero and replacement without trusting the producer. |
 | Theorem | [`sound_p0_001_add_zero_rhs`](https://github.com/onehr/evocc/blob/main/lean/EvoIR/Proofs/Rules.lean) | Proves `RuleCovered` for the registered rule. The example above expands its proof template. |
 
 For example, the producer's right-zero case proposes:

@@ -176,6 +176,7 @@ dependencies = [
  "evocc-parser",
  "evocc-proof",
  "evocc-randgate",
+ "evocc-replay",
  "evocc-types",
 ]
 
@@ -189,6 +190,13 @@ dependencies = [
  "evocc-mir",
  "evocc-proof",
  "evocc-types",
+]
+
+[[package]]
+name = "evocc-replay"
+version = "0.0.0"
+dependencies = [
+ "evocc-proof",
 ]
 
 [[package]]
