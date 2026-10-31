@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.22.0** | **Pinned ground truth**
+**Revision 1.23.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -186,8 +186,9 @@ The C driver selects it with `--target=x86_64-unknown-linux-gnu`;
 `targets/x86_64/abi-linux` defines ordered argument and result banks.
 Integer and pointer arguments use `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`,
 `%r9`, then eight-byte stack slots. A `bits<128>` argument occupies two
-consecutive argument registers without even-register rounding. Results
-use `%rax` and `%rdx`. A narrow integer uses the Section 6.2 extension rule.
+consecutive argument registers without even-register rounding. An
+argument that needs more registers than remain goes to the stack whole, and a
+later argument can still use a free register. Results use `%rax` and `%rdx`. A narrow integer uses the Section 6.2 extension rule.
 
 The prologue saves `%rbp` and sets it to `%rsp`, then reserves the frame.
 The frame size is a multiple of 16; `%rsp` is 16-byte aligned at each call.
@@ -215,6 +216,45 @@ Data relocations use `.quad`. Relative label offsets use `.byte`, `.short`,
 Copies up to 64 bytes use the units of Section 4.6. Larger copies use
 `rep movsb`, with `%rcx`, `%rsi` and `%rdi` reserved by the per-form clobbers.
 A volatile copy emits one load and one store.
+
+A record argument that SysV passes in memory is copied by value into the
+outgoing area. `arg.outgoing.copy` copies up to 64 bytes with moves of eight,
+four, two and one bytes through `%r10`, and more with `rep movsb`, so its
+source is not in `%rcx`, `%rsi` or `%rdi`. `arg.incoming.address` is
+`lea 16 + 8*slot(%rbp)`. A memory result goes through a pointer that the
+caller passes first and the callee returns in `%rax`. `ldp` and `stp` are two
+eight-byte moves at `offset` and `offset + 8`; a load into the base register
+goes last, and a base update is refused.
+
+#### Atomics, frames and symbols
+
+An aligned load is atomic, so `atomic.load` is a move that zero-extends. A
+store of any order but sequentially consistent is a move; the sequentially
+consistent store is an `xchg` through `%r10`. A `lock` prefix and `xchg` are
+full barriers, so every order is met.
+
+| Operation | Expansion; the old value, zero-extended, is the result |
+|---|---|
+| `add`, `sub` | copy the operand to the result, `neg` for `sub`, `lock xadd` |
+| `exchange` | copy the operand to the result, `xchg` |
+| `and`, `or`, `xor`, `nand` | load the word into `%rax`; apply the operation to a copy in `%r10`, `not` for `nand`; `lock cmpxchg`; repeat until it succeeds |
+| `cmpxchg` | the expected value into `%rax`, `lock cmpxchg` of the new value |
+
+A dynamic allocation moves `%rsp`, so a frame with one addresses its fixed
+objects, spills and saved registers from `%rbp`. `stack.alloc` subtracts the
+size from `%rsp`, rounds down to the alignment (at least 16), stores the old
+`%rsp` 16 bytes below the object and leaves a fresh outgoing area below that
+header. `stack.release` restores `%rsp` from the header only when the object
+is the current top. A dynamic frame with an over-aligned fixed object is
+refused.
+
+A function with a canary stores `%fs:40` in a frame slot and compares it
+before each return; a difference calls `__stack_chk_fail@PLT`. Unwind tables
+emit `.cfi` directives for the frame record and the callee-saved registers; an
+over-aligned frame records no callee-saved register. An
+operand-free `asm` whose clobbers are `memory` or `cc` copies its template;
+`__sync_synchronize` is `mfence`. A weak, hidden or protected symbol, an alias,
+a section, a constructor, a destructor and a patchable entry follow Section 8.
 
 #### Integer expansion and flags
 
@@ -244,13 +284,13 @@ The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
 #### Limits
 
 This target admits fixed integer and pointer signatures, integer operations,
-scalar loads and stores, fixed frame objects, spills, branches, calls,
-globals, block addresses and `mem.copy`.
-It refuses an integer pair that cannot fit in the remaining argument
-registers, more than two integer results, records, TLS, dynamic
-frames, variadic functions, floating-point values, vectors, atomics,
-inline assembly operands and optional backend variants.
-Unsupported symbol metadata is refused rather than dropped. The checked
+scalar loads and stores, register pairs, fixed and dynamic frame objects,
+spills, branches, calls, records that SysV passes in general registers or in
+memory, globals, block addresses, `mem.copy`, atomics of one to eight bytes,
+operand-free inline assembly and symbol metadata.
+It refuses more than two integer results, TLS, variadic functions,
+floating-point values, vectors, inline assembly operands and optional backend
+variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -2184,6 +2224,11 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.23.0, 2026-11-01.** The x86-64 target emits records that SysV
+passes in memory, register pairs, atomics, dynamic frames, the canary at
+`%fs:40`, unwind tables, operand-free inline assembly and symbol metadata
+(Section 1.5). No AArch64 rule or emitted byte changes.
 
 **Revision 1.22.0, 2026-10-31.** The allocation verifier refuses a value in a
 register that the target does not allocate, such as a scratch, frame, link
