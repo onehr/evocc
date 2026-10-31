@@ -12,7 +12,7 @@ FORMS = {
     'high_multiply': 'MInst::WideMultiply { op: WideMul::Smulh | WideMul::Umulh, .. }',
     'atomic_loop': ('MInst::AtomicRmw { operation: AtomicRmwOp::And | AtomicRmwOp::Or | '
                     'AtomicRmwOp::Xor | AtomicRmwOp::Nand | AtomicRmwOp::CompareExchange, .. }'),
-    'string_copy': ('MInst::MemCopy { size, volatile: CopyVolatility::None, .. } '
+    'string_copy': ('MInst::MemCopy { size, volatile: CopyVolatility::None, .. } | MInst::OutgoingCopy { size, .. } '
                     'if *size >= STRING_COPY_MIN_BYTES'),
     'wide_bit_permutation': 'MInst::Unary { op: UnaryOp::Rbit | UnaryOp::Rev16, width: Width::X, .. }',
     'unsigned_conversion': ('MInst::Floating { op: FloatingOp::FromUnsigned, args, .. } '

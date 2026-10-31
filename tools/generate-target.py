@@ -66,6 +66,9 @@ INSTRUCTION_SHAPES = {
     "SpillReload": "dst:r slot:s",
     "IncomingArg": "dst:r slot:s",
     "OutgoingArg": "src:r slot:s",
+    "IncomingAddress": "dst:r slot:s",
+    "OutgoingCopy": "src:r slot:s size:n",
+    "ArgPlacement": "arguments:p",
     "MemCopy": "dst:r src:r",
     "FrameSlot": "dst:r",
     "StackAlloc": "dst:r size:r",
@@ -86,7 +89,7 @@ TERMINATOR_SHAPES = {
     "Brk": "",
     "AsmGoto": "body:a labels:e fallthrough:t fallthrough_args:v",
 }
-INST_COLUMNS = ("defs", "uses", "rewrite_defs", "rewrite_uses", "flags", "discardable", "call", "copy", "fixed", "call_operands", "assembly", "exclusive", "indirect_result", "spill", "incoming", "outgoing")
+INST_COLUMNS = ("defs", "uses", "rewrite_defs", "rewrite_uses", "flags", "discardable", "call", "copy", "fixed", "call_operands", "assembly", "exclusive", "indirect_result", "spill", "incoming", "outgoing", "placement", "incoming_address", "outgoing_copy")
 TERM_COLUMNS = ("uses", "rewrite_uses", "edges", "exit", "indirect", "forwarding", "jump", "assembly", "returns", "spill_bridge")
 ASSEMBLY_FILTERS = {
     "reg": None,
@@ -223,13 +226,13 @@ def validate_instructions(description: InstructionDescription):
             if "indirect" in row and row["indirect"] != "-":
                 if shape.get(row["indirect"]) != "r":
                     raise TargetDescriptionError(f"invalid indirect target: {name}")
-            for key, kind in (("assembly", "a"), ("exclusive", "r"), ("returns", "v")):
+            for key, kind in (("assembly", "a"), ("exclusive", "r"), ("returns", "v"), ("placement", "p")):
                 if key in row and row[key] != "-" and shape.get(row[key]) != kind:
                     raise TargetDescriptionError(f"invalid {key} view: {name}")
-            for key, kinds in (("call_operands", ("v", "v")), ("incoming", ("r", "s")), ("outgoing", ("r", "s"))):
+            for key, kinds in (("call_operands", ("v", "v")), ("incoming", ("r", "s")), ("outgoing", ("r", "s")), ("incoming_address", ("r", "s")), ("outgoing_copy", ("r", "s", "n"))):
                 if key in row and row[key] != "-":
                     fields = row[key].split(":")
-                    if len(fields) != 2 or tuple(shape.get(field) for field in fields) != kinds:
+                    if len(fields) != len(kinds) or tuple(shape.get(field) for field in fields) != kinds:
                         raise TargetDescriptionError(f"invalid {key} view: {name}")
             if "spill" in row and row["spill"] != "-":
                 fields = row["spill"].split(":")
@@ -344,12 +347,18 @@ def render_slot_method(rows: dict) -> str:
     out = ["    fn operand_slots(&mut self, definitions: bool) -> Vec<&mut Self::Reg> {\n"
            "        if definitions {\n            match self {\n"]
     for column in ("rewrite_defs", "rewrite_uses"):
+        empty = []
         for family, row in rows.items():
             selector = row[column]
             pattern = inst_pattern(family, bound_fields(selector))
             helper = "assembly_rewrite_defs" if column == "rewrite_defs" else "assembly_rewrite_uses"
             expression = f"{helper}(body)" if family == "Asm" else operand_expression(selector, True, "                ")
-            out.append(f"                {pattern} => {expression},\n")
+            if expression == "Vec::new()":
+                empty.append(pattern)
+            else:
+                out.append(f"                {pattern} => {expression},\n")
+        if empty:
+            out.append("                " + " | ".join(empty) + " => Vec::new(),\n")
         out.append("            }\n")
         if column == "rewrite_defs":
             out.append("        } else {\n            match self {\n")
@@ -373,11 +382,15 @@ def render_bool_method(name: str, column: str, rows: dict) -> str:
     return "".join(out)
 
 
-def render_constructor(name: str, column: str, rows: dict, parameters: str, values: tuple[str, str]) -> str:
+def render_constructor(name: str, column: str, rows: dict, parameters: str, values: tuple[str, ...], fallible: bool = False) -> str:
     family, row = next((family, row) for family, row in rows.items() if row[column] != "-")
     fields = row[column].split(":")
     members = ", ".join(field if field == value else f"{field}: {value}" for field, value in zip(fields, values))
-    return f"    fn {name}({parameters}) -> Self {{\n        Self::{family} {{ {members} }}\n    }}\n"
+    result = "Result<Self, String>" if fallible else "Self"
+    expression = f"Self::{family} {{ {members} }}"
+    if fallible:
+        expression = f"Ok({expression})"
+    return f"    fn {name}({parameters}) -> {result} {{\n        {expression}\n    }}\n"
 
 
 def render_edge_mutation(rows: dict, retarget: bool) -> str:
@@ -476,6 +489,11 @@ def render_allocation(description: InstructionDescription) -> str:
     out.append(render_allocation_view("assembly", "assembly", rows, "&Self::Body", lambda p: p[0]))
     out.append(render_allocation_view("assembly_mut", "assembly", rows, "&mut Self::Body", lambda p: p[0], True))
     out.append(render_bool_method("is_indirect_result", "indirect_result", rows))
+    out.append(render_allocation_view("argument_placements", "placement", rows, "&[crate::generic::abi::ArgumentPlacement]", lambda p: p[0] + ".as_slice()"))
+    out.append(render_allocation_view("incoming_address", "incoming_address", rows, "(Self::Reg, u32)", lambda p: f"(*{p[0]}, *{p[1]})"))
+    out.append(render_allocation_view("outgoing_copy", "outgoing_copy", rows, "(Self::Reg, u32, u64)", lambda p: f"(*{p[0]}, *{p[1]}, *{p[2]})"))
+    out.append(render_constructor("incoming_address_inst", "incoming_address", rows, "dst: Self::Reg, slot: u32", ("dst", "slot"), True))
+    out.append(render_constructor("outgoing_copy_inst", "outgoing_copy", rows, "src: Self::Reg, slot: u32, size: u64", ("src", "slot", "size"), True))
     out.append(render_allocation_view("exclusive_result", "exclusive", rows, "Self::Reg", lambda p: "*" + p[0]))
     out.append(render_allocation_view("spill", "spill", rows, "SpillView<Self::Reg>", lambda p: f"SpillView {{ kind: SpillKind::{p[0].title()}, reg: *{p[1]}, slot: *{p[2]} }}"))
     arguments = {name: {**row, "stack_argument":

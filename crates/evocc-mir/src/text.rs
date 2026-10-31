@@ -678,29 +678,20 @@ pub fn render_inst(inst: &MInst) -> String {
                 use_of(*base)
             )
         }
-        MInst::SpillStore { src, slot } => {
-            format!("spill.store {}, [slot #{slot}]", use_of(*src))
-        }
-        MInst::SpillReload { dst, slot } => {
-            format!("{}spill.reload [slot #{slot}]", defined(*dst))
-        }
-        // Section 6 (revision 0.18): the marker that says the last argument
-        // of the call that follows, or the last parameter of this function,
-        // is the destination a record result above sixteen bytes is written
-        // through, and therefore travels in `x8`.
-        MInst::IndirectResult => "indirect.result".to_owned(),
+        MInst::SpillStore { .. }
+        | MInst::SpillReload { .. }
+        | MInst::IncomingArg { .. }
+        | MInst::OutgoingArg { .. }
+        | MInst::IndirectResult
+        | MInst::ArgPlacement { .. }
+        | MInst::IncomingAddress { .. }
+        | MInst::OutgoingCopy { .. } => render_boundary(inst),
         MInst::FpEnvCheck { strict } => if *strict {
             "fp.env.check.strict"
         } else {
             "fp.env.check"
         }
         .to_owned(),
-        MInst::IncomingArg { dst, slot } => {
-            format!("{}arg.incoming [slot #{slot}]", defined(*dst))
-        }
-        MInst::OutgoingArg { src, slot } => {
-            format!("arg.outgoing {}, [slot #{slot}]", use_of(*src))
-        }
         MInst::FrameSlot {
             dst,
             origin,
@@ -824,4 +815,67 @@ pub fn render_term(function: &MFunction, term: &MTerm) -> String {
         MTerm::Ret { values } => format!("ret {}", uses(values)),
         MTerm::Brk { imm } => format!("brk #{imm}"),
     }
+}
+
+fn render_boundary(inst: &MInst) -> String {
+    match inst {
+        MInst::SpillStore { src, slot } => {
+            format!("spill.store {}, [slot #{slot}]", use_of(*src))
+        }
+        MInst::SpillReload { dst, slot } => {
+            format!("{}spill.reload [slot #{slot}]", defined(*dst))
+        }
+        MInst::IndirectResult => "indirect.result".to_owned(),
+        MInst::ArgPlacement { arguments } => format!(
+            "arg.placement [{}]",
+            arguments
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        MInst::IncomingAddress { dst, slot } => {
+            format!("{}arg.incoming.address [slot #{slot}]", defined(*dst))
+        }
+        MInst::OutgoingCopy { src, slot, size } => format!(
+            "arg.outgoing.copy [slot #{slot}], [{}], #{size}",
+            use_of(*src)
+        ),
+        MInst::IncomingArg { dst, slot } => {
+            format!("{}arg.incoming [slot #{slot}]", defined(*dst))
+        }
+        MInst::OutgoingArg { src, slot } => {
+            format!("arg.outgoing {}, [slot #{slot}]", use_of(*src))
+        }
+        _ => unreachable!("not a boundary instruction"),
+    }
+}
+
+/// Read one double-quoted string, undoing the escapes `text.rs` writes.
+pub(crate) fn take_quoted(text: &str) -> Result<(String, &str), String> {
+    let mut characters = text.chars();
+    if characters.next() != Some('"') {
+        return Err(format!("expected a quoted string at '{text}'"));
+    }
+    let mut value = String::new();
+    let mut consumed = 1;
+    let mut escaped = false;
+    for character in characters {
+        consumed += character.len_utf8();
+        if escaped {
+            value.push(match character {
+                'n' => '\n',
+                't' => '\t',
+                other => other,
+            });
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            return Ok((value, &text[consumed..]));
+        } else {
+            value.push(character);
+        }
+    }
+    Err(format!("unterminated string at '{text}'"))
 }

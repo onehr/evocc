@@ -1,10 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.19.0** | **Pinned ground truth**
-
-The x86-64 target adds ELF data and representation copies.
-`x86_64_globals.rs`, `x86_64_memory.rs` and `x86_64_native_corpus.rs`
-test their emission and execution.
+**Revision 1.20.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -667,6 +663,9 @@ except `spill.*` and `arg.*`, which exist only after allocation (Section 9.1).
 | `indirect.result` | The last argument of the next call, or the last parameter of this function, is the destination of a record result above 16 bytes and travels in `x8` (Section 6.4). |
 | `spill.store rt, [slot #S]` / `rd = spill.reload [slot #S]` | Store to and reload from a spill slot. Only the allocator inserts them. |
 | `arg.incoming [slot #S]` / `arg.outgoing rt, [slot #S]` | Read of incoming and write of outgoing stack argument slot `S`. Only the allocator inserts them (Section 6.6). |
+| `arg.placement [...]` | Stack placement of named parameter or call-argument positions (Section 6.6.1); no interpreted effect. |
+| `rd = arg.incoming.address [slot #S]` | Address of incoming stack slot `S`; allocator-only. |
+| `arg.outgoing.copy [slot #S], [ptr], #size` | Copy `size` bytes from `ptr` to outgoing stack slot `S`; allocator-only. |
 | `asm` / `asm.goto` | Preserves the template, operand constraints, clobbers and label successors of EvoIR Section 3.11. Section 7.3 separates tied input/output SSA values without changing the physical constraint. The interpreter does not execute it (`E3021`). Emission fills the template (Section 8.3). |
 
 The prologue and the epilogue are not instructions: the interpreter's memory
@@ -1143,6 +1142,32 @@ a named stack area above 1 MiB.
 `record_split`, `interleaved` and `vectors` of
 `tests/fixtures/darwin-call-boundary/` agree with Apple clang in both
 directions at `-O0` and `-O2`.
+
+### 6.6.1 Explicit stack placement
+
+An `arg.placement` marker is first in the entry block, or directly before a
+call. The entry marker describes parameters, not the first call. Each item
+names a zero-based argument position; positions must increase and be in range.
+A function cannot combine this marker with `indirect.result`.
+
+| Item | Placement |
+|---|---|
+| `N=stack(A)` | Place argument piece `N` at the next stack offset aligned to `A` bytes. Take no register. |
+| `N=memory(S,A)` | Copy `S` bytes from pointer argument `N` into the stack argument area aligned to `A` bytes. Take no register. |
+
+Sizes are positive. Alignments are nonzero powers of two. A `memory` argument
+must be `gpr64`. Stack extents must fit the allocator's slot count; overflow
+is a refusal. Unlisted arguments use the next register of their bank, or
+ordinary stack placement when that bank is exhausted. Stack extents round
+up to the ABI slot size. The frame meets each placed argument's alignment.
+
+The allocator inserts `arg.incoming.address` for an incoming `memory`
+argument and `arg.outgoing.copy` before its call. It places every outgoing
+copy and stack store before the fixed-register argument copies. The verifier
+recomputes each slot, size and register from the input marker. An outgoing
+copy must remain at its call boundary, and an overlapping store invalidates
+its argument relation. Incoming addresses are valid only at entry. These
+pseudo-forms are not valid allocator input.
 
 ### 6.7 Preserved registers
 
@@ -1771,7 +1796,8 @@ function with an `asm` is outside the interpreter lane.
 ### 9.1 The EvoMIR interpreter
 
 Every Section 4 form except `asm`, `asm.goto` and the allocator forms
-`spill.store`, `spill.reload`, `arg.incoming` and `arg.outgoing` has
+`spill.store`, `spill.reload`, `arg.incoming`, `arg.outgoing`,
+`arg.incoming.address` and `arg.outgoing.copy` has
 executable semantics. The interpreter runs EvoMIR before allocation, and the
 allocator forms exist only after it, so the interpreter refuses them as
 invalid input. The interpreter must agree with the EvoIR interpreter on
@@ -2003,7 +2029,7 @@ W               := ".w" | ".x"
 instruction     := def " = " value-form
                  | def " = frame.slot [origin=" int ", size=" int ", align=" int "]"
                  | def " = stack.alloc " use ", [origin=" int ", align=" int "]"
-                 | def " = " ("spill.reload" | "arg.incoming") " [slot #" int "]"
+                 | def " = " ("spill.reload" | "arg.incoming" | "arg.incoming.address") " [slot #" int "]"
                  | ("spill.store" | "arg.outgoing") " " use ", [slot #" int "]"
                  | def ", " def " = " ("adds" | "subs") W " " use ", " use
                  | def ", " def " = ldp" [" volatile"] " [" use ", #" int "]" ["!"]
@@ -2015,9 +2041,12 @@ instruction     := def " = " value-form
                    " [" use "], [" use "], #" int ", #" int
                  | call-form
                  | "indirect.result"
+                 | "arg.placement [" [placement (", " placement)*] "]"
+                 | "arg.outgoing.copy [slot #" int "], [" use "], #" int
                  | "fp.env.check" [".strict"]
                  | "va.save [named=" int "]"
                  | [def ("," " " def)* " = "] "asm" asm-body
+placement       := int "=stack(" int ")" | int "=memory(" int "," int ")"
 value-form      := "mov " use | "mov #" int
                  | "adrp @" ident "@" ["FUNC"] "PAGE"
                  | "add " use ", @" ident "@" ["FUNC"] "PAGEOFF"

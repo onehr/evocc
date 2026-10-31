@@ -1054,6 +1054,18 @@ pub enum MInst {
         src: VReg,
         slot: u32,
     },
+    IncomingAddress {
+        dst: VReg,
+        slot: u32,
+    },
+    OutgoingCopy {
+        src: VReg,
+        slot: u32,
+        size: u64,
+    },
+    ArgPlacement {
+        arguments: Vec<generic::abi::ArgumentPlacement>,
+    },
     /// The `mem.copy` pseudo-form of Section 4: `size` bytes from `src` to
     /// `dst`, "transferring per-byte initializedness and pointer fragments
     /// exactly as EvoIR Section 3.8's `copy` does".
@@ -1095,18 +1107,6 @@ pub enum MInst {
         dst: VReg,
         place: FramePlace,
     },
-    /// Section 6 (revision 0.18): "above 16 bytes the destination pointer
-    /// travels in `x8`, not in an argument register, and the callee writes
-    /// through `x8`".
-    ///
-    /// A marker, not a value. In the entry block it says the function's last
-    /// parameter is that destination; immediately before a call it says the
-    /// call's last argument is. Allocation reads it and pins that one register
-    /// to `x8` instead of to its argument position; every other position is
-    /// unchanged, because the destination is last. Emission writes nothing,
-    /// and the interpreters pass the pointer as the ordinary argument it is in
-    /// the pre-allocation form, which is why nothing else in the machine has
-    /// to know about `x8`.
     IndirectResult,
     /// Fail closed on a foreign FPCR before a hosted floating helper call.
     FpEnvCheck {

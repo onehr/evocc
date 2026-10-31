@@ -71,6 +71,9 @@ const INST_FAMILIES: &[&str] = &[
     "SpillReload",
     "IncomingArg",
     "OutgoingArg",
+    "IncomingAddress",
+    "OutgoingCopy",
+    "ArgPlacement",
     "MemCopy",
     "FrameSlot",
     "StackAlloc",
@@ -589,6 +592,33 @@ fn instruction_cases() -> Vec<InstCase> {
             MInst::OutgoingArg { src: g(2), slot: 7 },
             &[],
             &[g(2)],
+            (false, false, false),
+        ),
+        case(
+            "IncomingAddress",
+            MInst::IncomingAddress { dst: g(1), slot: 3 },
+            &[g(1)],
+            &[],
+            (false, false, false),
+        ),
+        case(
+            "OutgoingCopy",
+            MInst::OutgoingCopy {
+                src: g(2),
+                slot: 3,
+                size: 24,
+            },
+            &[],
+            &[g(2)],
+            (false, false, false),
+        ),
+        case(
+            "ArgPlacement",
+            MInst::ArgPlacement {
+                arguments: vec!["0=memory(24,8)".parse().unwrap()],
+            },
+            &[],
+            &[],
             (false, false, false),
         ),
         case(

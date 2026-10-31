@@ -181,6 +181,9 @@ fn mnemonics_with_boundary(module: &evocc_mir::MModule) -> Vec<String> {
                     MInst::Aes { op, .. } => format!("crypto.{}", op.mnemonic()),
                     MInst::Floating { op, .. } => format!("fp.{}", op.mnemonic()),
                     MInst::FpEnvCheck { .. } => "fp.env.check".to_owned(),
+                    MInst::IncomingAddress { .. } => "arg.incoming.address".to_owned(),
+                    MInst::OutgoingCopy { .. } => "arg.outgoing.copy".to_owned(),
+                    MInst::ArgPlacement { .. } => "arg.placement".to_owned(),
                 });
             }
         }

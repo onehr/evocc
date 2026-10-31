@@ -49,6 +49,7 @@ pub fn allocate_for_with_options(
     function: &MFunction,
     options: crate::generic::allocation::AllocationOptions,
 ) -> Result<Allocated, String> {
+    crate::validate::validate_argument_placement_types(function)?;
     match target.isa() {
         crate::Isa::Aarch64 => crate::generic::allocation::allocate_with_options(
             &Aarch64Allocation::for_target(target),

@@ -76,6 +76,13 @@ pub(super) fn emit_inst(
             emit_boundary_and_assembly(text, inst, spell, function, target, &name)
         }
         MInst::Ldp { .. } | MInst::Stp { .. } => emit_paired_memory(text, inst, &name),
+        MInst::ArgPlacement { .. } => {}
+        MInst::IncomingAddress { .. } | MInst::OutgoingCopy { .. } => {
+            let _ = writeln!(
+                text,
+                ".error \"by-value stack transport is unsupported for this target\""
+            );
+        }
     }
 }
 

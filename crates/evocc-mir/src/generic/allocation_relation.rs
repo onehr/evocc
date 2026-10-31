@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::abi::ArgumentCursor;
+use super::abi::{AbiFacts, ArgumentCursor, ArgumentPlacement};
 use super::allocation::{
     AllocClass, AllocInst, AllocTerm, Allocated, AllocationTarget, ConstraintBody,
     ConstraintOperand, ConstraintValue, SpillKind,
@@ -27,6 +27,8 @@ enum Place {
     Spill(u32),
     Incoming(u32),
     Outgoing(u32),
+    IncomingAddress(u32),
+    OutgoingCopy { slot: u32, size: u64, words: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -178,6 +180,14 @@ enum Mode<'a, C> {
 }
 
 fn overlaps<C: AllocClass>(left: Location<C>, right: Location<C>) -> bool {
+    let range = |location: Location<C>| match location.place {
+        Place::Outgoing(slot) => Some((u64::from(slot), u64::from(location.class.spill_words()))),
+        Place::OutgoingCopy { slot, words, .. } => Some((u64::from(slot), u64::from(words))),
+        _ => None,
+    };
+    if let (Some((a, n)), Some((b, m))) = (range(left), range(right)) {
+        return a < b + m && b < a + n;
+    }
     let offsets = match (left.place, right.place) {
         (Place::Spill(a), Place::Spill(b))
         | (Place::Incoming(a), Place::Incoming(b))
@@ -630,52 +640,110 @@ where
         state: &State<C>,
         original: &[VirtualReg<C>],
         actual: &[VirtualReg<C>],
-        results: bool,
+        placements: Option<&[ArgumentPlacement]>,
         indirect: bool,
         check: bool,
     ) -> Check {
-        let abi = self.target.abi();
-        let mut cursor = ArgumentCursor::new(if results {
-            abi.result_banks
-        } else {
-            abi.argument_banks
-        });
+        let locations = boundary_locations(
+            self.target.abi(),
+            original,
+            placements.is_none(),
+            indirect,
+            placements.unwrap_or(&[]),
+            false,
+        )?;
         let mut actual = actual.iter();
-        for (index, value) in original.iter().enumerate() {
-            let location = if indirect && index + 1 == original.len() {
-                Ok(abi.require_indirect_result()?)
-            } else {
-                cursor.place(usize::from(value.class.bank()), value.class.spill_words())
-            };
-            let place = match location {
-                Ok(number) => {
-                    let reg = actual.next().ok_or("missing boundary register")?;
-                    if self.location(*reg)?.place != Place::Register(number)
-                        || reg.class != value.class
-                    {
-                        return Err("allocation changed ABI operand location".into());
-                    }
-                    Place::Register(number)
+        for (value, location) in original.iter().zip(locations) {
+            if let Place::Register(number) = location.place {
+                let reg = actual.next().ok_or("missing boundary register")?;
+                if self.location(*reg)?.place != Place::Register(number) || reg.class != value.class
+                {
+                    return Err("allocation changed ABI operand location".into());
                 }
-                Err(slot) if !results => Place::Outgoing(slot),
-                Err(_) => return Err("result exceeds ABI registers".into()),
-            };
-            if !results {
-                self.require(
-                    state,
-                    Location {
-                        place,
-                        class: value.class,
-                    },
-                    *value,
-                    check,
-                )?;
+            }
+            if placements.is_some() {
+                self.require(state, location, *value, check)?;
             }
         }
         if actual.next().is_some() {
             return Err("extra boundary register".into());
         }
         Ok(())
+    }
+
+    fn record_transport(
+        &self,
+        state: &mut State<C>,
+        inst: &I,
+        original: &MachineBlock<I, T, C>,
+        index: usize,
+    ) -> Result<bool, String> {
+        let incoming = inst.incoming_address();
+        let outgoing = inst.outgoing_copy();
+        if incoming.is_none() && outgoing.is_none() {
+            return Ok(false);
+        }
+        let (args, placements, entry) = if incoming.is_some() {
+            if original.id != self.allocated.input.blocks[0].id || index != 0 {
+                return Err("incoming record address is outside the entry boundary".into());
+            }
+            (
+                original.args.as_slice(),
+                original
+                    .insts
+                    .first()
+                    .and_then(AllocInst::argument_placements),
+                true,
+            )
+        } else {
+            let args = original
+                .insts
+                .get(index)
+                .and_then(AllocInst::call_operands)
+                .ok_or("record copy is not at a call boundary")?
+                .0;
+            (
+                args,
+                index
+                    .checked_sub(1)
+                    .and_then(|i| original.insts[i].argument_placements()),
+                false,
+            )
+        };
+        let locations = boundary_locations(
+            self.target.abi(),
+            args,
+            false,
+            false,
+            placements.ok_or("record transport has no placement marker")?,
+            entry,
+        )?;
+        let (reg, place) = if let Some((reg, slot)) = incoming {
+            (reg, Place::IncomingAddress(slot))
+        } else {
+            let (reg, slot, size) = outgoing.unwrap();
+            let words = u32::try_from(size.div_ceil(self.target.abi().stack_slot_bytes))
+                .map_err(|_| "record copy exceeds the stack slot range")?;
+            let end = (u64::from(slot) + u64::from(words)) * self.target.abi().stack_slot_bytes;
+            if end > self.allocated.outgoing {
+                return Err("record copy exceeds outgoing area".into());
+            }
+            (reg, Place::OutgoingCopy { slot, size, words })
+        };
+        let location = locations
+            .into_iter()
+            .find(|location| location.place == place)
+            .ok_or("record transport changed its placement or size")?;
+        if location.class != reg.class {
+            return Err("record transport changed pointer class".into());
+        }
+        let register = self.location(reg)?;
+        if entry {
+            copy(state, register, location);
+        } else {
+            copy(state, location, register);
+        }
+        Ok(true)
     }
 
     fn walk(
@@ -704,6 +772,11 @@ where
                             .and_then(AllocInst::stack_argument)
                             .is_some());
                 if !paired_argument {
+                    if self.record_transport(state, inst, original, i)? {
+                        self.forget_clobbered(state, inst);
+                        j += 1;
+                        continue;
+                    }
                     if let Mode::Check(guards) = mode {
                         self.guard_store(state, guards, &original.insts[i..], inst)?;
                     }
@@ -733,8 +806,19 @@ where
                     }
                     if let Some((args, results)) = before.call_operands() {
                         let (moved, outputs) = after.call_operands().ok_or("call changed")?;
-                        self.boundary(state, args, moved, false, indirect, check)?;
-                        self.boundary(state, results, outputs, true, false, check)?;
+                        self.boundary(
+                            state,
+                            args,
+                            moved,
+                            Some(
+                                i.checked_sub(1)
+                                    .and_then(|i| original.insts[i].argument_placements())
+                                    .unwrap_or(&[]),
+                            ),
+                            indirect,
+                            check,
+                        )?;
+                        self.boundary(state, results, outputs, None, false, check)?;
                         // Indirect call targets remain in uses after the argument list.
                         let mut a = before.clone();
                         let mut b = after.clone();
@@ -749,7 +833,7 @@ where
                                         || u64::from(value.class.value_bits())
                                             <= 8 * abi.partially_preserved_bytes)
                             }
-                            Place::Flags | Place::Outgoing(_) => false,
+                            Place::Flags | Place::Outgoing(_) | Place::OutgoingCopy { .. } => false,
                             _ => true,
                         });
                         if before.returns_twice() {
@@ -792,7 +876,7 @@ where
         }
         if let Some(values) = original.term.return_values() {
             let actual_values = actual.term.return_values().ok_or("return changed")?;
-            self.boundary(state, values, actual_values, true, false, check)?;
+            self.boundary(state, values, actual_values, None, false, check)?;
         }
         self.uses(state, &original.term.uses(), &actual.term.uses(), check)?;
         if let Some(body) = actual.term.assembly() {
@@ -816,6 +900,7 @@ where
     A: AllocationTarget<C, I>,
 {
     let input = &allocated.input;
+    super::allocation::validate_argument_placements(input)?;
     let source: BTreeMap<_, _> = input.blocks.iter().map(|b| (b.id, b)).collect();
     let output: BTreeMap<_, _> = allocated.blocks.iter().map(|b| (b.id, b)).collect();
     if source.len() != input.blocks.len()
@@ -932,19 +1017,7 @@ where
         },
         dead_after,
     };
-    let mut entry = State::new();
-    let mut cursor = ArgumentCursor::new(target.abi().argument_banks);
-    for (index, value) in first.args.iter().enumerate() {
-        let place = if indirect && index + 1 == first.args.len() {
-            Place::Register(target.abi().require_indirect_result()?)
-        } else {
-            match cursor.place(usize::from(value.class.bank()), value.class.spill_words()) {
-                Ok(n) => Place::Register(n),
-                Err(slot) => Place::Incoming(slot),
-            }
-        };
-        entry.insert((place, (*value).into()));
-    }
+    let mut entry = entry_state(target.abi(), first, indirect)?;
     // Ordinary reads only need identities live at the source block's entry.
     // Derive that demand from the unchanged input, not allocator intervals.
     // Keep the full relation for returns-twice functions: a propagated spill
@@ -1290,4 +1363,73 @@ where
         result.insert(block.id, steps);
     }
     result
+}
+
+fn entry_state<I, T, C>(
+    abi: &AbiFacts,
+    block: &MachineBlock<I, T, C>,
+    indirect: bool,
+) -> Result<State<C>, String>
+where
+    C: AllocClass,
+    I: AllocInst<Reg = VirtualReg<C>>,
+{
+    let placements = block
+        .insts
+        .first()
+        .and_then(AllocInst::argument_placements)
+        .unwrap_or(&[]);
+    let locations = boundary_locations(abi, &block.args, false, indirect, placements, true)?;
+    Ok(block
+        .args
+        .iter()
+        .zip(locations)
+        .map(|(value, location)| (location.place, (*value).into()))
+        .collect())
+}
+
+fn boundary_locations<C: AllocClass>(
+    abi: &AbiFacts,
+    values: &[VirtualReg<C>],
+    results: bool,
+    indirect: bool,
+    placements: &[ArgumentPlacement],
+    incoming: bool,
+) -> Result<Vec<Location<C>>, String> {
+    let mut cursor = ArgumentCursor::new(if results {
+        abi.result_banks
+    } else {
+        abi.argument_banks
+    });
+    let mut locations = Vec::with_capacity(values.len());
+    for (index, value) in values.iter().enumerate() {
+        let placement = placements.iter().find(|item| item.argument() == index);
+        let selected = if indirect && index + 1 == values.len() {
+            Ok(abi.require_indirect_result()?)
+        } else if let Some(item) = placement {
+            Err(item.place(&mut cursor, value.class.spill_words(), abi.stack_slot_bytes)?)
+        } else {
+            cursor.place_checked(usize::from(value.class.bank()), value.class.spill_words())?
+        };
+        let place = match selected {
+            Ok(number) => Place::Register(number),
+            Err(_) if results => return Err("result exceeds ABI registers".into()),
+            Err(slot) => match placement {
+                Some(ArgumentPlacement::Memory { .. }) if incoming => Place::IncomingAddress(slot),
+                Some(ArgumentPlacement::Memory { size, .. }) => Place::OutgoingCopy {
+                    slot,
+                    size: *size,
+                    words: u32::try_from(size.div_ceil(abi.stack_slot_bytes))
+                        .map_err(|_| "record copy exceeds the stack slot range")?,
+                },
+                _ if incoming => Place::Incoming(slot),
+                _ => Place::Outgoing(slot),
+            },
+        };
+        locations.push(Location {
+            place,
+            class: value.class,
+        });
+    }
+    Ok(locations)
 }

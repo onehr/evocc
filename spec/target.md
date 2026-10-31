@@ -1,10 +1,6 @@
 # EvoCC Target Description
 
-**Revision 2.1.0** | **Pinned ground truth**
-
-Named register views need no prefix family. The x86-64 ABI adds SysV
-`va_list` fields and a variadic vector-count register. Expansion tables
-declare instruction clobbers; encoding tables declare signed fields and NOP size.
+**Revision 2.2.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -51,7 +47,7 @@ of being right. The components are separate files and are never merged.
 | Component | Contents | Source | How it is validated | Consumed by |
 | --- | --- | --- | --- | --- |
 | `regfile` | Register banks, views and aliases, the virtual flags register, register sets (allocatable, callee-saved, call clobbers, partially preserved, reserved, assembly-bindable), roles (scratch, frame pointer, link register, platform register), special spellings | Vendor manual plus ABI | Generator schema and consistency checks; `target_regfile.rs` | Allocator candidate sets, verifier, emitter spellings |
-| `insts` | Per machine instruction and terminator: operand roles (use, def, rewrite, tied, fixed, early clobber), flags, discardability, call, copy, spill, stack-argument and indirect-result facts, edges and exits | EvoMIR instruction set | `target_insts.rs`; the allocation verifier and the MIR interpreter agree on every corpus program | SSA destruction, allocator, verifier (one generated copy) |
+| `insts` | Per machine instruction and terminator: operand roles (use, def, rewrite, tied, fixed, early clobber), flags, discardability, call, copy, spill, stack-argument, by-value stack transport, argument-placement and indirect-result facts, edges and exits | EvoMIR instruction set | `target_insts.rs`; the allocation verifier and the MIR interpreter agree on every corpus program | SSA destruction, allocator, verifier (one generated copy) |
 | `expansions` | Physical clobbers of each fixed-register expansion and the string-copy size threshold | Emission templates | Allocation and independent operand/state checks | Allocator, verifier, emitter |
 | `encodings` | Immediate and offset fields, shifts, scales, the instruction size, access and pair sizes, logical element sizes, and the instruction families with an immediate form | Vendor encoding tables | `target_encodings.rs`: independent boundary cases and an assembler round trip | Selection legality, validator, emitter |
 | `abi-<os>` | Argument and result registers per bank, indirect-result and overflow locations, stack slot and alignment, stack-argument admission, callee-saved, clobbered and partially preserved sets, frame record and save slots, variadic save areas and `va_list` offsets, record register limit and pair rounding | AAPCS64, Apple's arm64 ABI notes, the psABI, transcribed by hand | `target_abi.rs`; differential runs against GCC-14 and Clang-19 on call shapes; ABI probes | Argument placement (`generic/abi.rs`), frame layout (`generic/frame.rs`), lowering classifier, allocator boundary, verifier |

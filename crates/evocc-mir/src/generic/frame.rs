@@ -43,6 +43,7 @@ pub struct FrameRequest {
     pub private: BTreeMap<u64, ObjectLifetime>,
     pub spill_slots: u32,
     pub outgoing: u64,
+    pub outgoing_alignment: u64,
     /// Argument registers the named parameters of a variadic function consume.
     pub variadic_named: Option<u8>,
     /// Used callee-saved registers, in save order.
@@ -86,7 +87,8 @@ pub fn layout(abi: &impl AbiSpec, request: &FrameRequest) -> FrameLayout {
         .map(|object| object.align)
         .max()
         .unwrap_or(abi.stack_alignment_bytes)
-        .max(abi.stack_alignment_bytes);
+        .max(abi.stack_alignment_bytes)
+        .max(request.outgoing_alignment);
 
     let spill_bytes = u64::from(request.spill_slots) * abi.stack_slot_bytes;
 

@@ -13,6 +13,14 @@ pub fn verify_allocation(allocated: &Allocated) -> Result<(), VerifierRefusal> {
 
 /// Verify against the boundary and call-clobber facts of `target`'s ABI.
 pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<(), VerifierRefusal> {
+    crate::validate::validate_argument_placement_types(&allocated.input).map_err(|detail| {
+        VerifierRefusal {
+            code: "E4020",
+            name: "allocation: verifier-refused",
+            block: 0,
+            detail,
+        }
+    })?;
     match target.isa() {
         crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation(
             &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),

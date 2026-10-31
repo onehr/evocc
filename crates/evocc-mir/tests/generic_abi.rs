@@ -97,6 +97,7 @@ fn frame_layout_uses_the_abi_slot_alignment_and_save_sizes() {
         private: BTreeMap::new(),
         spill_slots: 3,
         outgoing: 8,
+        outgoing_alignment: 0,
         variadic_named: Some(1),
         callee_saved: vec![44, 45],
         partially_preserved: BTreeSet::from([92]),

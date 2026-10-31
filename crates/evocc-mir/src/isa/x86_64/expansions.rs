@@ -21,7 +21,7 @@ pub fn clobbers(inst: &MInst) -> &'static [u8] {
         MInst::Binary { op: BinOp::SDiv | BinOp::UDiv, .. } => &DIVISION,
         MInst::WideMultiply { op: WideMul::Smulh | WideMul::Umulh, .. } => &HIGH_MULTIPLY,
         MInst::AtomicRmw { operation: AtomicRmwOp::And | AtomicRmwOp::Or | AtomicRmwOp::Xor | AtomicRmwOp::Nand | AtomicRmwOp::CompareExchange, .. } => &ATOMIC_LOOP,
-        MInst::MemCopy { size, volatile: CopyVolatility::None, .. } if *size >= STRING_COPY_MIN_BYTES => &STRING_COPY,
+        MInst::MemCopy { size, volatile: CopyVolatility::None, .. } | MInst::OutgoingCopy { size, .. } if *size >= STRING_COPY_MIN_BYTES => &STRING_COPY,
         MInst::Unary { op: UnaryOp::Rbit | UnaryOp::Rev16, width: Width::X, .. } => &WIDE_BIT_PERMUTATION,
         MInst::Floating { op: FloatingOp::FromUnsigned, args, .. } if args.first().is_some_and(|reg| reg.class == RegClass::Gpr64) => &UNSIGNED_CONVERSION,
         _ => &[],

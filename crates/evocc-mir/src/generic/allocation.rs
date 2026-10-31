@@ -1,7 +1,8 @@
 //! Shared boundary pinning, linear scan, spill rewriting and slot compaction.
 
 mod calls;
-use calls::pin_call;
+pub use calls::validate_argument_placements;
+use calls::{pin_call, pin_entry};
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "../../tests/support/allocation_overlap.rs"]
 mod overlap_tests;
 
-use super::abi::{AbiFacts, ArgumentCursor};
+use super::abi::{AbiFacts, ArgumentCursor, ArgumentPlacement};
 use super::machine::{MachInst, MachineBlock, MachineFunction};
 use super::register::{RegisterBank, RegisterClass, VirtualReg};
 use super::ssa::{SsaInst, SsaTerm, SCRATCH_BASE, SCRATCH_LIMIT};
@@ -87,6 +88,21 @@ pub trait AllocInst: SsaInst + SecondReturn {
     fn assembly(&self) -> Option<&Self::Body>;
     fn assembly_mut(&mut self) -> Option<&mut Self::Body>;
     fn is_indirect_result(&self) -> bool;
+    fn argument_placements(&self) -> Option<&[ArgumentPlacement]> {
+        None
+    }
+    fn incoming_address(&self) -> Option<(Self::Reg, u32)> {
+        None
+    }
+    fn outgoing_copy(&self) -> Option<(Self::Reg, u32, u64)> {
+        None
+    }
+    fn incoming_address_inst(_dst: Self::Reg, _slot: u32) -> Result<Self, String> {
+        Err("instruction set has no incoming-address form".into())
+    }
+    fn outgoing_copy_inst(_src: Self::Reg, _slot: u32, _size: u64) -> Result<Self, String> {
+        Err("instruction set has no outgoing-copy form".into())
+    }
     fn exclusive_result(&self) -> Option<Self::Reg>;
     fn spill(&self) -> Option<SpillView<Self::Reg>>;
     /// An incoming load or outgoing store, using the ABI's stack-word offset.
@@ -234,6 +250,7 @@ where
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
     A: AllocationTarget<C, I>,
 {
+    validate_argument_placements(function)?;
     let mut next = FRESH_BASE;
     let parameters = function.blocks.first().map_or(0, |block| block.args.len());
     let indirect_result = function.blocks.first().is_some_and(|block| {
@@ -281,9 +298,7 @@ where
             Err(victims) => {
                 // Splitting a value creates the short local ranges needed to
                 // reload/use and define/store it. Spilling those ranges again
-                // cannot make an overconstrained use fit; it recursively grows
-                // spill code. Snapshot the pre-rewrite values only on the first
-                // failure, and require every retry to remove a new one.
+                // cannot make an overconstrained use fit; each retry must remove a new value.
                 let remaining = spillable.get_or_insert_with(|| {
                     current
                         .blocks
@@ -335,30 +350,10 @@ where
     for (index, block) in function.blocks.iter().enumerate() {
         let mut insts = Vec::new();
         if index == 0 {
-            let mut cursor = ArgumentCursor::new(target.abi().argument_banks);
-            let indirect = block
-                .insts
-                .first()
-                .is_some_and(AllocInst::is_indirect_result)
-                .then(|| block.args.len().saturating_sub(1));
-            for (position, parameter) in block.args.iter().enumerate() {
-                if indirect == Some(position) {
-                    let incoming = fresh(next, parameter.class);
-                    pins.insert(incoming.id, target.abi().require_indirect_result()?);
-                    insts.push(I::copy(*parameter, incoming));
-                    continue;
-                }
-                let location = place(&mut cursor, parameter.class);
-                if let Err(slot) = location {
-                    insts.push(I::incoming_arg(*parameter, slot));
-                    continue;
-                }
-                let incoming = fresh(next, parameter.class);
-                pins.insert(incoming.id, location.unwrap());
-                insts.push(I::copy(*parameter, incoming));
-            }
+            pin_entry(target, block, &mut insts, next, &mut pins)?;
         }
         let mut indirect_call = false;
+        let mut placements = &[][..];
         for (offset, inst) in block.insts.iter().enumerate() {
             // Machine-level inputs may already contain outgoing stores. They
             // need the same reserved area as stores introduced for a call.
@@ -376,7 +371,12 @@ where
                 insts.push(inst.clone());
                 continue;
             }
-            if inst.is_indirect_result() {
+            if let Some(items) = inst.argument_placements() {
+                if index != 0 || offset != 0 {
+                    placements = items;
+                }
+                insts.push(inst.clone());
+            } else if inst.is_indirect_result() {
                 indirect_call = true;
                 insts.push(inst.clone());
             } else if let Some((args, results)) = inst.call_operands() {
@@ -389,7 +389,9 @@ where
                     &mut pins,
                     &mut outgoing_slots,
                     std::mem::take(&mut indirect_call),
+                    placements,
                 )?;
+                placements = &[];
                 let mut call = inst.clone();
                 let (args, results) = call
                     .call_operands_mut()

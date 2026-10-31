@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use crate::text::take_quoted;
 use evocc_evoir::GlobalObject;
 
 use crate::{
@@ -439,12 +440,6 @@ fn split_width(mnemonic: &str) -> Option<(&str, Width)> {
     }
 }
 
-/// Read an `asm` or an `asm.goto`, or nothing when the body is neither.
-///
-/// The spelling is the one `text.rs` renders: an optional result list, the
-/// keyword, the quoted template, then the three operand lists and, for the
-/// terminator, its labels and fall-through. Appendix A uses the same result
-/// prefix for both forms: an asm.goto can define values passed on its edges.
 fn parse_assembly(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Option<Parsed>, String> {
     let mut rest = body;
     let mut results: Vec<VReg> = Vec::new();
@@ -564,35 +559,6 @@ fn parse_assembly(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Option
         fallthrough,
         fallthrough_args,
     })))
-}
-
-/// Read one double-quoted string, undoing the escapes `text.rs` writes.
-fn take_quoted(text: &str) -> Result<(String, &str), String> {
-    let mut characters = text.chars();
-    if characters.next() != Some('"') {
-        return Err(format!("expected a quoted string at '{text}'"));
-    }
-    let mut value = String::new();
-    let mut consumed = 1;
-    let mut escaped = false;
-    for character in characters {
-        consumed += character.len_utf8();
-        if escaped {
-            value.push(match character {
-                'n' => '\n',
-                't' => '\t',
-                other => other,
-            });
-            escaped = false;
-        } else if character == '\\' {
-            escaped = true;
-        } else if character == '"' {
-            return Ok((value, &text[consumed..]));
-        } else {
-            value.push(character);
-        }
-    }
-    Err(format!("unterminated string at '{text}'"))
 }
 
 /// Read one bracketed operand list introduced by `prefix`.
@@ -727,7 +693,37 @@ fn take_clobbers(text: &mut &str) -> Result<Vec<AsmClobber>, String> {
         .collect()
 }
 
+fn parse_placement(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Option<MInst>, String> {
+    if let Some(text) = body.strip_prefix("arg.placement [") {
+        let text = text
+            .strip_suffix(']')
+            .ok_or("argument placement needs a closing bracket")?;
+        let arguments = if text.is_empty() {
+            Vec::new()
+        } else {
+            text.split(", ")
+                .map(str::parse)
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        return Ok(Some(MInst::ArgPlacement { arguments }));
+    }
+    if let Some(text) = body.strip_prefix("arg.outgoing.copy ") {
+        let mut scan = Scan::new(text, classes);
+        let slot = scan.slot()?;
+        scan.expect(", [")?;
+        let src = scan.use_of()?;
+        scan.expect("], ")?;
+        let size = scan.immediate()?;
+        scan.finish()?;
+        return Ok(Some(MInst::OutgoingCopy { src, slot, size }));
+    }
+    Ok(None)
+}
+
 fn parse_body(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Parsed, String> {
+    if let Some(inst) = parse_placement(body, classes)? {
+        return Ok(Parsed::Inst(inst));
+    }
     if let Some(rest) = body.strip_prefix("stack.release ") {
         let mut scan = Scan::new(rest, classes);
         let address = scan.use_of()?;
@@ -745,8 +741,6 @@ fn parse_body(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Parsed, St
     if let Some(inst) = parse_flag_binary(body, classes)? {
         return Ok(Parsed::Inst(inst));
     }
-    // `ldp` likewise defines two registers, and `stp` defines none while its
-    // mnemonic still leads the body.
     if let Some(inst) = parse_pair(body, classes)? {
         return Ok(Parsed::Inst(inst));
     }
@@ -1020,8 +1014,6 @@ fn parse_body(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Parsed, St
                 volatile,
             }));
         }
-        // A spill store and an outgoing stack argument name a register and a
-        // frame slot, and define nothing.
         if matches!(mnemonic, "spill.store" | "arg.outgoing") {
             let src = scan.use_of()?;
             scan.expect(", ")?;
@@ -1033,7 +1025,6 @@ fn parse_body(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Parsed, St
                 MInst::OutgoingArg { src, slot }
             }));
         }
-        // Section 6 (revision 0.18): the `x8` marker carries no operand.
         if mnemonic == "indirect.result" {
             scan.finish()?;
             return Ok(Parsed::Inst(MInst::IndirectResult));
@@ -1136,14 +1127,11 @@ fn parse_defining(
             align,
         });
     }
-    if matches!(mnemonic, "spill.reload" | "arg.incoming") {
-        let slot = scan.slot()?;
-        scan.finish()?;
-        return Ok(if mnemonic == "spill.reload" {
-            MInst::SpillReload { dst, slot }
-        } else {
-            MInst::IncomingArg { dst, slot }
-        });
+    if matches!(
+        mnemonic,
+        "spill.reload" | "arg.incoming" | "arg.incoming.address"
+    ) {
+        return parse_incoming(mnemonic, dst, scan);
     }
     if mnemonic == "frame.slot" {
         scan.expect("[origin=")?;
@@ -1568,4 +1556,14 @@ fn parse_pair(body: &str, classes: &HashMap<u32, RegClass>) -> Result<Option<MIn
             volatile,
         }
     }))
+}
+
+fn parse_incoming(mnemonic: &str, dst: VReg, scan: &mut Scan<'_>) -> Result<MInst, String> {
+    let slot = scan.slot()?;
+    scan.finish()?;
+    Ok(match mnemonic {
+        "spill.reload" => MInst::SpillReload { dst, slot },
+        "arg.incoming.address" => MInst::IncomingAddress { dst, slot },
+        _ => MInst::IncomingArg { dst, slot },
+    })
 }

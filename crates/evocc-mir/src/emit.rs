@@ -457,6 +457,19 @@ pub fn frame_of_for(target: Target, allocated: &Allocated) -> Frame {
             private: private_object_accesses(allocated),
             spill_slots: allocated.frame_slots,
             outgoing: allocated.outgoing,
+            outgoing_alignment: allocated
+                .input
+                .blocks
+                .iter()
+                .flat_map(|block| &block.insts)
+                .filter_map(|inst| match inst {
+                    MInst::ArgPlacement { arguments } => Some(arguments),
+                    _ => None,
+                })
+                .flatten()
+                .map(|item| u64::from(item.alignment()))
+                .max()
+                .unwrap_or(0),
             variadic_named,
             callee_saved: allocated.used_callee_saved.clone(),
             partially_preserved,

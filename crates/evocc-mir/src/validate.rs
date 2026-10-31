@@ -29,6 +29,7 @@ pub fn validate_module(module: &MModule) -> Result<(), String> {
 
 /// Verify one function.
 pub fn validate_function(function: &MFunction) -> Result<(), String> {
+    validate_argument_placement_types(function)?;
     let name = &function.name;
     let Some(entry) = function.blocks.first() else {
         return Err(format!("function @{name} has no entry block"));
@@ -523,7 +524,10 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
         MInst::SpillStore { .. }
         | MInst::SpillReload { .. }
         | MInst::IncomingArg { .. }
-        | MInst::OutgoingArg { .. } => Ok(()),
+        | MInst::OutgoingArg { .. }
+        | MInst::IncomingAddress { .. }
+        | MInst::OutgoingCopy { .. }
+        | MInst::ArgPlacement { .. } => Ok(()),
         MInst::Atomic {
             load,
             value,
@@ -599,9 +603,6 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
             expect_general(name, block, *lhs, "an adds/subs operand")?;
             expect_general(name, block, *rhs, "an adds/subs operand")
         }
-        // Section 5's carry-propagating forms read the `nzcv` the preceding
-        // flag-setting form produced, which the Section 2 adjacency rule
-        // already constrains.
         MInst::CarryBinary {
             dst,
             flags,
@@ -804,6 +805,33 @@ fn validate_assembly_classes(body: &crate::AsmBody) -> Result<(), String> {
             ) && reg.class != RegClass::Gpr64
             {
                 return Err("assembly address requires gpr64".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_argument_placement_types(function: &MFunction) -> Result<(), String> {
+    crate::generic::allocation::validate_argument_placements(function)?;
+    for (block_index, block) in function.blocks.iter().enumerate() {
+        for (index, inst) in block.insts.iter().enumerate() {
+            let MInst::ArgPlacement { arguments } = inst else {
+                continue;
+            };
+            let args = if block_index == 0 && index == 0 {
+                &block.args
+            } else {
+                match &block.insts[index + 1] {
+                    MInst::Bl { args, .. } | MInst::Blr { args, .. } => args,
+                    _ => return Err("argument placement must precede a call".into()),
+                }
+            };
+            for item in arguments {
+                if matches!(item, crate::generic::abi::ArgumentPlacement::Memory { .. })
+                    && args[item.argument()].class != RegClass::Gpr64
+                {
+                    return Err("a memory argument must be a general-register pointer".into());
+                }
             }
         }
     }

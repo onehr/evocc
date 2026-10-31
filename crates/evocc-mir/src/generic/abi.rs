@@ -260,6 +260,26 @@ impl<'a> ArgumentCursor<'a> {
         }
     }
 
+    pub fn place_checked(&mut self, bank: usize, words: u32) -> Result<Result<u8, u32>, String> {
+        let registers = self
+            .banks
+            .get(bank)
+            .ok_or("argument register bank is absent")?;
+        let used = self
+            .used
+            .get_mut(bank)
+            .ok_or("argument register bank is absent")?;
+        if words == 0 || !words.is_power_of_two() {
+            return Err("argument width must occupy power-of-two slots".into());
+        }
+        if let Some(number) = registers.nth(*used) {
+            *used += 1;
+            Ok(Ok(number))
+        } else {
+            self.stack(words, words).map(Err)
+        }
+    }
+
     pub fn stack(&mut self, words: u32, align_words: u32) -> Result<u32, String> {
         if words == 0 || !align_words.is_power_of_two() {
             return Err("stack argument needs a size and power-of-two alignment".into());
