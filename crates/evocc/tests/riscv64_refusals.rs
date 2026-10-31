@@ -52,19 +52,19 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "vectors",
         ),
         (
-            "int tag(int x) { char c[4]; __asm__ volatile(\"mv %0, %1\" : \"=r\"(x) : \"r\"(x)); return x + c[0]; }",
-            "E4009",
-            "inline assembly with operands",
-        ),
-        (
             "int clobber(int x) { __asm__ volatile(\"nop\" ::: \"x10\"); return x; }",
             "E4009",
             "inline assembly that clobbers a register",
         ),
         (
-            "int other(int x) { __asm__ volatile(\"nop\"); return x; }",
+            "int fixed(int x) { register int r __asm__(\"x10\") = x; __asm__ volatile(\"nop\" : \"+r\"(r)); return r; }",
             "E4009",
-            "inline assembly other than a fence",
+            "inline assembly with a register variable",
+        ),
+        (
+            "double lane(double x) { __asm__ volatile(\"fmv.d %0, %0\" : \"+w\"(x)); return x; }",
+            "E4009",
+            "a floating-point or vector register in Asm",
         ),
         (
             "volatile long double v;\nlong double get(void) { return v; }",
@@ -127,6 +127,21 @@ fn thread_local_storage_is_admitted_as_general_dynamic() {
     assert!(text.contains(".section .tdata,\"awT\",%progbits"), "{text}");
     assert!(text.contains("%tls_gd_pcrel_hi(t)"), "{text}");
     assert!(text.contains("    call __tls_get_addr\n"), "{text}");
+}
+
+/// An `asm` with general-register, immediate and memory operands, and with
+/// the memory clobber, is emitted with its operands replaced.
+#[test]
+fn inline_assembly_with_operands_is_admitted_and_rendered() {
+    let text = assembly(
+        &[],
+        "long f(long a, long b, long *p) { long r;\n\
+         __asm__ volatile(\"add %0, %1, %2 # 100%%\\n\\tsd %0, %3\" : \"=&r\"(r) : \"r\"(a), \"r\"(b), \"m\"(*p) : \"memory\");\n\
+         return r; }\n",
+    );
+    assert!(text.contains("# 100%\n"), "{text}");
+    assert!(text.contains("0("), "a memory operand is 0(reg): {text}");
+    assert!(!text.contains("%0") && !text.contains("%1"), "{text}");
 }
 
 /// A constructor or a destructor is an entry of `.init_array` or

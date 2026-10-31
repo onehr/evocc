@@ -1,0 +1,10 @@
+asm.add ok
+asm.increment ok
+asm.immediate ok
+asm.tied ok
+asm.early ok
+asm.pair ok
+asm.store ok
+asm.load ok
+asm.fence ok
+asm.narrow ok

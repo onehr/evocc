@@ -14,7 +14,7 @@ use evocc_memory::{AtomicOrder, AtomicRmwOp};
 
 use super::emit::{memory_access, zero_upper, Body, Regs};
 use super::memory;
-use crate::{AsmBody, AsmClobber, LoadKind, MInst, RegClass};
+use crate::{AsmBody, AsmClobber, AsmConstraint, AsmOperand, AsmValue, LoadKind, MInst, RegClass};
 
 pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>) {
     match inst {
@@ -51,7 +51,7 @@ pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>) {
             },
             (*operation, kind.size_bytes(), *order),
         ),
-        MInst::Asm(assembly) => barrier(body, assembly),
+        MInst::Asm(inst) => assembly(body, inst, regs),
         other => unreachable!("{other:?} is no atomic form"),
     }
 }
@@ -198,47 +198,82 @@ fn read_modify_write(
     finish(body, "t0");
 }
 
-/// The assembly that M2 admits is operand-free: barriers and the empty
-/// template of a compiler barrier. Each line is one instruction.
-fn barrier(body: &mut Body, assembly: &AsmBody) {
-    for line in assembly.template.lines().map(str::trim) {
+/// The template of an `asm` with every operand reference replaced (EvoIR
+/// Section 3.11): `%0` to `%9` and `%[name]` by the register, the immediate or
+/// the symbol of the operand, a `Q` operand by `0(reg)`, and `%%` by one
+/// percent. The text of the template is copied as it stands, one instruction
+/// to a line.
+fn assembly(body: &mut Body, assembly: &AsmBody, regs: &Regs<'_>) {
+    let operands = assembly.numbered();
+    let render = |operand: &AsmOperand| match &operand.value {
+        AsmValue::Imm(value) => value.to_string(),
+        AsmValue::Symbol { name, addend: 0 } => name.clone(),
+        AsmValue::Symbol { name, addend } => format!("{name}{addend:+}"),
+        AsmValue::Zero(_) => "zero".to_owned(),
+        AsmValue::Reg(reg) if matches!(operand.constraint, AsmConstraint::Memory { .. }) => {
+            format!("0({})", regs.of(*reg))
+        }
+        AsmValue::Reg(reg) => regs.of(*reg).to_owned(),
+    };
+    let template: Vec<char> = assembly.template.chars().collect();
+    let mut text = String::new();
+    let mut at = 0;
+    while at < template.len() {
+        let character = template[at];
+        at += 1;
+        if character != '%' {
+            text.push(character);
+        } else if template.get(at) == Some(&'%') {
+            text.push('%');
+            at += 1;
+        } else if let Some(digit) = template.get(at).and_then(|c| c.to_digit(10)) {
+            text.push_str(
+                &operands
+                    .get(digit as usize)
+                    .map_or_else(String::new, |o| render(o)),
+            );
+            at += 1;
+        } else if template.get(at) == Some(&'[') {
+            let close = template[at..]
+                .iter()
+                .position(|c| *c == ']')
+                .map(|k| at + k);
+            let name: String =
+                close.map_or_else(String::new, |k| template[at + 1..k].iter().collect());
+            let operand = operands
+                .iter()
+                .find(|o| o.name.as_deref() == Some(name.as_str()));
+            text.push_str(&operand.map_or_else(String::new, |o| render(o)));
+            at = close.map_or(template.len(), |k| k + 1);
+        } else {
+            text.push('%');
+        }
+    }
+    for line in text.lines().map(str::trim) {
         if !line.is_empty() {
             body.op(line);
         }
     }
 }
 
-/// Whether `line` is a `fence` that assembles to one instruction.
-fn is_fence(line: &str) -> bool {
-    let sets = |text: &str| !text.is_empty() && text.chars().all(|c| "iorw".contains(c));
-    match line.strip_prefix("fence") {
-        Some("" | ".tso") => true,
-        Some(rest) => rest
-            .strip_prefix(' ')
-            .and_then(|rest| rest.trim().split_once(','))
-            .is_some_and(|(pred, succ)| sets(pred.trim()) && sets(succ.trim())),
-        None => false,
-    }
-}
-
-/// Why `assembly` is not an operand-free barrier, or `None` when it is.
+/// Why `assembly` is outside the backend, or `None` when it is inside: the
+/// backend takes general-register, immediate and memory operands, and it
+/// refuses a register clobber and a register variable by name; the generic
+/// admission refuses a floating-point operand.
 #[must_use]
 pub fn unsupported_assembly(assembly: &AsmBody) -> Option<&'static str> {
-    if !assembly.inputs.is_empty() || !assembly.outputs.is_empty() {
-        Some("inline assembly with operands")
-    } else if assembly
+    if assembly
         .clobbers
         .iter()
         .any(|clobber| !matches!(clobber, AsmClobber::Memory | AsmClobber::Flags))
     {
         Some("inline assembly that clobbers a register")
     } else if assembly
-        .template
-        .lines()
-        .map(str::trim)
-        .any(|line| !line.is_empty() && !is_fence(line))
+        .numbered()
+        .iter()
+        .any(|operand| operand.fixed_register.is_some())
     {
-        Some("inline assembly other than a fence")
+        Some("inline assembly with a register variable")
     } else {
         None
     }

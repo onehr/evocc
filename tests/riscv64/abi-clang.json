@@ -455,6 +455,38 @@
       "expect": {
         "stdout_file": "abi/cplx.expected"
       }
+    },
+    {
+      "name": "asm-clang-callee",
+      "units": [
+        {
+          "path": "abi/asm_callee.c",
+          "compiler": "clang"
+        },
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      }
+    },
+    {
+      "name": "asm-clang-driver",
+      "units": [
+        "abi/asm_callee.c",
+        {
+          "path": "abi/asm_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      }
     }
   ]
 }

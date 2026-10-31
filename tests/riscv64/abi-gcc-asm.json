@@ -453,6 +453,38 @@
       "expect": {
         "stdout_file": "abi/cplx.expected"
       }
+    },
+    {
+      "name": "asm-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/asm_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      }
+    },
+    {
+      "name": "asm-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/asm_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      }
     }
   ]
 }

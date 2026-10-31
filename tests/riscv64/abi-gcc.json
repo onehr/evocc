@@ -631,6 +631,50 @@
         "stdout_file": "abi/cplx.expected"
       },
       "mode": "shared"
+    },
+    {
+      "name": "asm-gcc",
+      "units": [
+        "abi/asm_callee.c",
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      }
+    },
+    {
+      "name": "asm-gcc-pie",
+      "units": [
+        "abi/asm_callee.c",
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "asm-gcc-shared",
+      "units": [
+        {
+          "path": "abi/asm_callee.c",
+          "shared": true
+        },
+        "abi/asm_driver.c"
+      ],
+      "headers": [
+        "abi/asm.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/asm.expected"
+      },
+      "mode": "shared"
     }
   ]
 }
