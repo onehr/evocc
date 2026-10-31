@@ -278,6 +278,12 @@ class Aarch64RungsAreUnchanged(unittest.TestCase):
             self.assertEqual(direct.command(base, args), f"{base} {options}")
             self.assertEqual(direct.command(direct.REFERENCE_CC, args), f"{direct.REFERENCE_CC} {options}")
 
+    def test_a_subject_other_than_ctest_has_no_shared_object_mode(self) -> None:
+        subject = types.SimpleNamespace(name="zlib", direct=direct.Direct(build="true", test="true"))
+        with self.assertRaises(SystemExit) as stop:
+            direct.measure(subject, types.SimpleNamespace(link_mode="shared"))
+        self.assertIn("no shared-object form", str(stop.exception))
+
     def test_the_default_target_is_aarch64_and_names_no_direct_build(self) -> None:
         subject = ladder.Subject(name="probe", rung="E0", pin="", url="", sha256="", tree="t",
                                  build="true", test="true", relink="true")

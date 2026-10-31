@@ -539,6 +539,8 @@ def audit_commands(run_dir: Path, evocc: Path, sources: str, units: list[dict], 
 def measure(subject, args) -> dict:
     """One complete direct measurement of a subject, from the pinned archive to the receipt."""
     direct: Direct = subject.direct
+    if getattr(args, "link_mode", None) == "shared":
+        raise SystemExit(f"{subject.name} has no shared-object form; only ctest runs as shared objects")
     require_free_space()
     image = image_identity()
     run_id = args.run_id or now()
@@ -675,14 +677,15 @@ export PATH=/opt/evocc/bin:$PATH
 CC=%(cc)s
 %(versions)s
 mkdir -p /work/bin
+%(launcher)s
 cd /work/src
 for c in *.c; do
     b=${c%%.c}
-    if ! timeout 300 $CC $c -o /work/bin/$b -lm > /work/logs/$b.cc 2>&1; then
+    if ! timeout 300 $CC $c -o /work/bin/$b%(suffix)s -lm > /work/logs/$b.cc 2>&1; then
         echo "$b compile-fail" >> /work/logs/results
         continue
     fi
-    timeout 60 /work/bin/$b > /work/logs/$b.out 2> /work/logs/$b.err
+    timeout 60 %(launch)s/work/bin/$b%(suffix)s > /work/logs/$b.out 2> /work/logs/$b.err
     rc=$?
     if [ $rc -eq 0 ] && cmp -s /work/logs/$b.out $c.expected; then
         echo "$b pass $(wc -c < /work/logs/$b.err)" >> /work/logs/results
@@ -691,6 +694,27 @@ for c in *.c; do
     fi
 done
 echo "test-status=0" >> /work/logs/status
+"""
+
+
+#: In the shared mode each program is a shared object that exports `main`, and
+#: a launcher that the reference compiler builds loads it and calls `main`.
+LAUNCHER = r"""
+cat > /work/bin/launcher.c <<'SOURCE'
+#include <dlfcn.h>
+#include <stdio.h>
+int main(int argc, char **argv)
+{
+    void *object = dlopen(argv[1], RTLD_NOW);
+    int (*entry)(int, char **) = object ? (int (*)(int, char **))dlsym(object, "main") : 0;
+    if (!entry) {
+        fprintf(stderr, "launcher: %%s\n", dlerror());
+        return 125;
+    }
+    return entry(argc - 1, argv + 1);
+}
+SOURCE
+riscv64-linux-gnu-gcc-14 -O2 /work/bin/launcher.c -o /work/bin/launcher -ldl || echo "launcher-status=1" >> /work/logs/status
 """
 
 
@@ -722,7 +746,9 @@ def ctest(args) -> dict:
     modes = ("evocc",) if getattr(args, "no_reference", False) else ("reference", "evocc")
     results = {}
     for mode in modes:
-        compiler = command(EVOCC_CC if mode == "evocc" else REFERENCE_CC, args)
+        base = EVOCC_CC if mode == "evocc" else REFERENCE_CC
+        shared = getattr(args, "link_mode", None) == "shared"
+        compiler = f"{base} -fPIC -shared" if shared else command(base, args)
         sources = run_dir / f"src-{mode}"
         logs = run_dir / f"logs-{mode}"
         sources.mkdir(parents=True)
@@ -732,7 +758,16 @@ def ctest(args) -> dict:
             expected = path.with_name(path.name + ".expected")
             shutil.copyfile(expected, sources / expected.name)
         script = logs / "run.sh"
-        script.write_text(CTEST_SCRIPT % {"cc": shlex.quote(compiler), "versions": VERSIONS})
+        script.write_text(
+            CTEST_SCRIPT
+            % {
+                "cc": shlex.quote(compiler),
+                "versions": VERSIONS,
+                "launcher": LAUNCHER if shared else "",
+                "suffix": ".so" if shared else "",
+                "launch": "/work/bin/launcher " if shared else "",
+            }
+        )
         mounts = base_mounts(evocc)
         mounts[sources] = ("/work/src", False)
         mounts[logs] = ("/work/logs", False)
@@ -791,8 +826,9 @@ def add_arguments(parser) -> None:
     parser.add_argument("--no-reference", action="store_true",
                         help="skip the build and the suite of the reference compiler (RISC-V64 only)")
     parser.add_argument("--link-mode", choices=sorted(LINK_MODES),
-                        help="link every program of both builds static, as a PIE, or compiled -fPIC "
-                        "and linked as a PIE (RISC-V64 only); the default is the driver's own PIE")
+                        help="link every program of both builds static or as a PIE; shared makes each "
+                        "c-testsuite program a shared object that a launcher loads (RISC-V64 only); "
+                        "the default is the driver's own PIE")
     parser.add_argument("--keep", action="store_true",
                         help="keep the run directory after a pass (RISC-V64 only)")
     parser.add_argument("--no-receipt", dest="write_receipt", action="store_false",
