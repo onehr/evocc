@@ -139,8 +139,8 @@ was found in the read-only process check at this planning checkpoint.
 | REVIEW |  | No rule decision is open. The 2026-10-13 decisions for K07, L03 to L10 and L11a to L11c are in docs/archive/notebook/rules-20261013/DECISIONS.md. |
 | AUDIT | D33, D34 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
-| RELEASE | R04 | Target backends. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E01, E02, E03, R07f, T06 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| RELEASE | R04, R07f | Target backends. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E01, E02, E03, T06 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -163,7 +163,7 @@ through x86-64 and RISC-V, apart from named fixes.
   - [x] **R07c — Memory, records, globals and the full LP64D convention** — `DONE`, P1. `7df7ac2a`, `72ea4eb7`, `164a9b88`.
   - [x] **R07d — Floating point and variadic calls** — `DONE`, P1. `fab8f5ed`, `71fb9701`, `3f8b3e36`, `2dd4d284`.
   - [x] **R07e — Run the corpus on RISC-V** — `DONE`, P1. `b330135b`, `5998a0dd`.
-  - [ ] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `LATER`, P2.
+  - [ ] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `OPEN`, P1.
     The RISC-V lane links static executables. TLS, inline assembly other than `fence`,
     constructors and destructors, complex multiplication and division, half precision and
     volatile `long double` are refused by name. Exit: PIE and shared-object runs of the corpus,
