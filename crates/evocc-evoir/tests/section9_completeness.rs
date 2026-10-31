@@ -75,6 +75,7 @@ fn sentinel_types() -> Vec<EvoIRType> {
             // return destination spells the mark.
             marks: vec![
                 ParamMark::Sret(RecordShape {
+                    sysv: None,
                     size: 16,
                     align: 16,
                     vector: None,
@@ -125,6 +126,7 @@ fn sentinel_module() -> Module {
     // list, so it is the one a record argument can ride on.
     let mut param_marks = vec![ParamMark::None; count];
     param_marks[3] = ParamMark::ByVal(RecordShape {
+        sysv: None,
         size: 24,
         align: 8,
         vector: Some(evocc_types::VectorAggregate {
@@ -333,6 +335,7 @@ fn sentinel_module() -> Module {
         ty: EvoIRType::Ptr(AddressSpace::Generic),
     }];
     hfa.param_marks = vec![ParamMark::ByVal(RecordShape {
+        sysv: None,
         size: 16,
         align: 16,
         vector: None,
@@ -994,12 +997,14 @@ fn structural_schema(module: &Module) -> BTreeSet<&'static str> {
         keys.insert("Function.section");
         for mark in param_marks {
             if let Some(RecordShape {
+                sysv,
                 size,
                 align,
                 vector,
                 floating,
             }) = mark.shape()
             {
+                assert_eq!(sysv, None);
                 let _ = (size, align);
                 keys.insert("RecordShape(size,align,vector,floating)");
                 if let Some(evocc_types::FloatAggregate {
@@ -1178,6 +1183,7 @@ fn enum_schema_keys() -> BTreeSet<&'static str> {
         ParamMark::None,
         ParamMark::ByVal(RecordShape::new(24, 8)),
         ParamMark::Sret(RecordShape {
+            sysv: None,
             size: 16,
             align: 16,
             vector: None,

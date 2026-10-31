@@ -260,6 +260,16 @@ impl TargetDataLayout {
         LayoutContext::new(self, types).layout_type(ty)
     }
 
+    /// ABI classification ignores a typedef's alignment adjustment.
+    pub fn abi_alignment_of(&self, types: &TypeInterner, ty: TypeId) -> Result<u32, LayoutError> {
+        let canonical = types.get(ty).ok_or(LayoutError::UnknownType(ty))?;
+        let mut layout = LayoutContext::new(self, types).layout_kind(ty, canonical.kind.clone())?;
+        if canonical.qualifiers.is_atomic {
+            layout = self.atomic_layout(layout);
+        }
+        Ok(layout.align_bytes)
+    }
+
     /// Extent and natural alignment known for a separately defined symbol.
     /// An incomplete declaration can name an address without making its type
     /// allocatable. Object-level alignment is combined by the caller.

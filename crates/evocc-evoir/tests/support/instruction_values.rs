@@ -219,6 +219,7 @@ pub fn sentinel_instructions() -> Vec<Inst> {
         Inst::VaAccess(sentinel_varargs(evocc_evoir::VariadicOp::ArgRecord {
             destination: pointer(2026),
             shape: RecordShape {
+                sysv: None,
                 size: 32,
                 align: 16,
                 vector: None,

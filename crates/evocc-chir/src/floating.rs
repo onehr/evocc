@@ -3,6 +3,142 @@ use crate::{CHirExpr, ExprFacts};
 use evocc_common::SourceSpan;
 use evocc_types::floating::FloatBits;
 use evocc_types::FloatKind;
+use evocc_types::{
+    ArrayBound, ComplexBase, LayoutError, SysvClass, SysvClasses, TagDefinition, TagState,
+    TargetDataLayout, TypeId, TypeInterner, TypeKind,
+};
+
+pub fn sysv_record_classes(
+    types: &TypeInterner,
+    target: &TargetDataLayout,
+    ty: TypeId,
+) -> Result<SysvClasses, LayoutError> {
+    let layout = target.layout_of(types, ty)?;
+    let mut classifier = SysvClassifier {
+        types,
+        target,
+        classes: [SysvClass::NoClass; 2],
+    };
+    Ok(if layout.size_bytes == 0 {
+        SysvClasses::Empty
+    } else if layout.size_bytes > 16 || !classifier.classify(ty, 0)? {
+        SysvClasses::Memory
+    } else if layout.size_bytes <= 8 {
+        SysvClasses::One(classifier.classes[0])
+    } else {
+        SysvClasses::Two(classifier.classes[0], classifier.classes[1])
+    })
+}
+
+struct SysvClassifier<'a> {
+    types: &'a TypeInterner,
+    target: &'a TargetDataLayout,
+    classes: [SysvClass; 2],
+}
+
+impl SysvClassifier<'_> {
+    fn merge(&mut self, offset: u64, bytes: u64, class: SysvClass) -> bool {
+        let Some(end) = offset.checked_add(bytes).filter(|end| *end <= 16) else {
+            return false;
+        };
+        if bytes == 0 {
+            return true;
+        }
+        for index in offset / 8..=(end - 1) / 8 {
+            let slot = &mut self.classes[index as usize];
+            if *slot == SysvClass::NoClass || class == SysvClass::Integer {
+                *slot = class;
+            }
+        }
+        true
+    }
+
+    fn classify(&mut self, ty: TypeId, offset: u64) -> Result<bool, LayoutError> {
+        let layout = self.target.layout_of(self.types, ty)?;
+        if layout.size_bytes == 0 {
+            return Ok(true);
+        }
+        let alignment = self.target.abi_alignment_of(self.types, ty)?;
+        if !offset.is_multiple_of(u64::from(alignment)) {
+            return Ok(false);
+        }
+        let kind = &self.types.get(ty).ok_or(LayoutError::UnknownType(ty))?.kind;
+        match kind {
+            TypeKind::Int(_)
+            | TypeKind::Enum(_)
+            | TypeKind::GnuInt128(_)
+            | TypeKind::Pointer(_)
+            | TypeKind::Complex(ComplexBase::Integer(_)) => {
+                Ok(self.merge(offset, layout.size_bytes, SysvClass::Integer))
+            }
+            TypeKind::Float(kind)
+                if matches!(
+                    self.target.float_format(*kind),
+                    FloatKind::F16 | FloatKind::BF16 | FloatKind::F32 | FloatKind::F64
+                ) =>
+            {
+                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+            }
+            TypeKind::TargetBuiltin(b) if b.half_format().is_some() => {
+                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+            }
+            TypeKind::Complex(ComplexBase::CF16 | ComplexBase::CF32 | ComplexBase::CF64) => {
+                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+            }
+            TypeKind::Array {
+                element,
+                bound: ArrayBound::Fixed(count),
+            } => {
+                let element_size = self.target.layout_of(self.types, *element)?.size_bytes;
+                if element_size == 0 {
+                    return Ok(true);
+                }
+                for index in 0..*count {
+                    let start = offset
+                        .checked_add(
+                            index
+                                .checked_mul(element_size)
+                                .ok_or(LayoutError::ArithmeticOverflow)?,
+                        )
+                        .ok_or(LayoutError::ArithmeticOverflow)?;
+                    if !self.classify(*element, start)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            TypeKind::Struct(tag) | TypeKind::Union(tag) => {
+                let tag_info = self.types.tag(*tag).ok_or(LayoutError::UnknownTag(*tag))?;
+                let TagState::Complete(
+                    TagDefinition::Struct(fields) | TagDefinition::Union(fields),
+                ) = &tag_info.state
+                else {
+                    return Err(LayoutError::IncompleteTag(*tag));
+                };
+                let record = self.target.record_layout(self.types, *tag)?;
+                for (field, placed) in fields.iter().zip(&record.fields) {
+                    if let Some(bits) = placed.bit_field {
+                        if bits.width_bits == 0 {
+                            continue;
+                        }
+                        let bit = u64::from(bits.bit_offset);
+                        let first = offset + bits.storage_byte_offset + bit / 8;
+                        let bytes = (bit % 8 + u64::from(bits.width_bits)).div_ceil(8);
+                        if !self.merge(first, bytes, SysvClass::Integer) {
+                            return Ok(false);
+                        }
+                    } else if placed.layout.size_bytes > 0
+                        && !self.classify(field.ty, offset + placed.byte_offset)?
+                    {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FloatingBuiltin {

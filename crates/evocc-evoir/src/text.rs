@@ -1129,6 +1129,9 @@ fn render_mark(mark: ParamMark) -> String {
                     extra.push_str(&format!(", abi_align={}", f.abi_align));
                 }
             }
+            if let Some(sysv) = shape.sysv {
+                extra = format!(", sysv={sysv}");
+            }
             format!(
                 " {}({}, {}{extra})",
                 if mark.is_sret() { "sret" } else { "byval" },

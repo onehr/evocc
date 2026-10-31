@@ -49,8 +49,6 @@ type ParseResult<T> = Result<T, ModuleParseError>;
 #[derive(Clone)]
 struct Signature {
     params: Vec<EvoIRType>,
-    /// The record marks of Section 10.1.3 (revision 1.9.73), canonical: empty
-    /// when the text spells none.
     marks: Vec<ParamMark>,
     results: Vec<EvoIRType>,
     variadic: bool,
@@ -848,12 +846,6 @@ fn parse_function_header(line: &str) -> ParseResult<Header> {
     })
 }
 
-/// Section 10.1.3 (revision 1.9.73): a mark rides on a `ptr<generic>`, and a
-/// signature carries "at most one `sret`".
-///
-/// The size and alignment are a record's, so the alignment is a power of two
-/// and nonzero; the record may have zero bytes. A mark list is empty or exactly as
-/// long as the parameter list.
 fn check_marks(params: &[EvoIRType], marks: &[ParamMark]) -> ParseResult<()> {
     if marks.is_empty() {
         return Ok(());
@@ -2582,8 +2574,6 @@ impl<'a> Cursor<'a> {
         Ok((types, canonical_marks(marks, count), marker.is_some()))
     }
 
-    /// Section 9: the optional `byval(size, align)`, `sret(size, align)` or
-    /// `sext` that follows a parameter's type (revision 1.9.73).
     fn record_mark(&mut self) -> ParseResult<ParamMark> {
         if self.at(" sext") {
             self.expect(" sext")?;
@@ -2639,12 +2629,19 @@ impl<'a> Cursor<'a> {
             } else {
                 None
             };
+            let sysv = if self.at(", sysv=") {
+                self.expect(", sysv=")?;
+                Some(self.ident()?.parse::<evocc_types::SysvClasses>()?)
+            } else {
+                None
+            };
             self.expect(")")?;
             let shape = RecordShape {
                 size,
                 align,
                 vector,
                 floating,
+                sysv,
             };
             if !shape.valid() {
                 return Err(ModuleParseError::Invalid("invalid record ABI shape".into()));

@@ -1571,6 +1571,76 @@ pub struct RecordShape {
     pub align: u32,
     pub vector: Option<VectorAggregate>,
     pub floating: Option<FloatAggregate>,
+    pub sysv: Option<SysvClasses>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SysvClass {
+    NoClass,
+    Integer,
+    Sse,
+}
+
+impl SysvClass {
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::NoClass => "none",
+            Self::Integer => "integer",
+            Self::Sse => "sse",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SysvClasses {
+    Empty,
+    Memory,
+    One(SysvClass),
+    Two(SysvClass, SysvClass),
+}
+
+impl SysvClasses {
+    pub fn valid(self, size: u64) -> bool {
+        match self {
+            Self::Empty => size == 0,
+            Self::Memory => size > 0,
+            Self::One(class) => (1..=8).contains(&size) && class != SysvClass::NoClass,
+            Self::Two(a, b) => {
+                (9..=16).contains(&size) && (a != SysvClass::NoClass || b != SysvClass::NoClass)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for SysvClasses {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("empty"),
+            Self::Memory => f.write_str("memory"),
+            Self::One(a) => f.write_str(a.mnemonic()),
+            Self::Two(a, b) => write!(f, "{}.{}", a.mnemonic(), b.mnemonic()),
+        }
+    }
+}
+
+impl std::str::FromStr for SysvClasses {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        let class = |name| match name {
+            "none" => Ok(SysvClass::NoClass),
+            "integer" => Ok(SysvClass::Integer),
+            "sse" => Ok(SysvClass::Sse),
+            _ => Err("unknown SysV eightbyte class".to_owned()),
+        };
+        match text {
+            "empty" => Ok(Self::Empty),
+            "memory" => Ok(Self::Memory),
+            _ => match text.split_once('.') {
+                Some((a, b)) => Ok(Self::Two(class(a)?, class(b)?)),
+                None => Ok(Self::One(class(text)?)),
+            },
+        }
+    }
 }
 
 /// AAPCS64 homogeneous floating aggregate, distinct from a short vector.
@@ -1598,10 +1668,14 @@ impl RecordShape {
             align,
             vector: None,
             floating: None,
+            sysv: None,
         }
     }
     pub fn valid(self) -> bool {
         self.align.is_power_of_two()
+            && self.sysv.is_none_or(|s| {
+                s.valid(self.size) && self.vector.is_none() && self.floating.is_none()
+            })
             && !(self.vector.is_some() && self.floating.is_some())
             && self.floating.is_none_or(|f| {
                 // A bfloat16 HFA has no admitted convention: GCC 14 and
@@ -2146,11 +2220,10 @@ impl<'a> LayoutContext<'a> {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let packed = attributes.packed || field.layout.packed;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                // AAPCS64 10.1.8: the container type contributes to aggregate
-                // alignment even for anonymous and zero-width bit-fields.
-                // `packed` removes that contribution: the bit-field then packs
-                // to bit granularity and imposes no alignment of its own.
-                record_align = record_align.max(effective_layout.align_bytes);
+                // SysV unnamed bit-fields do not raise aggregate alignment.
+                if self.target.isa() != Isa::X86_64 || field.name.is_some() {
+                    record_align = record_align.max(effective_layout.align_bytes);
+                }
                 if spec.width_bits == 0 && field.name.is_some() {
                     return Err(LayoutError::NamedZeroWidthBitField { tag, field_index });
                 }
@@ -2167,6 +2240,10 @@ impl<'a> LayoutContext<'a> {
                     .size_bytes
                     .checked_mul(8)
                     .ok_or(LayoutError::ArithmeticOverflow)?;
+                if self.target.isa() == Isa::X86_64 && field.layout.aligned.is_some() {
+                    cursor_bits =
+                        checked_align_up(cursor_bits, u64::from(effective_layout.align_bytes) * 8)?;
+                }
                 let start_bits = if spec.width_bits == 0 {
                     checked_align_up(cursor_bits, unit_bits)?
                 } else if packed {
@@ -2188,11 +2265,7 @@ impl<'a> LayoutContext<'a> {
                 let end_bits = start_bits
                     .checked_add(u64::from(spec.width_bits))
                     .ok_or(LayoutError::ArithmeticOverflow)?;
-                // A packed bit-field's storage unit is the smallest byte span
-                // covering its bits, not its declared type's unit: the record
-                // may be narrower than that type (GCC and Clang give three
-                // packed fields of 3+6+7 bits a two-byte record), so a unit of
-                // the type's width would read past the object.
+                // The declared type's storage unit can read past a packed record.
                 let (storage_bits, storage_size_bytes) = if packed && spec.width_bits != 0 {
                     let first = (start_bits / 8) * 8;
                     let last = checked_align_up(end_bits, 8)?;
@@ -2311,7 +2384,11 @@ impl<'a> LayoutContext<'a> {
             if let Some(spec) = field.bit_field {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
                 let effective_layout = member_layout(base_layout, attributes, field.layout);
-                record_align = record_align.max(effective_layout.align_bytes);
+                let sysv_compact = self.target.isa() == Isa::X86_64
+                    && (field.name.is_none() || attributes.packed || field.layout.packed);
+                if self.target.isa() != Isa::X86_64 || field.name.is_some() {
+                    record_align = record_align.max(effective_layout.align_bytes);
+                }
                 if spec.width_bits == 0 && field.name.is_some() {
                     return Err(LayoutError::NamedZeroWidthBitField { tag, field_index });
                 }
@@ -2323,8 +2400,13 @@ impl<'a> LayoutContext<'a> {
                         type_bits,
                     });
                 }
+                let storage_size = if sysv_compact {
+                    u64::from(spec.width_bits).div_ceil(8)
+                } else {
+                    base_layout.size_bytes
+                };
                 if spec.width_bits != 0 {
-                    member_extent = member_extent.max(base_layout.size_bytes);
+                    member_extent = member_extent.max(storage_size);
                 }
                 layouts.push(RecordFieldLayout {
                     field_index,
@@ -2332,7 +2414,7 @@ impl<'a> LayoutContext<'a> {
                     layout: effective_layout,
                     bit_field: Some(BitFieldLayout {
                         storage_byte_offset: 0,
-                        storage_size_bytes: u32::try_from(base_layout.size_bytes)
+                        storage_size_bytes: u32::try_from(storage_size)
                             .map_err(|_| LayoutError::ArithmeticOverflow)?,
                         bit_offset: 0,
                         width_bits: spec.width_bits,

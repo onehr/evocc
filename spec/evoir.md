@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.1.0** | **Pinned ground truth**
+**Revision 3.2.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -3979,10 +3979,12 @@ signature       := "(" sig_param_list ")->(" type_list ")"
 sig_param_list  := ε | sig_param_item (", " sig_param_item)*
 sig_param_item  := sig_param | "..."
 sig_param       := type [record_mark | " sext"]
-record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark] ")"
-byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark] ")"
+record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark | sysv_mark] ")"
+byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_mark] ")"
 hfa_mark        := ", hfa=" integer "x" ("f16" | "f32" | "f64" | "f128") [", abi_align=16"]
 hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive_int ">>"
+sysv_mark       := ", sysv=" ("empty" | "memory" | sysv_class ["." sysv_class])
+sysv_class      := "none" | "integer" | "sse"
 address_space   := "generic" | "global" | "stack" | "threadlocal"
 
 function        := "func " symbol "(" param_list ")"
@@ -4794,6 +4796,29 @@ signature; the attribute is part of the signature for equality. `size` and
 `align` are the record type's; a zero `size` conveys no bytes and uses no
 alignment-filler registers. The machine maps these to the platform
 convention (EvoMIR Section 6), which can keep a small record in registers.
+
+For `x86_64-unknown-linux-gnu`, each record mark must carry `sysv=` instead
+of `hfa=` or `hva=`. `empty` requires size zero. `memory` requires nonzero
+size. Otherwise one class describes bytes 0 to 7 for sizes 1 to 8, and two
+classes describe successive eightbytes for sizes 9 to 16. `none` denotes
+padding only; at least one class must differ from `none`. These requirements
+apply to definitions, declarations, function-pointer signatures, anonymous
+record arguments and `va_arg.byval`.
+
+The C front end computes the classes from the target record layout. A record
+larger than 16 bytes, with an unaligned member or with an x87 member is
+`memory`. Otherwise each eightbyte starts at `none`. Integer and pointer
+members contribute `integer`; binary floating members contribute `sse`.
+`integer` wins over `sse`, which wins over `none`. Arrays classify each
+element; unions overlay all members; nested records retain member offsets.
+A bit-field contributes `integer` to each eightbyte containing its bits.
+Zero-width bit-fields and zero-sized members contribute no class.
+An unaligned member is one whose offset is not a multiple of its type's
+ABI alignment, without a typedef alignment adjustment; bit-fields do not
+impose this check. On this target an unnamed
+bit-field does not raise record alignment. An explicit member alignment
+still sets its bit position. A packed or unnamed union bit-field occupies
+its width rounded up to bytes, before record tail padding.
 
 **Narrow integers across calls on Darwin.** The Apple arm64 convention has a
 caller extend an integer argument narrower than 32 bits, and a callee such a
@@ -9141,6 +9166,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.2.0.** Record marks carry SysV eightbyte classes on x86-64.
 
 **Revision 3.1.0.** Section 3.13.7 defines x86-64 extended storage and the
 `E2970` refusal for its value operations.
