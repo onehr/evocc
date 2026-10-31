@@ -6,7 +6,7 @@ All notable changes to EvoCC are listed in this file. The format follows
 ## [0.2.0] - Unreleased
 
 - Compile integer and pointer functions for `x86_64-unknown-linux-gnu`, with SysV scalar calls, global data and representation copies.
-- `evocc-checker` replays a certificate on `evocc-replay`, a generic replay crate. A language plugs in its operators, its rule registry and its side conditions. The crate holds a worked example of a second language, with a negative test for each way that a certificate can lie. The verdicts of `evocc-checker` do not change.
+- `evocc-checker` replays a certificate on `evocc-replay`, a generic replay crate. A language plugs in its operators, its rule registry and its side conditions. The crate holds a worked example of a second language, with a negative test for each way that a certificate can lie. The verdicts of `evocc-checker` do not change, with one exception: the extraction check no longer sums a cost, so a region of 70 nested doublings is accepted. The sum overflowed `usize` before, and the checker rejected that certificate.
 
 ## [0.1.0] - 2026-10-30
 

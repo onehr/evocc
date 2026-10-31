@@ -53,9 +53,6 @@ impl<L: Language> Replay<'_, '_, L> {
         let root_node = u32::try_from(self.before.root).unwrap_or(u32::MAX);
         let mut selections = Vec::new();
         let mut choices = HashMap::new();
-        // A child must have an earlier entry. The sum is the topological rule as a number, and
-        // nothing reads it.
-        let mut costs = HashMap::new();
         for extraction in &region.extractions {
             if !state.class_exists(extraction.class) {
                 return Err(Reject("extraction: the class does not exist"));
@@ -64,7 +61,7 @@ impl<L: Language> Replay<'_, '_, L> {
             if class != extraction.class || choices.contains_key(&class) {
                 return Err(Reject("extraction: the class is not final or repeats"));
             }
-            let (choice, cost) = match extraction.choice {
+            let choice = match extraction.choice {
                 EvpExtractionChoice::Seed(index) => {
                     let seed = region
                         .seeds
@@ -73,7 +70,7 @@ impl<L: Language> Replay<'_, '_, L> {
                     if state.find(seed.class) != class {
                         return Err(Reject("extraction: the seed is not in the class"));
                     }
-                    (Choice::Seed(index), 0_usize)
+                    Choice::Seed(index)
                 }
                 EvpExtractionChoice::Node(id) => {
                     let node = state.node(id).ok_or(Reject("extraction: unknown node"))?;
@@ -81,16 +78,15 @@ impl<L: Language> Replay<'_, '_, L> {
                         return Err(Reject("extraction: the node is not in the class"));
                     }
                     if node.source == EvpNodeSource::Before && node.node != root_node {
-                        (Choice::Reuse(node.node), 0)
+                        Choice::Reuse(node.node)
                     } else {
-                        let mut cost = usize::from(node.operation != "const");
-                        for child in &node.children {
-                            let earlier = costs
-                                .get(&state.find(*child))
-                                .ok_or(Reject("extraction: a child has no earlier entry"))?;
-                            cost = cost
-                                .checked_add(*earlier)
-                                .ok_or(Reject("extraction: too large"))?;
+                        // A child must have an earlier entry.
+                        if node
+                            .children
+                            .iter()
+                            .any(|child| !choices.contains_key(&state.find(*child)))
+                        {
+                            return Err(Reject("extraction: a child has no earlier entry"));
                         }
                         let mut fresh = node.clone();
                         fresh.children = node
@@ -98,12 +94,11 @@ impl<L: Language> Replay<'_, '_, L> {
                             .iter()
                             .map(|child| state.find(*child))
                             .collect();
-                        (Choice::Fresh(fresh), cost)
+                        Choice::Fresh(fresh)
                     }
                 }
             };
             choices.insert(class, selections.len());
-            costs.insert(class, cost);
             selections.push(Selection { class, choice });
         }
 
