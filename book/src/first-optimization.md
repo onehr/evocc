@@ -260,3 +260,7 @@ A rule with a new kind of side condition or a new builder also needs code in
 `crates/evocc-eqopt/src/registry.rs` (the producer's matcher) and
 `crates/evocc-proofcheck/src/rules.rs` (the checker). The checker does not read the producer's
 table.
+
+`eqsat_census.py`, `eqsat_chain.py`, `eqsat_completion.py`, `eqsat_manifest.py`, `eqsat_native.py`
+and `eqsat_steady.py` in `tools/ladder/` accept only `p0.scalar.v4` as the default policy of a run.
+Update them before you measure a new default ceiling.
