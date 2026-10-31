@@ -376,6 +376,9 @@ pub(crate) fn call_arguments(
     plan: &RecordPlan,
     extend: bool,
 ) -> Result<CallArguments, String> {
+    if let Some(plan) = &plan.sysv {
+        return crate::isa::x86_64::calls::arguments(lowerer, insts, args, marks, plan, extend);
+    }
     let marked = marked_types(&arg_types(args), marks);
     let mut registers: Vec<VReg> = Vec::new();
     let mut returned = None;
@@ -534,9 +537,6 @@ pub(crate) fn call_arguments(
     if !flushed {
         push_apple_stack_words(lowerer, insts, &mut registers, plan, &marked, &stacked);
     }
-    // Section 6.2: a caller that crosses the compiler boundary extends an
-    // argument narrower than 32 bits to 32 bits: by its sign when the
-    // signature marks it `sext`, otherwise by zeros.
     for (slot, bits, signed) in narrow {
         registers[slot] = if signed {
             lowerer.sign_extend(insts, registers[slot], bits, Width::W)
@@ -560,6 +560,9 @@ pub(crate) fn call_record_result(
     let Some((shape, destination)) = returned else {
         return Vec::new();
     };
+    if shape.sysv.is_some() {
+        return crate::isa::x86_64::calls::receive_result(lowerer, outputs, shape, destination);
+    }
     let mut after = Vec::new();
     if let Some((count, size)) = shape.simd_members() {
         for member in 0..count {
@@ -611,3 +614,46 @@ pub(crate) fn copy_alignment(marked: &[(EvoIRType, ParamMark)], position: usize)
 /// The registers a call passes and, when it has one, the destination a record
 /// result of at most sixteen bytes is stored into when the call returns.
 pub(crate) type CallArguments = (Vec<VReg>, Option<(RecordShape, VReg)>);
+
+pub(crate) fn record_return_values(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    current_id: u32,
+) -> Result<Vec<VReg>, String> {
+    let mut results = Vec::new();
+    if let Some((shape, _)) = lowerer.destination {
+        let base = lowerer.fresh(RegClass::Gpr64);
+        lowerer.destination_readers.insert(current_id, base);
+        if shape.sysv.is_some() {
+            results.extend(crate::isa::x86_64::calls::result(
+                lowerer, insts, shape, base,
+            )?);
+            return Ok(results);
+        }
+        if let Some((count, size)) = shape.simd_members() {
+            for member in 0..count {
+                let chunk = lowerer.fresh(simd_class(size));
+                insts.push(MInst::Load {
+                    align: shape.align.min(size as u32),
+                    dst: chunk,
+                    base,
+                    offset: i64::from(member) * size as i64,
+                    kind: simd_load(size),
+                    volatile: false,
+                    mask: None,
+                    transport: false,
+                });
+                results.push(chunk);
+            }
+            return Ok(results);
+        }
+        let base_align = u64::from(lowerer.record_slot_alignment(shape));
+        let mut offset = 0;
+        for size in record_chunks(shape.size) {
+            let chunk = load_chunk(lowerer, insts, base, base_align, offset, size);
+            results.push(chunk);
+            offset += size;
+        }
+    }
+    Ok(results)
+}

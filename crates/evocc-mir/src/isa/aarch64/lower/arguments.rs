@@ -229,6 +229,9 @@ pub(crate) fn lower_arguments(
     block: &Block,
     entry: bool,
 ) -> Result<(Vec<VReg>, Vec<MInst>, bool), String> {
+    if entry && target.isa() == crate::Isa::X86_64 {
+        return crate::isa::x86_64::calls::entry(lowerer, function, block);
+    }
     // Section 6 (revision 0.18): the entry block's arguments are the
     // function's parameters "in the same order and with the same type", so the
     // marks apply to them position by position.

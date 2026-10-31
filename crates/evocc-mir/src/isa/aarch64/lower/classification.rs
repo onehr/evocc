@@ -51,6 +51,7 @@ pub(crate) struct ApplePiece {
 /// Section 6 applied to one argument list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecordPlan {
+    pub(crate) sysv: Option<crate::isa::x86_64::classification::Plan>,
     pub(crate) items: Vec<Placed>,
     /// Positions consumed, fillers included. A position at or above eight is a
     /// stack slot, which Darwin refuses (`E4010`). Under the Apple variadic
@@ -186,7 +187,7 @@ pub(crate) fn record_plan(
     apple: bool,
 ) -> RecordPlan {
     let Some(abi) = target.aarch64_abi() else {
-        return crate::isa::x86_64::lower::scalar_plan(arguments);
+        return crate::isa::x86_64::classification::record_plan(arguments);
     };
     let general = abi.general_arguments();
     let vectors = abi.vector_arguments();
@@ -545,6 +546,7 @@ pub(crate) fn record_plan(
         flush(&mut cursor, &words, &mut apple_fill, &mut apple_flushed);
     }
     RecordPlan {
+        sysv: None,
         items,
         positions: named_positions.unwrap_or(next),
         indirect_result,

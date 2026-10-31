@@ -2517,37 +2517,7 @@ fn lower_terminator(
                 }
                 slot += 1;
             }
-            // Section 6 (revision 0.18): "An `sret` result of at most 16
-            // bytes is loaded by the callee into `x0` and `x1` before `ret`".
-            // The address comes in as this block's threaded argument.
-            if let Some((shape, _)) = lowerer.destination {
-                let base = lowerer.fresh(RegClass::Gpr64);
-                lowerer.destination_readers.insert(current_id, base);
-                if let Some((count, size)) = shape.simd_members() {
-                    for member in 0..count {
-                        let chunk = lowerer.fresh(simd_class(size));
-                        insts.push(MInst::Load {
-                            align: shape.align.min(size as u32),
-                            dst: chunk,
-                            base,
-                            offset: i64::from(member) * size as i64,
-                            kind: simd_load(size),
-                            volatile: false,
-                            mask: None,
-                            transport: false,
-                        });
-                        results.push(chunk);
-                    }
-                    return Ok(MTerm::Ret { values: results });
-                }
-                let base_align = u64::from(lowerer.record_slot_alignment(shape));
-                let mut offset = 0;
-                for size in record_chunks(shape.size) {
-                    let chunk = load_chunk(lowerer, insts, base, base_align, offset, size);
-                    results.push(chunk);
-                    offset += size;
-                }
-            }
+            results.extend(record_return_values(lowerer, insts, current_id)?);
             Ok(MTerm::Ret { values: results })
         }
         Inst::Trap(reason) => Ok(MTerm::Brk {
@@ -4648,7 +4618,13 @@ fn thread_destination(
                     .insts
                     .iter()
                     .position(|inst| inst_defs(inst).contains(&entry_slot))
-                    .map_or(0, |position| position + 1);
+                    .map_or(
+                        usize::from(matches!(
+                            block.insts.first(),
+                            Some(MInst::ArgPlacement { .. })
+                        )),
+                        |position| position + 1,
+                    );
                 block.insts.insert(
                     at,
                     MInst::Mov {

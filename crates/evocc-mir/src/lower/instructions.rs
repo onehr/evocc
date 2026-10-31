@@ -639,6 +639,11 @@ pub(super) fn lower_calls(
             if plan.indirect_result {
                 insts.push(MInst::IndirectResult);
             }
+            if let Some(plan) = &plan.sysv {
+                insts.push(MInst::ArgPlacement {
+                    arguments: plan.placements.clone(),
+                });
+            }
             insts.push(MInst::Bl {
                 symbol: callee.clone(),
                 args: arguments,
@@ -695,6 +700,11 @@ pub(super) fn lower_calls(
             let after = call_record_result(lowerer, &mut outputs, returned);
             if plan.indirect_result {
                 insts.push(MInst::IndirectResult);
+            }
+            if let Some(plan) = &plan.sysv {
+                insts.push(MInst::ArgPlacement {
+                    arguments: plan.placements.clone(),
+                });
             }
             insts.push(MInst::Blr {
                 target: pointer,

@@ -1,4 +1,4 @@
-use crate::lower::{EvoIRType, ParamMark, Passing, Placed, RecordPlan};
+use crate::lower::EvoIRType;
 
 pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusal>> {
     let refusal = |function: &str, block, index, detail: &str| crate::Refusal {
@@ -72,35 +72,5 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
         Ok(())
     } else {
         Err(errors)
-    }
-}
-
-pub(crate) fn scalar_plan(arguments: &[(EvoIRType, ParamMark)]) -> RecordPlan {
-    let mut positions = 0;
-    let mut refused = None;
-    let mut items = Vec::new();
-    for (ty, mark) in arguments {
-        let pair = *ty == EvoIRType::Bits(128);
-        if !matches!(mark, ParamMark::None | ParamMark::SignExtend) {
-            refused = Some("x86-64 record argument placement is not available".into());
-        }
-        if pair && positions >= 5 {
-            refused = Some("x86-64 stack placement of an integer pair is not available".into());
-        }
-        positions += if pair { 2 } else { 1 };
-        items.push(Placed {
-            fillers: 0,
-            passing: Passing::Value,
-            apple_stack: None,
-        });
-    }
-    RecordPlan {
-        items,
-        positions,
-        indirect_result: false,
-        anonymous: None,
-        apple_stack_bytes: 0,
-        apple_fill: (0, 0),
-        refused,
     }
 }

@@ -174,6 +174,7 @@ impl Emitter<'_> {
                 | MInst::SpillReload { .. }
                 | MInst::IncomingArg { .. }
                 | MInst::OutgoingArg { .. }
+                | MInst::ArgPlacement { .. }
                 | MInst::FrameSlot { .. }
                 | MInst::FrameAddress { .. }
                 | MInst::Cset { .. }
@@ -661,6 +662,7 @@ impl Emitter<'_> {
 
     fn memory_or_call(&mut self, inst: &MInst) -> Result<(), String> {
         match inst {
+            MInst::ArgPlacement { .. } => {}
             MInst::Adrp { dst, symbol, kind } => {
                 let d = self.reg(*dst, 64);
                 if self.indirect_addresses.contains(&(*kind, symbol.as_str())) {

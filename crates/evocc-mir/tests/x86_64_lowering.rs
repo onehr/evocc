@@ -60,20 +60,33 @@ fn scalar_stack_arguments_start_after_six_registers() {
 }
 
 #[test]
-fn unsupported_boundaries_do_not_use_the_arm_plan() {
-    for widths in [
-        vec![64, 64, 64, 64, 64, 128],
-        vec![64; 7].into_iter().chain([128]).collect(),
-    ] {
+fn integer_pairs_use_aligned_stack_slots_without_exhausting_registers() {
+    for (prefix, expected) in [(5, vec![0, 1]), (7, vec![0, 2, 3, 4])] {
+        let widths = vec![64; prefix]
+            .into_iter()
+            .chain([128, 64])
+            .collect::<Vec<_>>();
         let source = identity(&widths, widths.len() - 1);
-        let errors = lower_module_for(Target::LinuxX86_64, &source, &|_| false).unwrap_err();
-        assert!(
-            errors
-                .iter()
-                .any(|e| e.detail.contains("stack placement of an integer pair")),
-            "{errors:?}"
-        );
+        let lowered = lower_module_for(Target::LinuxX86_64, &source, &|_| false).unwrap();
+        let function =
+            evocc_mir::regalloc::checked_out_of_ssa(&lowered.functions[0], true).unwrap();
+        let allocated = allocate_for(Target::LinuxX86_64, &function).unwrap();
+        verify_allocation_against(Target::LinuxX86_64, &function, &allocated).unwrap();
+        let slots = allocated
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter_map(|i| match i {
+                MInst::IncomingArg { slot, .. } => Some(*slot),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(slots, expected);
     }
+}
+
+#[test]
+fn floating_boundaries_remain_refused() {
     let text = evocc_evoir::render_module(&identity(&[64], 0)).replace("bits<64>", "f64");
     let source = evocc_evoir::parse_section9_module(text.as_bytes()).unwrap();
     let errors = lower_module_for(Target::LinuxX86_64, &source, &|_| false).unwrap_err();
