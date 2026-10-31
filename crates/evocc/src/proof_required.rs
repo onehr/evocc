@@ -434,6 +434,15 @@ pub(crate) struct Rewrites {
     pub checker_sha256: String,
 }
 
+pub(crate) fn refuse_target(options: &DriverOptions) -> Option<ExitCode> {
+    if options.proof.is_some() && options.target.is_x86_64() {
+        options.error_format.usage("proof-required compilation does not support x86_64-unknown-linux-gnu; no output was written");
+        Some(ExitCode::from(6))
+    } else {
+        None
+    }
+}
+
 /// Compile in proof-required mode. `module` is the module that the backend
 /// compiles. `rewrites` is `None` without `-Oeq-scalar`. On success, the
 /// assembly goes to standard output after the record exists. On failure,

@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.0.0** | **Pinned ground truth** | **2026-10-30**
+**Revision 2.0.1** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -36,6 +36,8 @@ The target must be `aarch64-unknown-linux-gnu` (LP64); the source export starts 
 "aarch64-unknown-linux-gnu", "checked", ...]`, where `checked` is the UB profile. The command line
 must have `--emit=asm`, `--proof-required=NEW_DIR`, at least one `--core-entry=NAME`, `-O0` and
 `-fno-builtin` (a checked call of `abs` calls the source definition, not a builtin).
+The x86-64 Linux target exits 6 before reading the source or creating any proof
+directory, export, receipt or assembly output.
 The cc actions `-S`, `-c` and linking are not this command: with `--proof-required`
 they give exit 1 before creating a proof directory or an output file. It must not
 have a development pass, a pass report, a frame, selection or allocation variant, an unchecked UB
@@ -606,6 +608,8 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.0.1 specifies the x86-64 target refusal before source reads and exports.
 
 Revision 2.0.0 of 2026-10-30 changes the claim: the trusted base now names the publication path of
 the driver (Section 8, part 8), which the record field `trusted` does not list. Sections 6 and 7.6

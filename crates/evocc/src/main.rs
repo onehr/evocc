@@ -535,6 +535,9 @@ fn is_development_invocation(args: &[String]) -> bool {
 
 /// Run the action that `options` selects.
 fn run_options(options: &DriverOptions) -> ExitCode {
+    if let Some(refusal) = proof_required::refuse_target(options) {
+        return refusal;
+    }
     match options.mode {
         DriverMode::Preprocess => run_preprocess(options),
         DriverMode::ParseOnly => run_parsed(options, ParsedAction::Validate),
@@ -558,8 +561,9 @@ fn parse_target(value: &str) -> Result<DriverTarget, String> {
     match value {
         SUPPORTED_TARGET => Ok(DriverTarget::Aarch64UnknownLinuxGnu),
         DARWIN_TARGET => Ok(DriverTarget::Aarch64AppleDarwin),
+        "x86_64-unknown-linux-gnu" => Ok(DriverTarget::X86_64UnknownLinuxGnu),
         _ => Err(format!(
-            "unsupported target `{value}`; supported targets are `{SUPPORTED_TARGET}` and `{DARWIN_TARGET}`"
+            "unsupported target `{value}`; supported targets are `{SUPPORTED_TARGET}`, `{DARWIN_TARGET}` and `x86_64-unknown-linux-gnu`"
         )),
     }
 }
@@ -810,7 +814,7 @@ fn configured_preprocessor(options: &DriverOptions) -> Result<Preprocessor, Stri
             pp.define(name.to_owned(), decoded_tokens(&level.to_string())?);
         }
     }
-    for (name, replacement) in wide_character_macros(options) {
+    for (name, replacement) in target::wide_character_macros(options) {
         match replacement {
             Some(replacement) => pp.define(name.to_owned(), decoded_tokens(&replacement)?),
             None => pp.undefine(name),
@@ -828,7 +832,7 @@ fn configured_preprocessor(options: &DriverOptions) -> Result<Preprocessor, Stri
     pp.set_legacy_literal_prefixes(options.language.legacy_literal_prefixes());
     if options.signed_char {
         pp.undefine("__CHAR_UNSIGNED__");
-    } else if options.target.is_darwin() {
+    } else if options.target.is_darwin() || options.target.is_x86_64() {
         pp.define("__CHAR_UNSIGNED__".to_owned(), decoded_tokens("1")?);
     }
     match options.language {
@@ -964,41 +968,6 @@ fn configured_preprocessor(options: &DriverOptions) -> Result<Preprocessor, Stri
         }
     }
     Ok(pp)
-}
-
-/// The `wchar_t` macros of the selected target, spelled as its compiler
-/// prints them. GCC 14 on Linux defines `__WCHAR_MIN__`; Apple clang defines
-/// no minimum and marks an unsigned `wchar_t` with `__WCHAR_UNSIGNED__`.
-/// `None` leaves a name undefined.
-fn wide_character_macros(options: &DriverOptions) -> [(&'static str, Option<String>); 7] {
-    let rank = options.target_layout().wide_character_rank();
-    let bits = evocc_chir::integer::integer_type_for_rank(rank).bits();
-    let size = Some((bits / 8).to_string());
-    let width = Some(bits.to_string());
-    let (type_name, minimum, maximum, unsigned) = match (options.target, rank) {
-        (DriverTarget::Aarch64AppleDarwin, evocc_types::IntRank::Int) => {
-            ("int", None, "2147483647", None)
-        }
-        (DriverTarget::Aarch64AppleDarwin, evocc_types::IntRank::UShort) => {
-            ("unsigned short", None, "65535", Some("1".to_owned()))
-        }
-        (DriverTarget::Aarch64UnknownLinuxGnu, evocc_types::IntRank::UInt) => {
-            ("unsigned int", Some("0U".to_owned()), "0xffffffffU", None)
-        }
-        (DriverTarget::Aarch64UnknownLinuxGnu, evocc_types::IntRank::UShort) => {
-            ("short unsigned int", Some("0U".to_owned()), "0xffffU", None)
-        }
-        _ => unreachable!("each target has one wchar_t of each width"),
-    };
-    [
-        ("__ARM_SIZEOF_WCHAR_T", size.clone()),
-        ("__SIZEOF_WCHAR_T__", size),
-        ("__WCHAR_WIDTH__", width),
-        ("__WCHAR_MIN__", minimum),
-        ("__WCHAR_MAX__", Some(maximum.to_owned())),
-        ("__WCHAR_TYPE__", Some(type_name.to_owned())),
-        ("__WCHAR_UNSIGNED__", unsigned),
-    ]
 }
 
 fn same_macro_replacement(left: &[evocc_lex::Token], right: &[evocc_lex::Token]) -> bool {
@@ -1711,6 +1680,12 @@ fn assemble(
         // Mach-O on arm64 admits only position-independent code.
         DriverTarget::Aarch64AppleDarwin => {
             (MirTarget::Darwin, RelocationModel::PositionIndependent)
+        }
+        DriverTarget::X86_64UnknownLinuxGnu => {
+            options
+                .error_format
+                .usage("x86-64 native emission is not available");
+            return Err(ExitCode::from(1));
         }
     };
     let entries = if options.proof.is_some() {

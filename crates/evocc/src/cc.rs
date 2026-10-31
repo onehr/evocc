@@ -798,7 +798,7 @@ impl Session {
                 .any(|source| matches!(source.kind, Kind::C | Kind::AssemblyWithCpp))
         {
             self.header_root = Some(
-                toolchain::linux_sysroot(self.command.sysroot.as_deref())
+                toolchain::linux_sysroot(self.target, self.command.sysroot.as_deref())
                     .map_err(|message| self.fail(&message))?,
             );
         }

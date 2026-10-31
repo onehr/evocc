@@ -7,17 +7,13 @@ use std::sync::OnceLock;
 
 use crate::{DriverOptions, DriverTarget, SearchPath};
 
-/// The image whose GCC assembles and links for the Linux target when the host
-/// is not Linux. `tools/ladder/subject.py` assembles with the same image.
-const SEALED_IMAGE: &str = "evo-nexlab:sealed";
-
-/// The multiarch directory of AArch64 Debian and Ubuntu systems.
-const LINUX_MULTIARCH: &str = "aarch64-linux-gnu";
-
 /// Select one header root. A named root must work; never hide a bad override
 /// by combining it with headers from another installation. Native Linux keeps
 /// its system root when no explicit, packaged or source-checkout root exists.
-pub(crate) fn linux_sysroot(explicit: Option<&str>) -> Result<String, String> {
+pub(crate) fn linux_sysroot(
+    target: DriverTarget,
+    explicit: Option<&str>,
+) -> Result<String, String> {
     let named = explicit
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("EVOCC_SYSROOT").map(PathBuf::from));
@@ -30,7 +26,8 @@ pub(crate) fn linux_sysroot(explicit: Option<&str>) -> Result<String, String> {
             Some(
                 exe.parent()?
                     .parent()?
-                    .join("sysroot/aarch64-unknown-linux-gnu"),
+                    .join("sysroot")
+                    .join(target.triple()),
             )
         });
         let source = || {
@@ -39,17 +36,17 @@ pub(crate) fn linux_sysroot(explicit: Option<&str>) -> Result<String, String> {
                 .parent()?
                 .ancestors()
                 .find(|root| root.join("Cargo.toml").is_file() && root.join("lean").is_dir())?;
-            let root = root.join("sysroot/aarch64-unknown-linux-gnu");
+            let root = root.join("sysroot").join(target.triple());
             valid(&root).then_some(root)
         };
         bundled
             .filter(|root| valid(root))
             .or_else(source)
             .or_else(|| {
-                if cfg!(target_os = "linux") {
+                if cfg!(target_os = "linux") && target == DriverTarget::host() {
                     return valid(Path::new("/")).then(|| PathBuf::from("/"));
                 }
-                if !cfg!(target_os = "macos") || !on_path("container") {
+                if target.is_x86_64() || !cfg!(target_os = "macos") || !on_path("container") {
                     return None;
                 }
                 // Reuse a previous sealed-image export. This lookup never starts
@@ -72,7 +69,7 @@ pub(crate) fn linux_sysroot(explicit: Option<&str>) -> Result<String, String> {
         .and_then(|root| root.canonicalize().ok())
         .and_then(|root| root.to_str().map(str::to_owned))
         .ok_or_else(|| {
-            "Linux sysroot is missing or invalid; use --sysroot=DIR, set EVOCC_SYSROOT, or install sysroot/aarch64-unknown-linux-gnu beside the bin directory".to_owned()
+            format!("Linux sysroot is missing or invalid; use --sysroot=DIR, set EVOCC_SYSROOT, or install sysroot/{} beside the bin directory", target.triple())
         })
 }
 
@@ -99,7 +96,7 @@ pub(crate) fn target_system_directories(options: &DriverOptions) -> Option<Targe
     }
     let linux = |root: &Path| TargetDirectories {
         user: Vec::new(),
-        system: linux_directories(root)
+        system: linux_directories(root, options.target)
             .into_iter()
             .map(SearchPath::normal)
             .collect(),
@@ -108,11 +105,18 @@ pub(crate) fn target_system_directories(options: &DriverOptions) -> Option<Targe
         DriverTarget::Aarch64AppleDarwin => {
             Some(darwin_directories(options.system_root.as_deref()))
         }
-        DriverTarget::Aarch64UnknownLinuxGnu => match &options.system_root {
-            Some(root) => Some(linux(Path::new(root))),
-            None if options.cc_mode && cfg!(target_os = "linux") => Some(linux(Path::new("/"))),
-            None => None,
-        },
+        DriverTarget::Aarch64UnknownLinuxGnu | DriverTarget::X86_64UnknownLinuxGnu => {
+            match &options.system_root {
+                Some(root) => Some(linux(Path::new(root))),
+                None if options.cc_mode
+                    && cfg!(target_os = "linux")
+                    && options.target == DriverTarget::host() =>
+                {
+                    Some(linux(Path::new("/")))
+                }
+                None => None,
+            }
+        }
     }
 }
 
@@ -149,8 +153,8 @@ fn existing(paths: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
 
 /// GCC's own headers, the local headers, the multiarch headers, then the C
 /// library headers, as GCC on AArch64 Debian searches them.
-fn linux_directories(root: &Path) -> Vec<String> {
-    let compiler = root.join("usr/lib/gcc").join(LINUX_MULTIARCH);
+fn linux_directories(root: &Path, target: DriverTarget) -> Vec<String> {
+    let compiler = root.join("usr/lib/gcc").join(target.linux_multiarch());
     let mut versions: Vec<(Vec<u32>, PathBuf)> = std::fs::read_dir(&compiler)
         .into_iter()
         .flatten()
@@ -177,7 +181,7 @@ fn linux_directories(root: &Path) -> Vec<String> {
             })
             .chain([
                 root.join("usr/local/include"),
-                root.join("usr/include").join(LINUX_MULTIARCH),
+                root.join("usr/include").join(target.linux_multiarch()),
                 root.join("usr/include"),
             ]),
     )
@@ -266,9 +270,9 @@ pub(crate) fn resource_headers(
 ) -> Result<PathBuf, String> {
     let headers = match target {
         DriverTarget::Aarch64AppleDarwin => darwin_resource_headers(),
-        DriverTarget::Aarch64UnknownLinuxGnu => {
-            let root = linux_sysroot(root)?;
-            linux_directories(Path::new(&root))
+        DriverTarget::Aarch64UnknownLinuxGnu | DriverTarget::X86_64UnknownLinuxGnu => {
+            let root = linux_sysroot(target, root)?;
+            linux_directories(Path::new(&root), target)
                 .into_iter()
                 .map(PathBuf::from)
                 .find(|path| path.join("stddef.h").is_file())
@@ -301,10 +305,11 @@ pub(crate) struct Tool {
     pub style: Style,
     /// Run the tool in the sealed image, not on the host.
     pub sealed: bool,
+    target: DriverTarget,
 }
 
 impl Tool {
-    fn parse(command: &str, sealed: bool) -> Result<Self, String> {
+    fn parse(command: &str, sealed: bool, target: DriverTarget) -> Result<Self, String> {
         let argv: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
         let program = argv
             .first()
@@ -321,6 +326,7 @@ impl Tool {
             argv,
             style,
             sealed,
+            target,
         })
     }
 }
@@ -351,19 +357,19 @@ pub(crate) fn select(
         .or_else(|| environment("EVOCC_CC"));
     let (default, sealed) = match target {
         DriverTarget::Aarch64AppleDarwin => ("cc -arch arm64", false),
-        DriverTarget::Aarch64UnknownLinuxGnu if cfg!(target_os = "linux") => {
+        target if target.is_linux() && target == DriverTarget::host() => {
             (if on_path("gcc") { "gcc" } else { "cc" }, false)
         }
-        DriverTarget::Aarch64UnknownLinuxGnu => ("gcc", true),
+        DriverTarget::Aarch64UnknownLinuxGnu | DriverTarget::X86_64UnknownLinuxGnu => ("gcc", true),
     };
     Ok(Tools {
         assembler: match assembler_override {
-            Some(command) => Tool::parse(&command, false)?,
-            None => Tool::parse(default, sealed)?,
+            Some(command) => Tool::parse(&command, false, target)?,
+            None => Tool::parse(default, sealed, target)?,
         },
         linker: match linker_override {
-            Some(command) => Tool::parse(&command, false)?,
-            None => Tool::parse(default, sealed)?,
+            Some(command) => Tool::parse(&command, false, target)?,
+            None => Tool::parse(default, sealed, target)?,
         },
     })
 }
@@ -408,7 +414,7 @@ pub(crate) fn run(
                 "run",
                 "--rm",
                 "--platform",
-                "linux/arm64",
+                tool.target.container_platform(),
                 "--network",
                 "none",
                 "--progress",
@@ -436,7 +442,7 @@ pub(crate) fn run(
             argv.push("-w".to_owned());
             argv.push(directory.display().to_string());
         }
-        argv.push(SEALED_IMAGE.to_owned());
+        argv.push(tool.target.container_image().to_owned());
     }
     argv.extend(tool.argv.iter().cloned());
     argv.extend(arguments.iter().cloned());
