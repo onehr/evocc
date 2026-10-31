@@ -24,6 +24,8 @@ cd "$ROOT"
 
 echo "== 1. registry generator =="
 python3 tools/lean/registry_to_lean.py --check
+python3 tools/lean/registry_to_lean.py --check --registry g0.ub.v1 --prefix-registry g0.ub.v1 \
+    --namespace EvoIR.Guards --out lean/EvoIR/GuardRegistry.lean
 
 echo "== 2. generator tests =="
 python3 -m unittest discover -s tools/lean/tests -p 'test_*.py' -t tools/lean/tests
