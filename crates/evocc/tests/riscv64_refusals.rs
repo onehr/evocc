@@ -67,6 +67,11 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "inline assembly other than a fence",
         ),
         (
+            "volatile long double v;\nlong double get(void) { return v; }",
+            "E4009",
+            "volatile pair accesses",
+        ),
+        (
             "char byte(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }",
             "E4009",
             "atomic read-modify-write of fewer than four bytes",

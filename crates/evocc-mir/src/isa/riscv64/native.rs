@@ -265,9 +265,10 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         | MInst::Stp {
             writeback: true, ..
         } => ("a pair access with a base update", ""),
-        MInst::Ldp { volatile: true, .. } | MInst::Stp { volatile: true, .. } => {
-            ("volatile pair accesses", "")
-        }
+        MInst::Ldp { volatile: true, .. } | MInst::Stp { volatile: true, .. } => (
+            "volatile pair accesses",
+            "GCC 14 accesses the low half first and Clang 19 the high half",
+        ),
         MInst::MemCopy {
             volatile,
             size,
