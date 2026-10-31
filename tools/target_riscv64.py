@@ -9,7 +9,7 @@ from evocc_target_description import (
 )
 
 EXITS = {"b": "M1", "c": "M2", "d": "M3", "e": "M4", "outside": "Outside"}
-ADMISSIONS = {"none": "Refused", "general": "General"}
+ADMISSIONS = {"none": "Refused", "general": "General", "floating": "Floating"}
 FLAG_EFFECTS = {"none": "None", "define": "Define", "use": "Use", "update": "Update"}
 ROW_COLUMNS = ("exits", "admit", "scratch", "flags")
 HEADER = ("march", "mabi", "emit")
@@ -122,6 +122,9 @@ pub enum Admission {
     Refused,
     /// Expanded when every register operand is in a general class.
     General,
+    /// Expanded when every register operand is in a general class or in a
+    /// scalar floating-point class.
+    Floating,
 }
 
 /// What an expansion does to the software flags register.

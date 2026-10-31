@@ -134,8 +134,9 @@ registers. This is not the AAPCS64 HFA algorithm.
 
 `abi_shapes.{h,c,s}`, `abi_main.c` and `abi.txt` measure separate caller/callee
 units with integer/FP records, arrays, unions, packed records and bank
-exhaustion. These are GCC-to-GCC observations; EvoCC cross-calls remain future
-tests.
+exhaustion. These are GCC-to-GCC observations. `riscv64_exits` repeats the
+shapes of `tests/riscv64/abi/` with EvoCC as the callee and as the caller
+against GCC 14.
 
 | Shape | Observed placement in `abi_shapes.s` |
 |---|---|
@@ -182,6 +183,9 @@ in register order. Do not put a frame record between this save area and the
 incoming stack. `abi-frame.s` shows a variadic frame with `s0 = entry_sp - 16`,
 `a7` at `s0 + 8` and incoming stack arguments at `s0 + 16`. Thus `s0` is not
 always the entry stack pointer. Compute these offsets as frame facts.
+EvoCC saves `a{named}` to `a7` below the stack arguments and sets
+`s0 = entry_sp - bias`, where the bias is `8 * (8 - named)` rounded up to 16
+bytes. The shared frame reserves no save area of its own.
 
 ### 3.4 `long double`
 

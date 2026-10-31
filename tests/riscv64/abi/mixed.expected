@@ -4,6 +4,15 @@ mixed.evocc-to-gcc.pairs ok
 mixed.gcc-to-gcc.floats ok
 mixed.gcc-to-evocc.floats ok
 mixed.evocc-to-gcc.floats ok
+mixed.gcc-to-gcc.pieces ok
+mixed.gcc-to-evocc.pieces ok
+mixed.evocc-to-gcc.pieces ok
+mixed.gcc-to-gcc.ret_bf ok
+mixed.gcc-to-evocc.ret_bf ok
+mixed.evocc-to-gcc.ret_bf ok
+mixed.gcc-to-gcc.ret_al ok
+mixed.gcc-to-evocc.ret_al ok
+mixed.evocc-to-gcc.ret_al ok
 mixed.gcc-to-gcc.hetero ok
 mixed.gcc-to-evocc.hetero ok
 mixed.evocc-to-gcc.hetero ok

@@ -975,3 +975,44 @@ pub(super) fn lower_shift_predicates(
     }
     Ok(())
 }
+
+/// A record result of at most sixteen bytes, loaded out of the destination at
+/// `base` into the registers that the target returns it in: the vector
+/// registers of an AArch64 homogeneous aggregate, the pieces that LP64D
+/// returns in registers, or eight-byte chunks.
+pub(super) fn record_result_registers(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    base: VReg,
+    shape: RecordShape,
+) -> Vec<VReg> {
+    let mut results = Vec::new();
+    if let Some((count, size)) = shape.simd_members() {
+        for member in 0..count {
+            let chunk = lowerer.fresh(simd_class(size));
+            insts.push(MInst::Load {
+                align: shape.align.min(size as u32),
+                dst: chunk,
+                base,
+                offset: i64::from(member) * size as i64,
+                kind: simd_load(size),
+                volatile: false,
+                mask: None,
+                transport: false,
+            });
+            results.push(chunk);
+        }
+        return results;
+    }
+    if let Some(pieces) = crate::isa::riscv64::lower::return_pieces(lowerer, insts, base, shape) {
+        return pieces;
+    }
+    let base_align = u64::from(lowerer.record_slot_alignment(shape));
+    let mut offset = 0;
+    for size in record_chunks(shape.size) {
+        let chunk = load_chunk(lowerer, insts, base, base_align, offset, size);
+        results.push(chunk);
+        offset += size;
+    }
+    results
+}

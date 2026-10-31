@@ -23,6 +23,25 @@ unsigned long CALLER(floats)(void)
     return CALLEE(floats)(v0, v1, v2, v3);
 }
 
+unsigned long CALLER(pieces)(void)
+{
+    MBF v0 = MK_MBF;
+    MAL v1 = MK_MAL;
+    return CALLEE(pieces)(v0, v1);
+}
+
+unsigned long CALLER(ret_bf)(void)
+{
+    MBF r = CALLEE(ret_bf)();
+    return CK_MBF(r, 0);
+}
+
+unsigned long CALLER(ret_al)(void)
+{
+    MAL r = CALLEE(ret_al)();
+    return CK_MAL(r, 0);
+}
+
 unsigned long CALLER(hetero)(void)
 {
     MFD v0 = MK_MFD;

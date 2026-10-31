@@ -74,10 +74,32 @@ pub(super) struct Regs<'a> {
 }
 
 impl Regs<'_> {
+    /// The register of `reg`. A value that nothing reads has none: a general
+    /// one is spelled `zero`, and a floating-point one `ft10`, which no live
+    /// value holds inside an expansion.
     pub(super) fn of(&self, reg: VReg) -> &'static str {
-        self.assignment.get(&reg.id).map_or("zero", |number| {
-            regfile::GPR64_VIEW.names[usize::from(*number)]
-        })
+        self.assignment.get(&reg.id).map_or_else(
+            || if reg.class.is_simd() { "ft10" } else { "zero" },
+            |number| register_name(*number),
+        )
+    }
+}
+
+/// The ABI name of physical register `number`.
+pub(super) fn register_name(number: u8) -> &'static str {
+    if number >= regfile::SIMD_BASE {
+        regfile::SIMD64_VIEW.names[usize::from(number - regfile::SIMD_BASE)]
+    } else {
+        regfile::GPR64_VIEW.names[usize::from(number)]
+    }
+}
+
+/// The store and load mnemonics of a saved or spilled register.
+pub(super) fn save_ops(number: u8) -> (&'static str, &'static str) {
+    if number >= regfile::SIMD_BASE {
+        ("fsd", "fld")
+    } else {
+        ("sd", "ld")
     }
 }
 
@@ -96,6 +118,10 @@ pub(super) struct FrameFacts {
     pub(super) guard: Option<u64>,
     /// The symbols whose address comes from the GOT.
     pub(super) indirect: BTreeSet<(SymbolKind, String)>,
+    /// The integer argument registers that the named parameters of a variadic
+    /// function use. `a{n}` to `a7` are saved directly below the incoming
+    /// stack arguments, and the frame record lies below them.
+    pub(super) variadic: Option<u8>,
 }
 
 /// What the emission of one function reads from its module.
@@ -138,6 +164,13 @@ pub(super) fn memory_access(body: &mut Body, op: &str, reg: &str, base: &str, of
 }
 
 impl FrameFacts {
+    /// The bytes between `s0` and the incoming stack arguments: the saved
+    /// registers of a variadic function, rounded up to the stack alignment.
+    pub(super) fn bias(&self) -> u64 {
+        self.variadic
+            .map_or(0, |named| (8 * u64::from(8 - named)).next_multiple_of(16))
+    }
+
     /// An access at `offset` bytes above `sp`, through `s0` when that is the
     /// one in range.
     pub(super) fn access(&self, body: &mut Body, op: &str, reg: &str, offset: u64) {
@@ -294,6 +327,14 @@ fn emit_function_body(allocated: &Allocated, env: &FunctionEnv<'_>) -> String {
         dynamic: layout.dynamic,
         over_aligned: layout.alignment > 16,
         guard,
+        variadic: allocated
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insts)
+            .find_map(|inst| match inst {
+                MInst::VaSaveArea { named } => Some((*named).min(8)),
+                _ => None,
+            }),
         indirect: env
             .indirect
             .iter()
@@ -355,13 +396,17 @@ fn emit_body(
     taken: &BTreeSet<u32>,
 ) -> Body {
     let mut body = Body::new(&allocated.name);
+    let guards = crate::floating::guard_points(&allocated.blocks);
     emit_prologue(&mut body, frame);
     for (index, block) in allocated.blocks.iter().enumerate() {
         body.label(&block_label(&allocated.name, block.id));
         if taken.contains(&block.id) {
             body.label(&address_label(&allocated.name, block.id));
         }
-        for inst in &block.insts {
+        for (position, inst) in block.insts.iter().enumerate() {
+            if let Some(strict) = guards.get(&(block.id, position)) {
+                super::floating::guard(&mut body, *strict);
+            }
             super::insts::emit_inst(&mut body, inst, regs, frame);
         }
         let next = allocated.blocks.get(index + 1).map(|block| block.id);
@@ -379,6 +424,14 @@ fn emit_body(
 }
 
 fn emit_prologue(body: &mut Body, frame: &FrameFacts) {
+    let bias = frame.bias();
+    if let Some(named) = frame.variadic.filter(|_| bias != 0) {
+        body.op(format_args!("addi sp, sp, -{bias}"));
+        for register in named..8 {
+            let offset = bias - 8 * u64::from(8 - register);
+            body.op(format_args!("sd a{register}, {offset}(sp)"));
+        }
+    }
     body.op("addi sp, sp, -16");
     body.op("sd ra, 8(sp)");
     body.op("sd s0, 0(sp)");
@@ -402,8 +455,12 @@ fn emit_prologue(body: &mut Body, frame: &FrameFacts) {
         }
     }
     for (register, offset) in &frame.layout.saved {
-        let name = regfile::GPR64_VIEW.names[usize::from(*register)];
-        frame.access(body, "sd", name, *offset);
+        frame.access(
+            body,
+            save_ops(*register).0,
+            register_name(*register),
+            *offset,
+        );
     }
     if let Some(offset) = frame.guard {
         load_guard(body, frame);
@@ -434,13 +491,20 @@ fn emit_epilogue(body: &mut Body, frame: &FrameFacts) {
         body.label(&intact);
     }
     for (register, offset) in &frame.layout.saved {
-        let name = regfile::GPR64_VIEW.names[usize::from(*register)];
-        frame.access(body, "ld", name, *offset);
+        frame.access(
+            body,
+            save_ops(*register).1,
+            register_name(*register),
+            *offset,
+        );
     }
     body.op("addi sp, s0, -16");
     body.op("ld ra, 8(sp)");
     body.op("ld s0, 0(sp)");
     body.op("addi sp, sp, 16");
+    if frame.bias() != 0 {
+        body.op(format_args!("addi sp, sp, {}", frame.bias()));
+    }
     body.op("ret");
 }
 

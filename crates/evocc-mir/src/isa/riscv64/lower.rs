@@ -14,9 +14,28 @@
 //! narrow integer according to its type to 32 bits, then sign-extends to
 //! XLEN", and a result obeys the same rule. Every entry argument, call
 //! argument, call result and returned value is therefore a `gpr64` register.
+//!
+//! A binary32 or binary64 argument takes the next of `fa0` to `fa7`. Once
+//! those are used, its bits take the next integer position (a binary32 value
+//! sign-extended), and the callee moves them back. The floating-point and the
+//! integer registers count apart; the stack words belong to the integer side.
+//!
+//! An anonymous argument of a variadic call takes the integer convention
+//! whatever its type is: a float travels in an integer register, and a
+//! 16-byte-aligned pair or record starts at an even register, or on the stack
+//! once the odd register is passed. A variadic callee saves the registers that
+//! its named parameters leave; `emit.rs` places them below the stack
+//! arguments, so that one pointer walks registers and stack.
+//!
+//! A record that carries `lp64d` pieces travels as one or two registers of
+//! the bank of each piece when both banks have room for them, and otherwise
+//! takes the integer convention of the other records. The result of such a
+//! record comes back in `fa0`, `fa1`, `a0` and `a1` in the same way, whatever
+//! its size.
 
 use crate::isa::riscv64::abi::{LINUX, LINUX_RECORD_REGISTER_BYTES};
 use crate::lower::*;
+use evocc_types::{Lp64dPiece, Lp64dPieces};
 
 fn riscv64(target: Target) -> bool {
     target.isa() == crate::Isa::Riscv64
@@ -30,10 +49,22 @@ fn general_results() -> usize {
     LINUX.result_banks[general_bank()].count()
 }
 
+/// The floating-point bank follows the general one in the ABI table.
+const FLOAT_BANK: usize = 1;
+
+fn float_arguments() -> usize {
+    LINUX.argument_banks[FLOAT_BANK].count()
+}
+
+fn float_results() -> usize {
+    LINUX.result_banks[FLOAT_BANK].count()
+}
+
 /// The registers and stack words an argument list has used so far.
 #[derive(Default)]
 struct Positions {
     registers: usize,
+    floats: usize,
     words: usize,
 }
 
@@ -53,6 +84,19 @@ impl Positions {
             }
         }
     }
+
+    /// An anonymous two-word value aligned to 16 bytes starts at an even
+    /// register; an odd one is passed over (GCC 14, `riscv_get_arg_info`).
+    fn parity_filler(&self) -> bool {
+        self.registers < general_arguments() && self.registers % 2 == 1
+    }
+
+    /// Take the next floating-point register, if one is left.
+    fn take_float(&mut self) -> bool {
+        let left = self.floats < float_arguments();
+        self.floats += usize::from(left);
+        left
+    }
 }
 
 /// How a `byval` record crosses the boundary: the sizes of its 8-byte chunks
@@ -67,8 +111,32 @@ fn aligned_pair(shape: RecordShape, chunks: &[u64]) -> bool {
 }
 
 /// The result destination of a record above two words: the hidden pointer.
+/// A record that LP64D returns in registers by its pieces has none.
 fn hidden_destination(mark: ParamMark) -> bool {
-    matches!(mark, ParamMark::Sret(shape) if shape.size > LINUX_RECORD_REGISTER_BYTES)
+    matches!(mark, ParamMark::Sret(shape)
+        if shape.size > LINUX_RECORD_REGISTER_BYTES && shape.lp64d.is_none())
+}
+
+/// The pieces of `shape` when the registers they need are left. A record with
+/// a float and a second piece needs a register of each bank (GCC 14,
+/// `riscv_pass_aggregate_in_fpr_and_gpr_p`); two floats need two floating-point
+/// registers.
+fn pieces_of(shape: RecordShape, positions: &Positions) -> Option<Lp64dPieces> {
+    let pieces = shape.lp64d?;
+    let floats = pieces.iter().filter(|piece| piece.float).count();
+    let general = pieces.iter().count() - floats;
+    (positions.floats + floats <= float_arguments()
+        && positions.registers + general <= general_arguments())
+    .then_some(pieces)
+}
+
+/// The register class of a floating-point piece.
+fn piece_class(piece: Lp64dPiece) -> RegClass {
+    if piece.bits == 32 {
+        RegClass::Simd32
+    } else {
+        RegClass::Simd64
+    }
 }
 
 /// The entry registers and the prologue of one function being lowered.
@@ -83,6 +151,9 @@ impl Entry {
     /// becomes the parameter's place (`store_chunk`), and a larger one is the
     /// pointer itself.
     fn record(&mut self, lowerer: &mut Lowerer, arg: &evocc_evoir::BlockArg, shape: RecordShape) {
+        if let Some(pieces) = pieces_of(shape, &self.positions) {
+            return self.pieces(lowerer, arg, shape, pieces);
+        }
         let Some(chunks) = chunks_of(shape) else {
             let reg = lowerer.fresh(RegClass::Gpr64);
             lowerer.bind(&arg.value, reg);
@@ -111,6 +182,45 @@ impl Entry {
                 size,
             );
             offset += size;
+        }
+        lowerer.bind(&arg.value, slot);
+    }
+
+    /// Each piece arrives in a register of its bank and is stored at its
+    /// offset in the frame slot that becomes the parameter's place.
+    fn pieces(
+        &mut self,
+        lowerer: &mut Lowerer,
+        arg: &evocc_evoir::BlockArg,
+        shape: RecordShape,
+        pieces: Lp64dPieces,
+    ) {
+        let align = lowerer.record_slot_alignment(shape);
+        let slot = self.frame_slot(lowerer, shape, align);
+        for piece in pieces.iter() {
+            let stored = if piece.float {
+                let value = lowerer.fresh(piece_class(piece));
+                self.positions.take_float();
+                self.args.push(value);
+                float_to_wide(lowerer, &mut self.prologue, value)
+            } else {
+                let chunk = lowerer.fresh(RegClass::Gpr64);
+                self.positions.take(1);
+                self.args.push(chunk);
+                chunk
+            };
+            let offset = u64::from(piece.offset);
+            let align = u64::from(align);
+            let bytes = piece.bytes();
+            store_chunk(
+                lowerer,
+                &mut self.prologue,
+                stored,
+                slot,
+                align,
+                offset,
+                bytes,
+            );
         }
         lowerer.bind(&arg.value, slot);
     }
@@ -161,6 +271,20 @@ impl Entry {
             return Ok(());
         }
         let class = class_of(&arg.value.ty).map_err(|(code, _)| code.to_owned())?;
+        if class.is_simd() {
+            let reg = lowerer.fresh(class);
+            lowerer.bind(&arg.value, reg);
+            if !entry || self.positions.take_float() {
+                self.args.push(reg);
+            } else {
+                // The bits arrive in an integer position and are moved back.
+                let wide = lowerer.fresh(RegClass::Gpr64);
+                self.args.push(wide);
+                self.positions.take(1);
+                float_from_bits(lowerer, &mut self.prologue, wide, reg);
+            }
+            return Ok(());
+        }
         let reg = if entry && class == RegClass::Gpr32 {
             // The caller sign-extended the word; inside, its upper half is zero.
             let wide = lowerer.fresh(RegClass::Gpr64);
@@ -180,6 +304,133 @@ impl Entry {
         self.positions.take(1);
         Ok(())
     }
+}
+
+/// `dst := the floating-point value whose bits are in the low half or all of
+/// `wide``.
+fn float_from_bits(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, wide: VReg, dst: VReg) {
+    let (kind, bits) = if dst.class == RegClass::Simd32 {
+        let narrow = lowerer.fresh(RegClass::Gpr32);
+        insts.push(MInst::Mov {
+            dst: narrow,
+            src: wide,
+        });
+        (evocc_types::FloatKind::F32, narrow)
+    } else {
+        (evocc_types::FloatKind::F64, wide)
+    };
+    insts.push(MInst::Floating {
+        strict: false,
+        integer_bits: 0,
+        dst,
+        op: evocc_evoir::FloatingOp::FromBits,
+        kind,
+        args: vec![bits],
+    });
+}
+
+/// The bits of a floating-point value in a `gpr32` or `gpr64` register.
+fn float_bits(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, value: VReg) -> VReg {
+    let (kind, class) = if value.class == RegClass::Simd32 {
+        (evocc_types::FloatKind::F32, RegClass::Gpr32)
+    } else {
+        (evocc_types::FloatKind::F64, RegClass::Gpr64)
+    };
+    let bits = lowerer.fresh(class);
+    insts.push(MInst::Floating {
+        strict: false,
+        integer_bits: 0,
+        dst: bits,
+        op: evocc_evoir::FloatingOp::ToBits,
+        kind,
+        args: vec![value],
+    });
+    bits
+}
+
+/// The bits of a floating-point value as an argument register: a binary32
+/// value sign-extended, as `fmv.x.w` leaves it.
+fn float_to_bits(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, value: VReg) -> VReg {
+    let bits = float_bits(lowerer, insts, value);
+    if bits.class == RegClass::Gpr32 {
+        lowerer.sign_extend(insts, bits, 32, Width::X)
+    } else {
+        bits
+    }
+}
+
+/// The bits of a floating-point value in a `gpr64` register, a binary32 value
+/// with zero upper bits.
+fn float_to_wide(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, value: VReg) -> VReg {
+    let bits = float_bits(lowerer, insts, value);
+    if bits.class == RegClass::Gpr32 {
+        let wide = lowerer.fresh(RegClass::Gpr64);
+        insts.push(MInst::Mov {
+            dst: wide,
+            src: bits,
+        });
+        wide
+    } else {
+        bits
+    }
+}
+
+/// The registers that hold a record result which LP64D returns by its pieces,
+/// loaded out of the destination at `base` before `ret`.
+pub(crate) fn return_pieces(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    base: VReg,
+    shape: RecordShape,
+) -> Option<Vec<VReg>> {
+    let pieces = shape.lp64d?;
+    let align = u64::from(lowerer.record_slot_alignment(shape));
+    let mut values = Vec::new();
+    for piece in pieces.iter() {
+        let offset = u64::from(piece.offset);
+        let bits = load_chunk(lowerer, insts, base, align, offset, piece.bytes());
+        values.push(if piece.float {
+            let value = lowerer.fresh(piece_class(piece));
+            float_from_bits(lowerer, insts, bits, value);
+            value
+        } else {
+            bits
+        });
+    }
+    Some(values)
+}
+
+/// The registers a call defines for a record result that comes back by its
+/// pieces, and the stores that put them in the destination.
+fn piece_results(
+    lowerer: &mut Lowerer,
+    outputs: &mut Vec<VReg>,
+    (shape, destination): (RecordShape, VReg),
+) -> Vec<MInst> {
+    let mut after = Vec::new();
+    for piece in shape.lp64d.into_iter().flat_map(Lp64dPieces::iter) {
+        let stored = if piece.float {
+            let value = lowerer.fresh(piece_class(piece));
+            outputs.push(value);
+            float_to_wide(lowerer, &mut after, value)
+        } else {
+            let chunk = lowerer.fresh(RegClass::Gpr64);
+            outputs.push(chunk);
+            chunk
+        };
+        let align = u64::from(shape.align);
+        let offset = u64::from(piece.offset);
+        store_chunk(
+            lowerer,
+            &mut after,
+            stored,
+            destination,
+            align,
+            offset,
+            piece.bytes(),
+        );
+    }
+    after
 }
 
 /// The machine arguments of `block`; the shared rule for other targets.
@@ -229,7 +480,23 @@ pub(crate) fn block_arguments(
             ParamMark::None | ParamMark::SignExtend => state.scalar(lowerer, arg, entry)?,
         }
     }
+    if entry && function.variadic {
+        let Positions {
+            registers, words, ..
+        } = state.positions;
+        lowerer.named_arguments = Some((registers as u8, 0, words as u64 * 8));
+    }
     Ok((state.args, state.prologue, false))
+}
+
+/// The named-argument facts of the shared lowering. RISC-V64 learns them from
+/// the placement of the entry block (`block_arguments`).
+pub(crate) fn named_arguments(target: Target, function: &Function, apple: bool) -> (u8, u8, u64) {
+    if riscv64(target) {
+        (0, 0, 0)
+    } else {
+        named_argument_extent(target, function, apple)
+    }
 }
 
 /// Lower a direct or indirect call for RISC-V64. `Ok(false)` leaves the
@@ -254,7 +521,8 @@ pub(crate) fn lower_call(
             ..
         } => {
             let marks = call_argument_marks(signatures.marks(callee), arg_marks, args.len());
-            let (args, returned) = pass_arguments(lowerer, insts, args, &marks)?;
+            let anonymous = signatures.anonymous_start(callee);
+            let (args, returned) = pass_arguments(lowerer, insts, args, (&marks, anonymous))?;
             let (results, after) = receive_results(lowerer, results, returned)?;
             insts.push(MInst::Bl {
                 symbol: callee.clone(),
@@ -272,13 +540,18 @@ pub(crate) fn lower_call(
             arg_marks,
             ..
         } => {
-            let marks = match &callee.ty {
-                EvoIRType::FnPtr { marks, .. } => marks.clone(),
-                _ => Vec::new(),
+            let (marks, anonymous) = match &callee.ty {
+                EvoIRType::FnPtr {
+                    marks,
+                    params,
+                    variadic,
+                    ..
+                } => (marks.clone(), anonymous_start(*variadic, params)),
+                _ => (Vec::new(), None),
             };
             let marks = call_argument_marks(&marks, arg_marks, args.len());
             let pointer = lowerer.reg(callee)?;
-            let (args, returned) = pass_arguments(lowerer, insts, args, &marks)?;
+            let (args, returned) = pass_arguments(lowerer, insts, args, (&marks, anonymous))?;
             let (results, after) = receive_results(lowerer, results, returned)?;
             insts.push(MInst::Blr {
                 target: pointer,
@@ -296,6 +569,29 @@ pub(crate) fn lower_call(
 /// destination after the call, with the destination's address.
 type Returned = Option<(RecordShape, VReg)>;
 
+/// The unread registers that put a two-word value aligned to 16 bytes where
+/// its convention starts it: an anonymous one at an even register, and any
+/// one that lies wholly on the stack at an even stack word. A filler is zero
+/// rather than undefined, so that two lowerings of one unit agree byte for
+/// byte, and it is a real position, so that the positional pinning of
+/// allocation gives the halves their slots.
+fn pair_fillers(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    registers: &mut Vec<VReg>,
+    positions: &mut Positions,
+    anonymous: bool,
+) {
+    if anonymous && positions.parity_filler() {
+        registers.push(lowerer.word(insts, 0));
+        positions.take(1);
+    }
+    if positions.pair_filler() {
+        registers.push(lowerer.word(insts, 0));
+        positions.take(1);
+    }
+}
+
 /// The registers a call passes. A narrow integer is extended by its mark, a
 /// word by its sign, and a filler of zero precedes a two-word value that would
 /// start at an odd stack word. A record travels as its chunks or as the
@@ -306,7 +602,7 @@ fn pass_arguments(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,
     args: &[Value],
-    marks: &[ParamMark],
+    (marks, anonymous): (&[ParamMark], Option<usize>),
 ) -> Result<(Vec<VReg>, Returned), String> {
     let marked = marked_types(&arg_types(args), marks);
     let ordinary = args.iter().filter(|value| is_register_type(&value.ty));
@@ -319,7 +615,8 @@ fn pass_arguments(
             positions.take(1);
         }
     }
-    for (value, (_, mark)) in ordinary.zip(&marked) {
+    for (position, (value, (_, mark))) in ordinary.zip(&marked).enumerate() {
+        let anonymous = anonymous.is_some_and(|start| position >= start);
         match *mark {
             ParamMark::Sret(shape) if !hidden_destination(*mark) => {
                 returned = Some((shape, lowerer.reg(value)?));
@@ -327,14 +624,29 @@ fn pass_arguments(
             ParamMark::Sret(_) => {}
             ParamMark::ByVal(shape) => {
                 let base = lowerer.reg(value)?;
+                if let Some(pieces) = pieces_of(shape, &positions).filter(|_| !anonymous) {
+                    for piece in pieces.iter() {
+                        let (align, offset) = (u64::from(shape.align), u64::from(piece.offset));
+                        let bits = load_chunk(lowerer, insts, base, align, offset, piece.bytes());
+                        if piece.float {
+                            let float = lowerer.fresh(piece_class(piece));
+                            float_from_bits(lowerer, insts, bits, float);
+                            positions.take_float();
+                            registers.push(float);
+                        } else {
+                            positions.take(1);
+                            registers.push(bits);
+                        }
+                    }
+                    continue;
+                }
                 let Some(chunks) = chunks_of(shape) else {
                     registers.push(base);
                     positions.take(1);
                     continue;
                 };
-                if aligned_pair(shape, &chunks) && positions.pair_filler() {
-                    registers.push(lowerer.word(insts, 0));
-                    positions.take(1);
+                if aligned_pair(shape, &chunks) {
+                    pair_fillers(lowerer, insts, &mut registers, &mut positions, anonymous);
                 }
                 let mut offset = 0;
                 for size in chunks {
@@ -346,17 +658,21 @@ fn pass_arguments(
             }
             ParamMark::None | ParamMark::SignExtend => {
                 if is_pair(&value.ty) {
-                    if positions.pair_filler() {
-                        // Zero rather than undefined, so that two lowerings of
-                        // one unit agree byte for byte.
-                        registers.push(lowerer.word(insts, 0));
-                        positions.take(1);
-                    }
+                    pair_fillers(lowerer, insts, &mut registers, &mut positions, anonymous);
                     registers.extend(lowerer.registers(value)?);
                     positions.take(2);
                     continue;
                 }
                 let reg = lowerer.reg(value)?;
+                if reg.class.is_simd() {
+                    if !anonymous && positions.take_float() {
+                        registers.push(reg);
+                    } else {
+                        registers.push(float_to_bits(lowerer, insts, reg));
+                        positions.take(1);
+                    }
+                    continue;
+                }
                 registers.push(match value.ty {
                     EvoIRType::Bits(bits) if bits < 32 && *mark != ParamMark::SignExtend => {
                         lowerer.zero_extend(insts, reg, bits, Width::X)
@@ -391,6 +707,12 @@ fn receive_results(
             continue;
         }
         let class = class_of(&value.ty).map_err(|(code, _)| code.to_owned())?;
+        if class.is_simd() {
+            let reg = lowerer.fresh(class);
+            outputs.push(reg);
+            lowerer.bind(value, reg);
+            continue;
+        }
         let wide = lowerer.fresh(RegClass::Gpr64);
         outputs.push(wide);
         if class == RegClass::Gpr32 {
@@ -404,11 +726,17 @@ fn receive_results(
             lowerer.bind(value, wide);
         }
     }
-    after.extend(call_record_result(lowerer, &mut outputs, returned));
-    if outputs.len() > general_results() {
+    after.extend(match returned {
+        Some((shape, destination)) if shape.lp64d.is_some() => {
+            piece_results(lowerer, &mut outputs, (shape, destination))
+        }
+        _ => call_record_result(lowerer, &mut outputs, returned),
+    });
+    let floats = outputs.iter().filter(|reg| reg.class.is_simd()).count();
+    if outputs.len() - floats > general_results() || floats > float_results() {
         return Err(format!(
-            "a call with {} result registers; the backend returns at most eight, in a0 to a7",
-            outputs.len()
+            "a call with {} general and {floats} floating-point result registers; the backend returns at most eight, in a0 to a7, and two, in fa0 and fa1",
+            outputs.len() - floats
         ));
     }
     Ok((outputs, after))
@@ -445,8 +773,15 @@ pub(crate) fn widen_results(target: Target, lowerer: &mut Lowerer) {
 #[derive(Clone, Copy)]
 struct Form(&'static str, &'static str);
 
-const FLOATING: Form = Form("floating point", "design milestone M3");
-const VARARGS: Form = Form("varargs", "design milestone M3");
+const BINARY128: Form = Form("binary128 floating point", "design milestone M3");
+const HALF: Form = Form(
+    "half-precision floating point",
+    "RV64GC has no half-precision register",
+);
+const COMPLEX: Form = Form(
+    "complex multiplication and division",
+    "the libgcc helpers are not measured",
+);
 const FLOATING_RECORDS: Form = Form(
     "records with floating-point or vector members",
     "design milestone M3",
@@ -468,14 +803,19 @@ pub(crate) fn outside(subject: &str, admitted: &str) -> String {
     }
 }
 
-/// The result registers that `types` take: two for a pair, one otherwise.
-fn result_registers<'a>(types: impl IntoIterator<Item = &'a EvoIRType>) -> (usize, usize) {
-    types
-        .into_iter()
-        .filter(|ty| is_register_type(ty))
-        .fold((0, 0), |(values, registers), ty| {
-            (values + 1, registers + 1 + usize::from(is_pair(ty)))
-        })
+/// The values of `types` and the registers they take: two general ones for a
+/// pair, one general or one floating-point register otherwise.
+fn result_registers<'a>(types: impl IntoIterator<Item = &'a EvoIRType>) -> (usize, usize, usize) {
+    types.into_iter().filter(|ty| is_register_type(ty)).fold(
+        (0, 0, 0),
+        |(values, general, floats), ty| {
+            if class_of(ty).is_ok_and(|class| class.is_simd()) {
+                (values + 1, general, floats + 1)
+            } else {
+                (values + 1, general + 1 + usize::from(is_pair(ty)), floats)
+            }
+        },
+    )
 }
 
 /// Refuse every form outside RISC-V64 M2 by name, before lowering. The shared
@@ -537,20 +877,23 @@ impl Scan<'_> {
     }
 
     fn results(&mut self, block: u32, index: usize, subject: String, types: &[EvoIRType]) {
-        let (values, registers) = result_registers(types);
-        if values <= general_results() && registers > general_results() {
+        let (values, general, floats) = result_registers(types);
+        if values <= general_results() && (general > general_results() || floats > float_results())
+        {
             self.push(
                 E4013,
                 block,
                 index,
-                format!("{subject} {registers} result registers; the backend returns at most eight, in a0 to a7"),
+                format!("{subject} {general} general and {floats} floating-point result registers; the backend returns at most eight, in a0 to a7, and two, in fa0 and fa1"),
             );
         }
     }
 
     fn types(&mut self, block: u32, index: usize, ty: &EvoIRType) {
-        if evocc_evoir::floating_kind(ty).is_some() {
-            self.refuse(E4009, block, index, FLOATING);
+        match evocc_evoir::floating_kind(ty) {
+            Some(evocc_types::FloatKind::F128) => self.refuse(E4009, block, index, BINARY128),
+            Some(kind) if kind.is_half() => self.refuse(E4009, block, index, HALF),
+            _ => {}
         }
         if matches!(ty, EvoIRType::Vec(..)) {
             self.refuse(E4002, block, index, VECTORS);
@@ -562,7 +905,6 @@ impl Scan<'_> {
         self.seen.clear();
         let entry = function.blocks.first().map_or(0, |block| block.id);
         for (present, form) in [
-            (function.variadic, VARARGS),
             (
                 function.param_marks.iter().any(floating_record),
                 FLOATING_RECORDS,
@@ -605,10 +947,11 @@ impl Scan<'_> {
             self.types(block, index, &value.ty);
         }
         let form = match inst {
-            Inst::Floating(_) | Inst::StrictFloating(_) => FLOATING,
+            Inst::Floating(operation) if operation.is_complex_helper() => COMPLEX,
+            Inst::StrictFloating(operation) if operation.instruction.is_complex_helper() => COMPLEX,
+            Inst::Floating(_) | Inst::StrictFloating(_) => return,
             Inst::Vector(_) => return self.refuse(E4002, block, index, VECTORS),
             Inst::TlsAddr(_) => TLS,
-            Inst::VaAccess(_) => VARARGS,
             // An `asm goto` has no expansion: its edges need the allocator.
             Inst::AsmGoto { .. } => Form("asm goto", "outside R07"),
             Inst::Call {
@@ -620,8 +963,6 @@ impl Scan<'_> {
                 let target = module.symbol_target(callee);
                 let functions = module.functions.iter().filter(|f| f.name == target);
                 let declares = module.declares.iter().filter(|d| &d.name == callee);
-                let variadic =
-                    functions.clone().any(|f| f.variadic) || declares.clone().any(|d| d.variadic);
                 let marks = functions
                     .flat_map(|f| &f.param_marks)
                     .chain(declares.flat_map(|d| &d.param_marks))
@@ -629,7 +970,7 @@ impl Scan<'_> {
                 return self.call(
                     block,
                     index,
-                    (variadic, marks),
+                    marks,
                     format!("a call to @{callee} takes"),
                     results,
                 );
@@ -640,17 +981,15 @@ impl Scan<'_> {
                 results,
                 ..
             } => {
-                let (variadic, marks) = match &callee.ty {
-                    EvoIRType::FnPtr {
-                        variadic, marks, ..
-                    } => (*variadic, marks.as_slice()),
-                    _ => (false, &[][..]),
+                let marks = match &callee.ty {
+                    EvoIRType::FnPtr { marks, .. } => marks.as_slice(),
+                    _ => &[][..],
                 };
                 let marks = marks.iter().chain(arg_marks);
                 return self.call(
                     block,
                     index,
-                    (variadic, marks),
+                    marks,
                     "an indirect call takes".into(),
                     results,
                 );
@@ -664,13 +1003,10 @@ impl Scan<'_> {
         &mut self,
         block: u32,
         index: usize,
-        (variadic, mut marks): (bool, impl Iterator<Item = &'m ParamMark>),
+        mut marks: impl Iterator<Item = &'m ParamMark>,
         subject: String,
         results: &[Value],
     ) {
-        if variadic {
-            self.refuse(E4009, block, index, VARARGS);
-        }
         if marks.any(floating_record) {
             self.refuse(E4009, block, index, FLOATING_RECORDS);
         }
@@ -679,10 +1015,9 @@ impl Scan<'_> {
     }
 }
 
-/// Whether a record mark names a record that LP64D passes in a floating
-/// register, or an AArch64 aggregate that the RISC-V64 front end never marks.
+/// Whether a record mark names an AArch64 aggregate, which the RISC-V64 front
+/// end never writes.
 fn floating_record(mark: &ParamMark) -> bool {
-    mark.shape().is_some_and(|shape| {
-        shape.floating.is_some() || shape.vector.is_some() || shape.lp64d.is_some()
-    })
+    mark.shape()
+        .is_some_and(|shape| shape.floating.is_some() || shape.vector.is_some())
 }

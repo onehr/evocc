@@ -33,7 +33,7 @@
 #include "mixed_calls.inc"
 
 #define EACH(X) \
-    X(pairs) X(floats) X(hetero) X(integer) X(small) X(int_full) \
+    X(pairs) X(floats) X(pieces) X(ret_bf) X(ret_al) X(hetero) X(integer) X(small) X(int_full) \
     X(int_full_ff) X(int_seven) X(fp_full) X(fp_seven) X(fp_full_single) X(ret_dl) \
     X(ret_ld) X(ret_fi) X(ret_if) X(ret_ff) X(ret_dd) X(ret_f) \
     X(ret_d) X(ret_fd) X(ret_df) X(ret_fff) X(ret_ddd) X(ret_fl) \

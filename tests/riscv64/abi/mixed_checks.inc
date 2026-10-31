@@ -28,6 +28,11 @@ unsigned long NAME(small)(MFL a, MLF b, MCF c, MPK d)
     return CK_MFL(a, 0) | CK_MLF(b, 2) | CK_MCF(c, 4) | CK_MPK(d, 6);
 }
 
+unsigned long NAME(pieces)(MBF a, MAL b)
+{
+    return CK_MBF(a, 0) | CK_MAL(b, 2);
+}
+
 unsigned long NAME(int_full)(long i0, long i1, long i2, long i3, long i4, long i5, long i6, long i7, MDL r, double after)
 {
     return CKI8(i0, i1, i2, i3, i4, i5, i6, i7) | CK_MDL(r, 8) | DIFF(after, 99.5, 10);
@@ -56,6 +61,18 @@ unsigned long NAME(fp_seven)(double d0, double d1, double d2, double d3, double 
 unsigned long NAME(fp_full_single)(double d0, double d1, double d2, double d3, double d4, double d5, double d6, double d7, MF r, MFF s)
 {
     return CKD8(d0, d1, d2, d3, d4, d5, d6, d7) | CK_MF(r, 8) | CK_MFF(s, 9);
+}
+
+MBF NAME(ret_bf)(void)
+{
+    MBF r = MK_MBF;
+    return r;
+}
+
+MAL NAME(ret_al)(void)
+{
+    MAL r = MK_MAL;
+    return r;
 }
 
 MDL NAME(ret_dl)(void)

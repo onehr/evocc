@@ -1,9 +1,11 @@
 //! C programs through the driver on RISC-V64 (`docs/design/riscv64-linux.md`,
-//! Section 6, M2): data and addresses, memory copies and unaligned accesses,
-//! volatile accesses, dynamic frames, block addresses, atomics and the stack
-//! protector. GCC 14 compiles each program too, and both builds must end with
-//! the exit status the program states, so that the number is GCC's and not
-//! EvoCC's. Each EvoCC unit is assembled by GNU as and by the LLVM assembler.
+//! Section 6, M2 and M3): data and addresses, memory copies and unaligned
+//! accesses, volatile accesses, dynamic frames, block addresses, atomics, the
+//! stack protector, scalar floating point, the strict environment and
+//! variadic functions. GCC 14 compiles each program too, and both builds must
+//! end with the exit status the program states, so that the number is GCC's and
+//! not EvoCC's. Each EvoCC unit is assembled by GNU as and by the LLVM
+//! assembler.
 
 #[path = "../../evocc-mir/tests/support/riscv64_lane.rs"]
 mod lane;
@@ -43,7 +45,7 @@ struct Program {
     expect: &'static str,
 }
 
-const PROGRAMS: [Program; 7] = [
+const PROGRAMS: [Program; 10] = [
     Program {
         name: "globals",
         units: &["globals.c", "globals_extern.c"],
@@ -85,6 +87,27 @@ const PROGRAMS: [Program; 7] = [
         options: &[],
         link: &[],
         expect: "{\"exit\": 17}",
+    },
+    Program {
+        name: "floats",
+        units: &["floats.c", "floats_extern.c"],
+        options: &[],
+        link: &["-lm"],
+        expect: "{\"exit\": 225}",
+    },
+    Program {
+        name: "fenv",
+        units: &["fenv.c"],
+        options: &[],
+        link: &["-lm"],
+        expect: "{\"exit\": 209}",
+    },
+    Program {
+        name: "varargs",
+        units: &["varargs.c"],
+        options: &[],
+        link: &[],
+        expect: "{\"exit\": 234}",
     },
     // glibc ends the program with SIGABRT when the canary is gone.
     Program {

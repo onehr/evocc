@@ -32,6 +32,8 @@ typedef struct { char c; float f; } MCF;
 typedef union { double d; long l; } MUN;
 typedef struct __attribute__((packed)) { char c; double d; } MPK;
 typedef struct { long a, b; } MIL;
+typedef struct { float f; int b : 5; } MBF;
+typedef struct __attribute__((aligned(32))) { float f; int i; } MAL;
 
 #define MK_MDL { 1.5, 11L }
 #define MK_MLD { 12L, -2.25 }
@@ -53,6 +55,8 @@ typedef struct { long a, b; } MIL;
 #define MK_MUN { .d = 14.5 }
 #define MK_MPK { 'k', 15.5 }
 #define MK_MIL { 17L, 18L }
+#define MK_MBF { 1.75f, -9 }
+#define MK_MAL { 2.75f, 21 }
 
 #define CK_MDL(r, at) (DIFF((r).d, 1.5, (at) + 0) | DIFF((r).l, 11L, (at) + 1))
 #define CK_MLD(r, at) (DIFF((r).l, 12L, (at) + 0) | DIFF((r).d, -2.25, (at) + 1))
@@ -74,6 +78,8 @@ typedef struct { long a, b; } MIL;
 #define CK_MUN(r, at) (DIFF((r).d, 14.5, (at) + 0))
 #define CK_MPK(r, at) (DIFF((r).c, 'k', (at) + 0) | DIFF((r).d, 15.5, (at) + 1))
 #define CK_MIL(r, at) (DIFF((r).a, 17L, (at) + 0) | DIFF((r).b, 18L, (at) + 1))
+#define CK_MBF(r, at) (DIFF((r).f, 1.75f, (at) + 0) | DIFF((r).b, -9, (at) + 1))
+#define CK_MAL(r, at) (DIFF((r).f, 2.75f, (at) + 0) | DIFF((r).i, 21, (at) + 1))
 
 #define IL(n) (100L + (n))
 #define DL(n) (0.5 + (n))

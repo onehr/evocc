@@ -1840,9 +1840,9 @@ fn lower_function(
         high: HashMap::new(),
         blocks: Vec::new(),
         traps: Vec::new(),
-        named_arguments: function
-            .variadic
-            .then(|| named_argument_extent(target, function, anonymous_on_stack)),
+        named_arguments: function.variadic.then(|| {
+            crate::isa::riscv64::lower::named_arguments(target, function, anonymous_on_stack)
+        }),
         anonymous_on_stack,
         strict_alignment,
         constants: HashMap::new(),
@@ -1998,7 +1998,9 @@ fn lower_block(
         if cursor.lower_obligation(lowerer, block, &use_counts, index, inst, &canonical_true)? {
             continue;
         }
-        if variadic::lower_access(lowerer, &mut cursor, block, index, inst)? {
+        if crate::isa::riscv64::variadic::lower_access(target, lowerer, &mut cursor.insts, inst)?
+            || variadic::lower_access(lowerer, &mut cursor, block, index, inst)?
+        {
             continue;
         }
         if cursor.select_darwin_product(target, lowerer, block, index)? {
@@ -2521,30 +2523,9 @@ fn lower_terminator(
             if let Some((shape, _)) = lowerer.destination {
                 let base = lowerer.fresh(RegClass::Gpr64);
                 lowerer.destination_readers.insert(current_id, base);
-                if let Some((count, size)) = shape.simd_members() {
-                    for member in 0..count {
-                        let chunk = lowerer.fresh(simd_class(size));
-                        insts.push(MInst::Load {
-                            align: shape.align.min(size as u32),
-                            dst: chunk,
-                            base,
-                            offset: i64::from(member) * size as i64,
-                            kind: simd_load(size),
-                            volatile: false,
-                            mask: None,
-                            transport: false,
-                        });
-                        results.push(chunk);
-                    }
-                    return Ok(MTerm::Ret { values: results });
-                }
-                let base_align = u64::from(lowerer.record_slot_alignment(shape));
-                let mut offset = 0;
-                for size in record_chunks(shape.size) {
-                    let chunk = load_chunk(lowerer, insts, base, base_align, offset, size);
-                    results.push(chunk);
-                    offset += size;
-                }
+                results.extend(instructions::record_result_registers(
+                    lowerer, insts, base, shape,
+                ));
             }
             Ok(MTerm::Ret { values: results })
         }

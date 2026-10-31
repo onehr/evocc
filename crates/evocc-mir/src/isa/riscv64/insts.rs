@@ -10,12 +10,26 @@ use crate::{BinOp, ExtOp, MInst, RegClass, UnaryOp, WideMul, Width};
 
 pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &FrameFacts) {
     match inst {
+        MInst::Mov { dst, src } if dst.class.is_simd() => {
+            // The whole register moves, so a binary32 value keeps its box.
+            let (d, s) = (regs.of(*dst), regs.of(*src));
+            if d != s && d != "ft10" {
+                body.op(format_args!("fmv.d {d}, {s}"));
+            }
+        }
         MInst::Mov { dst, src } => {
             let (d, s) = (regs.of(*dst), regs.of(*src));
             if d != "zero" && dst.class == RegClass::Gpr32 && src.class != RegClass::Gpr32 {
                 zero_upper_from(body, d, s);
             } else if d != "zero" && d != s {
                 body.op(format_args!("mv {d}, {s}"));
+            }
+        }
+        // The lowering fills a value that nothing reads with zero.
+        MInst::MovImm { dst, imm: 0 } if dst.class.is_simd() => {
+            let d = regs.of(*dst);
+            if d != "ft10" {
+                body.op(format_args!("fmv.d.x {d}, zero"));
             }
         }
         MInst::MovImm { dst, imm } => {
@@ -101,8 +115,14 @@ pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &
         | MInst::CmpImm { .. }
         | MInst::Cset { .. }
         | MInst::Csel { .. } => super::flags::emit_flags(body, inst, regs),
+        MInst::Floating { .. } => super::floating::emit(body, inst, regs),
+        // The environment check stands in front of the first instruction
+        // that needs it (`floating::guard`).
+        MInst::FpEnvCheck { .. } => {}
         MInst::Bl { symbol, .. } => body.call(symbol),
         MInst::Blr { target, .. } => body.op(format_args!("jalr ra, 0({})", regs.of(*target))),
+        // The prologue saves the argument registers.
+        MInst::VaSaveArea { .. } => {}
         MInst::SpillStore { .. }
         | MInst::SpillReload { .. }
         | MInst::IncomingArg { .. }
@@ -167,10 +187,12 @@ fn multiply(body: &mut Body, inst: &MInst, regs: &Regs<'_>) {
 fn frame_form(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &FrameFacts) {
     match inst {
         MInst::SpillStore { src, slot } => {
-            frame.access(body, "sd", regs.of(*src), frame.layout.spills[slot]);
+            let op = if src.class.is_simd() { "fsd" } else { "sd" };
+            frame.access(body, op, regs.of(*src), frame.layout.spills[slot]);
         }
         MInst::SpillReload { dst, slot } => {
-            frame.access(body, "ld", regs.of(*dst), frame.layout.spills[slot]);
+            let op = if dst.class.is_simd() { "fld" } else { "ld" };
+            frame.access(body, op, regs.of(*dst), frame.layout.spills[slot]);
         }
         MInst::IncomingArg { dst, slot } => {
             let op = if dst.class == RegClass::Gpr32 {
@@ -178,7 +200,7 @@ fn frame_form(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &FrameFacts
             } else {
                 "ld"
             };
-            let offset = super::abi::LINUX.incoming_argument_offset(*slot);
+            let offset = super::abi::LINUX.incoming_argument_offset(*slot) + frame.bias();
             memory_access(body, op, regs.of(*dst), "s0", offset as i64);
         }
         MInst::OutgoingArg { src, slot } => {

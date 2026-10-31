@@ -12,7 +12,7 @@ use crate::emit::{CodegenOptions, FrameVariants, StackGuard};
 use crate::generic::allocation::AllocationOptions;
 use crate::lower::{Refusal, E4009};
 use crate::{
-    inst_defs, inst_uses, term_uses, FramePlace, LoadKind, MFunction, MInst, NativeStop,
+    inst_defs, inst_uses, term_uses, FramePlace, LoadKind, MFunction, MInst, NativeStop, RegClass,
     RelocationModel, StoreKind, Target, VReg,
 };
 
@@ -168,7 +168,7 @@ fn admit(function: &MFunction) -> Option<Refusal> {
     }
     for block in &function.blocks {
         let at = |index, detail| Some(refusal(function.name.clone(), block.id, index, detail));
-        if let Some(detail) = registers(block.args.iter().copied(), "a block argument") {
+        if let Some(detail) = registers(block.args.iter().copied(), "a block argument", true) {
             return at(0, detail);
         }
         for (index, inst) in block.insts.iter().enumerate() {
@@ -191,11 +191,20 @@ fn milestone(exit: Exit) -> String {
     }
 }
 
-/// A floating-point or vector register, which M1 never allocates.
-fn registers(mut regs: impl Iterator<Item = VReg>, place: &str) -> Option<String> {
-    regs.any(|reg| reg.class.is_simd()).then(|| {
+/// A register class that the form does not take. A general form takes
+/// neither floating-point class, and a floating one takes `simd32` and
+/// `simd64` and no 128-bit vector.
+fn registers(mut regs: impl Iterator<Item = VReg>, place: &str, floating: bool) -> Option<String> {
+    regs.any(|reg| {
+        if floating {
+            reg.class == RegClass::Simd128
+        } else {
+            reg.class.is_simd()
+        }
+    })
+    .then(|| {
         outside(
-            &format!("a floating-point register in {place}"),
+            &format!("a floating-point or vector register in {place}"),
             "design milestone M3",
         )
     })
@@ -207,7 +216,8 @@ fn form_refusal(expansion: &Expansion, regs: impl IntoIterator<Item = VReg>) -> 
             &format!("the EvoMIR form {}", expansion.family),
             &milestone(expansion.exits[0]),
         )),
-        Admission::General => registers(regs.into_iter(), expansion.family),
+        Admission::General => registers(regs.into_iter(), expansion.family, false),
+        Admission::Floating => registers(regs.into_iter(), expansion.family, true),
     }
 }
 
@@ -223,7 +233,8 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
             volatile,
             ..
         } => {
-            let general = kind.is_integer() || matches!(kind, LoadKind::P | LoadKind::Pf);
+            let general = kind.is_integer()
+                || matches!(kind, LoadKind::P | LoadKind::Pf | LoadKind::S | LoadKind::D);
             access(general, kind.size_bytes(), *align, *volatile)?
         }
         MInst::Store {
@@ -234,13 +245,19 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         } => {
             let general = matches!(
                 kind,
-                StoreKind::B | StoreKind::H | StoreKind::W | StoreKind::X | StoreKind::P
+                StoreKind::B
+                    | StoreKind::H
+                    | StoreKind::W
+                    | StoreKind::X
+                    | StoreKind::P
+                    | StoreKind::S
+                    | StoreKind::D
             );
             access(general, kind.size_bytes(), *align, *volatile)?
         }
-        MInst::Bl {
-            fp_mode: Some(_), ..
-        } => ("a numeric helper call", "design milestone M3"),
+        MInst::MovImm { dst, imm } if dst.class.is_simd() && *imm != 0 => {
+            ("a nonzero immediate in a floating-point register", "")
+        }
         MInst::Ldp {
             writeback: true, ..
         }
@@ -300,7 +317,7 @@ fn access(
     volatile: bool,
 ) -> Option<(&'static str, &'static str)> {
     if !general {
-        Some(("a floating-point access", "design milestone M3"))
+        Some(("a half or binary128 access", "design milestone M3"))
     } else if volatile && !aligned(size, align) {
         Some(("unaligned volatile accesses", ""))
     } else {

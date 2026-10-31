@@ -48,6 +48,12 @@ M2_INSTRUCTIONS = {
     "StackRelease", "FrameAddress", "Asm",
 }
 M2_TERMINATORS = {"Indirect"}
+M3_INSTRUCTIONS = {"Floating", "FpEnvCheck", "VaSaveArea"}
+M3_TERMINATORS = set()
+# The forms that carry a scalar floating-point register.
+FLOATING_INSTRUCTIONS = {"Floating", "Mov", "MovImm", "Load", "Store", "Bl", "Blr", "SpillStore",
+                         "SpillReload"}
+FLOATING_TERMINATORS = {"Indirect", "B", "BCond", "Cb", "Tb", "Ret"}
 
 
 def regfile():
@@ -132,7 +138,8 @@ class AbiTest(unittest.TestCase):
         self.assertEqual((values["stack_slot_bytes"], values["stack_alignment_bytes"]), (8, 16))
         self.assertTrue(values["stack_arguments"])
         self.assertEqual(values["frame_record_bytes"], 0)
-        self.assertEqual(values["variadic_save_bytes"], [8, 0])
+        # The emitter saves the integer registers below the incoming stack arguments.
+        self.assertEqual(values["variadic_save_bytes"], [0, 0])
         self.assertEqual((values["partially_preserved"], values["partially_preserved_bytes"]), ((), 0))
         self.assertEqual(spelled(description, values["call_clobbers"])[:4], ["ra", "t0", "t1", "t2"])
 
@@ -172,15 +179,21 @@ class ExpansionTest(unittest.TestCase):
         decoded = self.decoded()
         self.assertEqual([row.family for row in decoded.instructions], list(gen.INSTRUCTION_SHAPES))
         self.assertEqual([row.family for row in decoded.terminators], list(gen.TERMINATOR_SHAPES))
-        self.assertEqual((decoded.march, decoded.mabi, decoded.emit), ("rv64gc", "lp64d", ("i", "m", "a")))
+        self.assertEqual((decoded.march, decoded.mabi, decoded.emit), ("rv64gc", "lp64d", ("i", "m", "a", "f", "d")))
 
-    def test_m2_admits_exactly_the_forms_of_its_scope(self):
+    def test_m3_admits_exactly_the_forms_of_its_scope(self):
         decoded = self.decoded()
-        for rows, b_forms, c_forms in [(decoded.instructions, M1_INSTRUCTIONS, M2_INSTRUCTIONS),
-                                       (decoded.terminators, M1_TERMINATORS, M2_TERMINATORS)]:
-            self.assertEqual({row.family for row in rows if row.admit == "general"}, b_forms | c_forms)
+        for rows, b_forms, c_forms, d_forms, floating in [
+                (decoded.instructions, M1_INSTRUCTIONS, M2_INSTRUCTIONS, M3_INSTRUCTIONS,
+                 FLOATING_INSTRUCTIONS),
+                (decoded.terminators, M1_TERMINATORS, M2_TERMINATORS, M3_TERMINATORS,
+                 FLOATING_TERMINATORS)]:
+            self.assertEqual({row.family for row in rows if row.admit != "none"},
+                             b_forms | c_forms | d_forms)
+            self.assertEqual({row.family for row in rows if row.admit == "floating"}, floating)
             self.assertEqual({row.family for row in rows if "b" in row.exits}, b_forms)
             self.assertTrue(c_forms <= {row.family for row in rows if "c" in row.exits})
+            self.assertTrue(d_forms <= {row.family for row in rows if "d" in row.exits})
         outside = {row.family for row in decoded.instructions + decoded.terminators if row.exits == ("outside",)}
         self.assertEqual(outside, {"Aes", "Vector", "AsmGoto"})
 

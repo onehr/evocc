@@ -1,8 +1,8 @@
 version abi.v1
 target riscv64
-sha256 7736b4acf6ed8d50d9d9403aecb61f95c0aa9fe0437579dae6eb3aa7a442cf3f
+sha256 21ce7761fb26c908072d9891a02161acaefe03c8cbbffe60a96fb7ca728d51f6
 abi linux
-regfile 9860cd4cbc88bb7675e30ddd16deae1dcd554e7efa2ef219b97e3e5199a518d7
+regfile e217dc68b3ef07e8ed12f1b1042739c2c2aaca614c4443fcc1db760dd23dd151
 arguments gpr list 10 11 12 13 14 15 16 17
 arguments simd list 74 75 76 77 78 79 80 81
 results gpr list 10 11 12 13 14 15 16 17
@@ -17,7 +17,7 @@ call-clobbers @GPR_CALL_CLOBBERS @SIMD_CALL_CLOBBERS
 partially-preserved none
 frame-record-bytes 0
 save-slot-bytes 8
-variadic-save gpr 8
+variadic-save gpr 0
 variadic-save simd 0
 variadic-save-alignment 16
 record-register-bytes 16

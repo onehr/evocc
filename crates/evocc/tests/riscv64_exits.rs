@@ -42,14 +42,16 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
     let lane = lane::Lane::new("abi-cross-calls");
     let root = lane::root();
     let mut cases = Vec::new();
-    for shape in ["args", "narrow", "wide", "saved", "records"] {
+    for shape in [
+        "args", "narrow", "wide", "saved", "records", "floats", "mixed", "varargs",
+    ] {
         let callee = root.join(format!("tests/riscv64/abi/{shape}_callee.c"));
         let unit = lane.write(&format!("{shape}_callee.s"), &assembly(&callee));
         // The header of a shape and the files it includes.
         let mut headers = vec![lane.repository(&format!("tests/riscv64/abi/{shape}.h"))];
-        if shape == "records" {
+        if matches!(shape, "records" | "mixed" | "varargs") {
             for include in ["checks", "decl", "calls"] {
-                headers.push(lane.repository(&format!("tests/riscv64/abi/records_{include}.inc")));
+                headers.push(lane.repository(&format!("tests/riscv64/abi/{shape}_{include}.inc")));
             }
         }
         for assembler in ["gnu", "llvm"] {

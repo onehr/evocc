@@ -73,6 +73,25 @@ const C_INSTRUCTIONS: [&str; 12] = [
 ];
 const C_TERMINATORS: [&str; 1] = ["Indirect"];
 
+/// The forms M3 adds: the d cells that are new forms. The d cells of the
+/// moves, accesses, spills, calls and returns widen forms that M1 admitted.
+const D_INSTRUCTIONS: [&str; 3] = ["Floating", "FpEnvCheck", "VaSaveArea"];
+const D_TERMINATORS: [&str; 0] = [];
+
+/// The forms that may carry a scalar floating-point register.
+const FLOATING_INSTRUCTIONS: [&str; 9] = [
+    "Floating",
+    "Mov",
+    "MovImm",
+    "Load",
+    "Store",
+    "Bl",
+    "Blr",
+    "SpillStore",
+    "SpillReload",
+];
+const FLOATING_TERMINATORS: [&str; 6] = ["Indirect", "B", "BCond", "Cb", "Tb", "Ret"];
+
 fn stated_digest(description: &str, version: &str) -> String {
     assert!(description.starts_with(&format!("version {version}\ntarget riscv64\nsha256 ")));
     assert!(description.ends_with('\n') && !description.contains('\r'));
@@ -169,7 +188,8 @@ fn the_register_file_reserves_the_registers_of_design_section_4_3() {
             "fs0", "fs1", "fs2", "fs3", "fs4", "fs5", "fs6", "fs7", "fs8", "fs9", "fs10", "fs11"
         ])
     );
-    assert!(regfile::SIMD_ACROSS_CALL.is_empty());
+    // M3 keeps a floating-point value across a call in a callee-saved register.
+    assert_eq!(regfile::SIMD_ACROSS_CALL, regfile::SIMD_CALLEE_SAVED);
     assert!(regfile::SIMD_LOW64_PRESERVED.is_empty());
     assert!(regfile::FIXED_ASM.is_empty());
 }
@@ -214,8 +234,9 @@ fn the_lp64d_abi_places_integer_pieces_as_design_section_3_3_measures() {
     assert_eq!(facts.incoming_argument_offset(0), 0);
     assert_eq!(facts.incoming_argument_offset(3), 24);
     assert_eq!(facts.outgoing_area_bytes(1), 16);
-    // A variadic callee saves integer registers only.
-    assert_eq!(facts.variadic_save_bytes, [8, 0]);
+    // The shared frame reserves no save area: a variadic callee saves its
+    // integer registers directly below the incoming stack arguments.
+    assert_eq!(facts.variadic_save_bytes, [0, 0]);
     // Seven integer arguments, then a two-word value: its first word goes in
     // a7, its second and the next argument in stack slots 0 and 1.
     let mut cursor = ArgumentCursor::new(facts.argument_banks);
@@ -401,25 +422,35 @@ fn every_machine_form_has_one_expansion_row_in_shared_order() {
 }
 
 #[test]
-fn m2_admits_exactly_the_forms_of_its_scope() {
-    for (rows, b_cells, c_cells) in [
+fn m3_admits_exactly_the_forms_of_its_scope() {
+    for (rows, b_cells, c_cells, d_cells, floating) in [
         (
             expansions::INST_EXPANSIONS,
             &B_INSTRUCTIONS[..],
             &C_INSTRUCTIONS[..],
+            &D_INSTRUCTIONS[..],
+            &FLOATING_INSTRUCTIONS[..],
         ),
         (
             expansions::TERM_EXPANSIONS,
             &B_TERMINATORS[..],
             &C_TERMINATORS[..],
+            &D_TERMINATORS[..],
+            &FLOATING_TERMINATORS[..],
         ),
     ] {
         let forms = |cells: &[&'static str]| cells.iter().copied().collect::<BTreeSet<&str>>();
         let admitted: BTreeSet<&str> = rows
             .iter()
-            .filter(|row| row.admission == Admission::General)
+            .filter(|row| row.admission != Admission::Refused)
             .map(|row| row.family)
             .collect();
+        let carrying: BTreeSet<&str> = rows
+            .iter()
+            .filter(|row| row.admission == Admission::Floating)
+            .map(|row| row.family)
+            .collect();
+        assert_eq!(carrying, forms(floating));
         let planned = |exit: Exit| -> BTreeSet<&str> {
             rows.iter()
                 .filter(|row| row.exits.contains(&exit))
@@ -427,11 +458,16 @@ fn m2_admits_exactly_the_forms_of_its_scope() {
                 .collect()
         };
         assert_eq!(planned(Exit::M1), forms(b_cells));
-        // Every b and c form is admitted; the c forms are exactly the others.
-        assert_eq!(admitted, &forms(b_cells) | &forms(c_cells));
-        for family in forms(c_cells) {
-            let row = rows.iter().find(|row| row.family == family).unwrap();
-            assert!(row.exits.contains(&Exit::M2), "{family}");
+        // Every b, c and d form is admitted, and nothing else.
+        assert_eq!(
+            admitted,
+            &(&forms(b_cells) | &forms(c_cells)) | &forms(d_cells)
+        );
+        for (cells, exit) in [(c_cells, Exit::M2), (d_cells, Exit::M3)] {
+            for family in forms(cells) {
+                let row = rows.iter().find(|row| row.family == family).unwrap();
+                assert!(row.exits.contains(&exit), "{family}");
+            }
         }
     }
     let outside: BTreeSet<&str> = expansions::INST_EXPANSIONS
@@ -444,25 +480,15 @@ fn m2_admits_exactly_the_forms_of_its_scope() {
         })
         .collect();
     assert_eq!(outside, BTreeSet::from(["Aes", "AsmGoto", "Vector"]));
-    // What M3 adds stays refused by name.
+    // What is not yet implemented stays refused by name.
     let refused: BTreeSet<&str> = expansions::INST_EXPANSIONS
         .iter()
         .filter(|row| row.admission == Admission::Refused)
         .map(|row| row.family)
         .collect();
-    assert_eq!(
-        refused,
-        BTreeSet::from([
-            "Aes",
-            "Floating",
-            "FpEnvCheck",
-            "IndirectResult",
-            "Vector",
-            "VaSaveArea"
-        ])
-    );
+    assert_eq!(refused, BTreeSet::from(["Aes", "IndirectResult", "Vector"]));
     assert_eq!((expansions::MARCH, expansions::MABI), ("rv64gc", "lp64d"));
-    assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m", "a"]);
+    assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m", "a", "f", "d"]);
 }
 
 #[test]

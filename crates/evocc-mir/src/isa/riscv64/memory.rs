@@ -78,7 +78,9 @@ pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &Frame
             dst, size, align, ..
         } => stack_alloc(body, frame, regs.of(*dst), regs.of(*size), *align),
         MInst::StackRelease { address } => stack_release(body, frame, regs.of(*address)),
-        MInst::FrameAddress { dst, place } => frame_address(body, regs.of(*dst), *place),
+        MInst::FrameAddress { dst, place } => {
+            frame_address(body, regs.of(*dst), *place, frame.bias());
+        }
         other => unreachable!("{other:?} is no memory form"),
     }
 }
@@ -178,15 +180,22 @@ pub(super) fn load(
         return load_aligned(body, (d, class), (base, offset), kind);
     }
     // The value of a load that nothing reads is not computed.
-    if d == "zero" {
+    if d == "zero" || (class.is_simd() && d == "ft10") {
         return;
     }
     let unit = unit(size, align);
     let pieces = (size / unit) as i64;
     let (base, offset) = near(body, base, offset, size);
     // The far form used `t1` for the address, so the destination holds a
-    // piece: it is written only after the address is read.
-    let piece = if base == "t1" { d } else { "t1" };
+    // piece: it is written only after the address is read. A floating-point
+    // destination cannot hold one, and `ra` is free inside an expansion.
+    let piece = if class.is_simd() {
+        "ra"
+    } else if base == "t1" {
+        d
+    } else {
+        "t1"
+    };
     let step = unit as i64;
     body.op(format_args!(
         "{} t0, {}({base})",
@@ -204,6 +213,8 @@ pub(super) fn load(
     }
     let bits = 64 - 8 * size;
     match kind {
+        LoadKind::S => body.op(format_args!("fmv.w.x {d}, t0")),
+        LoadKind::D => body.op(format_args!("fmv.d.x {d}, t0")),
         LoadKind::Sw if class != RegClass::Gpr32 => body.op(format_args!("addiw {d}, t0, 0")),
         LoadKind::Sb | LoadKind::Sh => {
             body.op(format_args!("slli {d}, t0, {bits}"));
@@ -234,7 +245,9 @@ pub(super) fn load_aligned(
         LoadKind::Sb => ("lb", word),
         LoadKind::Sh => ("lh", word),
         LoadKind::X | LoadKind::P | LoadKind::Pf => ("ld", word),
-        _ => unreachable!("RISC-V64 refuses a floating-point load before emission"),
+        LoadKind::S => ("flw", false),
+        LoadKind::D => ("fld", false),
+        _ => unreachable!("RISC-V64 refuses a wide or half load before emission"),
     };
     memory_access(body, op, d, base, offset);
     if upper {
@@ -252,8 +265,25 @@ pub(super) fn store(
     let size = kind.size_bytes();
     let unit = unit(size, align);
     if aligned(size, align) {
-        return memory_access(body, store_unit(size), src, base, offset);
+        let op = match kind {
+            StoreKind::S => "fsw",
+            StoreKind::D => "fsd",
+            _ => store_unit(size),
+        };
+        return memory_access(body, op, src, base, offset);
     }
+    // A floating-point value moves in pieces of its bits, held in `ra`.
+    let src = match kind {
+        StoreKind::S => {
+            body.op(format_args!("fmv.x.w ra, {src}"));
+            "ra"
+        }
+        StoreKind::D => {
+            body.op(format_args!("fmv.x.d ra, {src}"));
+            "ra"
+        }
+        _ => src,
+    };
     let pieces = (size / unit) as i64;
     let (base, offset) = near(body, base, offset, size);
     for index in 0..pieces {
@@ -394,7 +424,7 @@ pub(super) fn stack_release(body: &mut Body, frame: &FrameFacts, address: &str) 
 }
 
 /// A place in the frame that only the frame layout names.
-pub(super) fn frame_address(body: &mut Body, d: &str, place: FramePlace) {
+pub(super) fn frame_address(body: &mut Body, d: &str, place: FramePlace, bias: u64) {
     if d == "zero" {
         return;
     }
@@ -403,7 +433,7 @@ pub(super) fn frame_address(body: &mut Body, d: &str, place: FramePlace) {
         FramePlace::SavedLinkRegister => body.op(format_args!("ld {d}, -8(s0)")),
         FramePlace::FramePointer => body.op(format_args!("mv {d}, s0")),
         FramePlace::IncomingStack => {
-            let offset = super::abi::LINUX.incoming_argument_offset(0);
+            let offset = super::abi::LINUX.incoming_argument_offset(0) + bias;
             body.op(format_args!("addi {d}, s0, {offset}"));
         }
         // The caller's `s0` is saved at `s0 - 16`.

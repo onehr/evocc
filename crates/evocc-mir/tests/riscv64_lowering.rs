@@ -363,6 +363,36 @@ func @twice(%arg0: f64, %arg1: mem<all>, %arg2: world) -> (f64, mem<all>, world)
 }
 ";
 
+const BINARY128: &str = "\
+func @twice(%arg0: f128, %arg1: mem<all>, %arg2: world) -> (f128, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f128, %v1: mem<all>, %v2: world):
+    %v3 = fp.add %v0, %v0 : f128
+    ret %v3, %v1, %v2
+}
+";
+
+const HALF: &str = "\
+func @widen(%arg0: f16, %arg1: mem<all>, %arg2: world) -> (f32, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f16, %v1: mem<all>, %v2: world):
+    %v3 = fp.convert %v0 : f32
+    ret %v3, %v1, %v2
+}
+";
+
+const COMPLEX_PRODUCT: &str = "\
+func @product(%arg0: f64, %arg1: f64, %arg2: f64, %arg3: f64, %arg4: mem<all>, %arg5: world) -> (f64, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f64, %v1: f64, %v2: f64, %v3: f64, %v4: mem<all>, %v5: world):
+    %v6 = fp.cmul.real %v0, %v1, %v2, %v3 : f64
+    ret %v6, %v4, %v5
+}
+";
+
 const VARIADIC: &str = "\
 func @first(%arg0: bits<32>, ..., %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
     EFFECTS_NONE
@@ -375,6 +405,17 @@ func @first(%arg0: bits<32>, ..., %arg1: mem<all>, %arg2: world) -> (bits<32>, m
 /// A record that LP64D may pass in a floating-point register.
 const FLOATING_RECORD: &str = "\
 func @take(%arg0: ptr<generic> byval(16, 8, hfa=2xf64), %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: ptr<generic>, %v1: mem<all>, %v2: world):
+    %v3 = const.bits<32> 0
+    ret %v3, %v1, %v2
+}
+";
+
+/// A record that LP64D passes in `fa0` and `a0`.
+const LP64D_RECORD: &str = "\
+func @take(%arg0: ptr<generic> byval(16, 8, lp64d=f64@0+i64@8), %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
     EFFECTS_NONE
 {
 ^entry(%v0: ptr<generic>, %v1: mem<all>, %v2: world):
@@ -417,15 +458,33 @@ func @leaf(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all
 ";
 
 #[test]
-fn forms_outside_m2_are_refused_by_name() {
-    assert_refused(FLOATING, "E4009", "floating point");
-    assert_refused(VARIADIC, "E4009", "varargs");
+fn forms_outside_the_scope_are_refused_by_name() {
+    assert_refused(BINARY128, "E4009", "binary128 floating point");
+    assert_refused(HALF, "E4009", "half-precision floating point");
+    assert_refused(
+        COMPLEX_PRODUCT,
+        "E4009",
+        "complex multiplication and division",
+    );
     assert_refused(FLOATING_RECORD, "E4009", "records with floating-point");
     let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
     assert_refused(&patchable, "E4009", "patchable function entry");
     // The same functions lower for AArch64 Linux.
-    for text in [FLOATING, VARIADIC, FLOATING_RECORD, &patchable] {
+    for text in [BINARY128, HALF, FLOATING_RECORD, &patchable] {
         assert!(lower_module_for(Target::Linux, &module(text), &|_| false).is_ok());
+    }
+}
+
+/// Binary32 and binary64 scalars, the records that LP64D passes by their
+/// pieces and a variadic function are inside M3.
+#[test]
+fn scalar_floating_point_piece_records_and_varargs_are_admitted() {
+    for text in [FLOATING, LP64D_RECORD, VARIADIC] {
+        assert!(lowers(text), "{text}");
+        assert_eq!(
+            outside_m2(text, &CodegenOptions::default()),
+            Vec::<String>::new()
+        );
     }
 }
 
