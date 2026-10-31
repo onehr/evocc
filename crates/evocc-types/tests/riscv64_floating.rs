@@ -140,7 +140,7 @@ fn a_fused_multiply_add_raises_invalid_for_zero_times_infinity_beside_a_quiet_na
 }
 
 #[test]
-fn f_and_d_conversions_give_the_canonical_nan_and_the_helpers_keep_the_payload() {
+fn narrowing_gives_the_canonical_nan_and_the_extension_to_binary128_keeps_the_payload() {
     let convert = |value: FloatBits, kind| {
         let result = value.target_convert_round_in(RISCV, kind, NEAREST).unwrap();
         (result.value.bits(), result.status)
@@ -174,6 +174,26 @@ fn f_and_d_conversions_give_the_canonical_nan_and_the_helpers_keep_the_payload()
     assert_eq!(
         convert(double(0xfff0000000000000), FloatKind::F32),
         (0xff800000, FpStatus::NONE)
+    );
+    // __trunctfsf2 and __trunctfdf2 drop the sign and the payload.
+    let negative = quad(0xffff8000000000000000000000000042);
+    let signaling = quad(0xffff0000000000000000000000000001);
+    assert_eq!(
+        convert(negative, FloatKind::F32),
+        (0x7fc00000, FpStatus::NONE)
+    );
+    assert_eq!(
+        convert(negative, FloatKind::F64),
+        (0x7ff8000000000000, FpStatus::NONE)
+    );
+    assert_eq!(
+        convert(signaling, FloatKind::F32),
+        (0x7fc00000, FpStatus::INVALID)
+    );
+    // __extenddftf2 keeps the sign.
+    assert_eq!(
+        convert(double(0xfff8000000000042), FloatKind::F128),
+        (0xffff8000000000042000000000000000, FpStatus::NONE)
     );
 }
 
@@ -242,6 +262,31 @@ fn tininess_is_detected_after_rounding() {
         binary(RISCV, single(0x00800000), single(0x40000000), FiniteOp::Div),
         (0x00400000, FpStatus::NONE)
     );
+}
+
+/// libgcc's `__trunctfsf2` and `__trunctfdf2` report UNDERFLOW and INEXACT for
+/// the smallest binary128 subnormal, which rounds to zero. The unbounded
+/// exponent range of the check reaches below that value.
+#[test]
+fn a_binary128_value_below_every_narrow_subnormal_underflows() {
+    let smallest = quad(1);
+    let negative = quad(0x80000000000000000000000000000001);
+    let tiny = FpStatus::UNDERFLOW.union(FpStatus::INEXACT);
+    for (value, bits32, bits64) in [(smallest, 0, 0), (negative, 0x80000000, 0x8000000000000000)] {
+        let narrow = value
+            .target_convert_round_in(RISCV, FloatKind::F32, NEAREST)
+            .unwrap();
+        assert_eq!((narrow.value.bits(), narrow.status), (bits32, tiny));
+        let narrow = value
+            .target_convert_round_in(RISCV, FloatKind::F64, NEAREST)
+            .unwrap();
+        assert_eq!((narrow.value.bits(), narrow.status), (bits64, tiny));
+    }
+    // Rounding upward gives the smallest subnormal of the format.
+    let upward = smallest
+        .target_convert_round_in(RISCV, FloatKind::F32, FpRounding::Upward)
+        .unwrap();
+    assert_eq!((upward.value.bits(), upward.status), (1, tiny));
 }
 
 #[test]

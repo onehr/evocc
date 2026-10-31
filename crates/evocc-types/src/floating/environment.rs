@@ -18,17 +18,23 @@ impl Semantics for ExtendedExponentQuad {
 type RangeQuad = IeeeFloat<ExtendedExponentQuad>;
 
 // The precision of binary32 and binary64 with the exponent range of
-// binary128: the "unbounded exponent range" of IEEE 754 for detecting
-// tininess after rounding. No value of these types is ever serialized.
+// `ExtendedExponentQuad`: the "unbounded exponent range" of IEEE 754 for
+// detecting tininess after rounding. The range must reach below the smallest
+// binary128 subnormal, or a narrowing of that value would round to zero and
+// not be tiny. No value of these types is ever serialized.
 struct WideSingle;
 impl Semantics for WideSingle {
     const BITS: usize = 39;
     const EXP_BITS: usize = 15;
+    const MIN_EXP: i32 = -65534;
+    const MAX_EXP: i32 = 65535;
 }
 struct WideDouble;
 impl Semantics for WideDouble {
     const BITS: usize = 68;
     const EXP_BITS: usize = 15;
+    const MIN_EXP: i32 = -65534;
+    const MAX_EXP: i32 = 65535;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

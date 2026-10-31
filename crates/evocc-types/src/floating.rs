@@ -141,13 +141,10 @@ impl FloatBits {
         if kind == self.kind || self.is_finite() {
             return self.convert(kind);
         }
-        // The F and D conversions return the canonical NaN. The libgcc helpers
-        // of binary128 keep the sign and the leading payload bits.
-        if model == FpModel::Riscv64
-            && self.is_nan()
-            && self.kind != FloatKind::F128
-            && kind != FloatKind::F128
-        {
+        // The F and D conversions and libgcc's narrowing of binary128 return
+        // the canonical NaN. Only the extension to binary128 keeps the sign and
+        // the leading payload bits.
+        if model == FpModel::Riscv64 && self.is_nan() && kind != FloatKind::F128 {
             return Some(Self { kind, bits: 0 }.default_nan(model));
         }
         let layout = |kind| match kind {
