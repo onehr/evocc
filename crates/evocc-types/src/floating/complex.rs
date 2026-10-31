@@ -68,6 +68,7 @@ fn sign_bit(kind: FloatKind) -> u128 {
         FloatKind::F32 => 1 << 31,
         FloatKind::F64 => 1 << 63,
         FloatKind::F128 => 1 << 127,
+        FloatKind::X87 => 1 << 79,
     }
 }
 
@@ -100,6 +101,7 @@ fn infinity(kind: FloatKind) -> FloatBits {
             FloatKind::F128 => 0x7fff0000000000000000000000000000,
             FloatKind::F16 => 0x7c00,
             FloatKind::BF16 => 0x7f80,
+            FloatKind::X87 => unreachable!("x87 complex arithmetic is not admitted"),
         },
     )
 }
@@ -113,6 +115,7 @@ fn largest(kind: FloatKind) -> FloatBits {
             FloatKind::F128 => 0x7ffeffffffffffffffffffffffffffff,
             FloatKind::F16 => 0x7bff,
             FloatKind::BF16 => 0x7f7f,
+            FloatKind::X87 => unreachable!("x87 complex arithmetic is not admitted"),
         },
     )
 }

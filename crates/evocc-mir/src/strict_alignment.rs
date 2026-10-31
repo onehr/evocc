@@ -80,7 +80,9 @@ pub fn verify_strict_alignment(
     frame: &Frame,
     globals: &[GlobalObject],
 ) -> Result<(), VerifierRefusal> {
-    let abi = target.aarch64_abi();
+    let abi = target
+        .aarch64_abi()
+        .ok_or_else(|| refusal(0, "-mstrict-align requires AArch64".into()))?;
     let stack = abi.facts.stack_alignment_bytes;
     if !frame.alignment.is_power_of_two()
         || frame.alignment < stack

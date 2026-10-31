@@ -4,12 +4,12 @@ use super::regfile;
 use crate::generic::abi::AbiFacts;
 use crate::generic::allocation::AllocationTarget;
 use crate::generic::register::RegisterBank;
-use crate::RegClass;
+use crate::{MInst, RegClass};
 
 /// The register pools of RV64GC under the LP64D table (`targets/riscv64`).
 pub struct Riscv64Allocation;
 
-impl AllocationTarget<RegClass> for Riscv64Allocation {
+impl AllocationTarget<RegClass, MInst> for Riscv64Allocation {
     fn bank(&self, class: RegClass) -> RegisterBank {
         if class.is_simd() {
             regfile::SIMD_BANK

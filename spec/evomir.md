@@ -1,11 +1,16 @@
 # EvoMIR Specification
 
-**Revision 1.18.0** | **Pinned ground truth** | RISC-V64 result registers on 2026-10-31
+**Revision 1.19.0** | **Pinned ground truth** | RISC-V64 result registers and the x86-64 integer target on 2026-10-31
+
+The x86-64 integer target uses the shared instruction semantics with SysV
+argument registers, per-form clobbers and producer-dependent conditions.
+`x86_64_expansions.rs`, `x86_64_abi_calls.rs` and `x86_64_driver.rs` test
+these rules. AArch64 forms and ABI profiles do not change.
 
 ## Status and scope
 
 This document specifies EvoMIR, the machine intermediate representation of
-EvoCC, and the steps from extracted EvoIR to AArch64 assembly text:
+EvoCC, and the steps from extracted EvoIR to target assembly text:
 lowering, SSA destruction, register allocation, frame layout and emission. A
 backend step that does not respect it is unsound, whatever its measured
 results.
@@ -36,7 +41,7 @@ is the authority.
 
 **Related specifications.** `spec/evoir.md` (cited as "EvoIR Section N")
 governs everything above the extraction boundary and wins where the two
-meet. `spec/target.md` governs the target tables in `targets/aarch64/`: they
+meet. `spec/target.md` governs the target tables in `targets/<isa>/`: they
 hold the values of register sets, operand roles, encodings, ABI facts,
 profiles, patterns and costs, and this document states what those values
 mean. `spec/verification.md` is the contract of the checkers of Section 9.
@@ -172,6 +177,77 @@ instruction-selection, paired-save and shared-exit variants are suppressed
 for a protected function. Leaf-frame omission has separate admission
 (Sections 6.9 and 6.13). The other variants are not validated for the kernel
 build merely because leaf-frame omission is permitted.
+
+### 1.5 x86-64 integer target
+
+`linux-x86_64` names the `x86_64-unknown-linux-gnu` ELF target. It uses the
+shared EvoMIR forms and their Section 4 semantics, not AArch64 encodings.
+The C driver selects it with `--target=x86_64-unknown-linux-gnu`;
+`evo-ir-asm` selects it with `linux-x86_64`.
+
+#### Registers and calls
+
+`targets/x86_64/regfile` defines physical numbers and width views;
+`targets/x86_64/abi-linux` defines ordered argument and result banks.
+Integer and pointer arguments use `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`,
+`%r9`, then eight-byte stack slots. A `bits<128>` argument occupies two
+consecutive argument registers without even-register rounding. Results
+use `%rax` and `%rdx`. A narrow integer uses the Section 6.2 extension rule.
+
+The prologue saves `%rbp` and sets it to `%rsp`, then reserves the frame.
+The frame size is a multiple of 16; `%rsp` is 16-byte aligned at each call.
+An over-aligned fixed frame rounds `%rsp` down after reserving the frame.
+Incoming stack slot `i` is at `%rbp + 16 + 8*i`; outgoing slot `i` is at
+`%rsp + 8*i`. Callee-saved registers use their generic frame slots. The
+epilogue restores them before `leave; ret`.
+
+`%r10` is the emitter scratch; `%r11` is the parallel-copy scratch. Neither
+can hold an allocated ordinary value. Each expansion in
+`targets/x86_64/expansions` reserves its listed clobbers during operand
+reads. The allocation verifier must reject an operand assigned to a listed
+clobber and must remove the clobbered locations from its output state.
+
+An indirect call copies its target to `%r10` before writing zero to `%eax`.
+Each integer-only direct or indirect call writes zero to `%eax` before the
+call. Function addresses use `lea symbol(%rip)` for internal definitions
+and `mov symbol@GOTPCREL(%rip)` otherwise. Direct calls to internal
+definitions use `call symbol`; other direct calls use `call symbol@PLT`.
+
+#### Integer expansion and flags
+
+An expansion must preserve each source until its last use, including when
+the destination aliases a source. A 32-bit result clears the upper half of
+its physical register. Division by zero returns zero; signed minimum
+divided by minus one returns signed minimum, as Section 4.3 requires.
+A checked UB trap must execute before a division with an invalid C input.
+
+For a condition consumer, S is a subtraction producer (`cmp`, `subs`,
+`sbcs`); A is an addition producer (`adds`, `adcs`); L is `tst`.
+
+| EvoMIR condition | S | A | L |
+|---|---|---|---|
+| `eq`, `ne` | `e`, `ne` | `e`, `ne` | `e`, `ne` |
+| `lt`, `ge`, `gt`, `le` | `l`, `ge`, `g`, `le` | `l`, `ge`, `g`, `le` | `l`, `ge`, `g`, `le` |
+| `lo`, `cc` | `b` | `ae` | `ae` |
+| `hs`, `cs` | `ae` | `b` | `b` |
+| `hi`, `ls` | `a`, `be` | refused | refused |
+| `vs`, `vc` | `o`, `no` | `o`, `no` | `o`, `no` |
+
+Carry input to `adc` is inverted after S. Carry input to `sbc` is inverted
+after A or L. A consumer without its matching flags producer is refused.
+`brk #N` emits `ud1l N(%eax), %eax`; its process status is 132 (SIGILL).
+The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
+
+#### Limits
+
+This target admits fixed integer and pointer signatures, integer operations,
+scalar loads and stores, fixed frame objects, spills, branches and calls.
+It refuses an integer pair that cannot fit in the remaining argument
+registers, more than two integer results, records, globals, TLS, dynamic
+frames, variadic functions, floating-point values, vectors, atomics,
+`mem.copy`, inline assembly operands and optional backend variants.
+Unsupported symbol metadata is refused rather than dropped. The checked
+proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
 
@@ -2045,6 +2121,15 @@ Description digest: 96d58a17f4b979210e5fa38cb8fe2a3a76d311cc5707428505b7c568a072
 
 <!-- aarch64-encodings:end -->
 
+<!-- x86_64-encodings:start -->
+| Fact | Encoding constraint |
+| --- | --- |
+| immediate | signed 32 bits; -2147483648..2147483647 |
+| displacement | signed 32 bits; -2147483648..2147483647 |
+| NOP | 1 byte |
+
+<!-- x86_64-encodings:end -->
+
 ### A.2. Exchange formats
 
 *Informative.* The Lean checkers read JSON formats for the Linux ABI profile
@@ -2057,6 +2142,13 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.19.0, 2026-10-31.** Joins the x86-64 integer target, which stood at
+revision 1.18.0 on its branch without a history entry. Section 1.5 states its
+registers, calls, expansions, flags and limits, Appendix A.1 gives its encoding
+limits, and the scope statements name target assembly text and `targets/<isa>/`.
+The RISC-V64 changes of revisions 1.17.0 and 1.18.0 stay. No AArch64 rule or
+emitted byte changes.
 
 **Revision 1.18.0, 2026-10-31.** On the RISC-V64 target, `E4013` counts eight result
 registers, `a0` to `a7`, in place of two. A C signature returns in `a0` and `a1`

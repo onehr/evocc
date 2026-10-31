@@ -1011,8 +1011,7 @@ impl OptionParser {
                 .gnu_inline
                 .unwrap_or(self.language.legacy_declarations()),
             short_wchar: self.short_wchar,
-            // Plain char is signed on Darwin and unsigned on AArch64 Linux.
-            signed_char: self.signed_char.unwrap_or(target.is_darwin()),
+            signed_char: self.signed_char.unwrap_or(target.default_signed_char()),
             // Darwin code is always position independent, and Apple's compiler
             // defines the PIC macros but not the PIE macros.
             position_independence: self.position_independence.unwrap_or(if target.is_darwin() {
@@ -1038,5 +1037,9 @@ pub(super) fn parse(args: &[String], lenient: bool) -> Result<DriverOptions, Str
         parser.parse_argument(args, lenient)?;
         parser.index += 1;
     }
+    parser
+        .target
+        .unwrap_or(DriverTarget::Aarch64UnknownLinuxGnu)
+        .validate_options(args)?;
     parser.finish(lenient)
 }

@@ -65,6 +65,7 @@ pub(super) fn floating_kind(class: OperandTypeClass) -> Option<FloatKind> {
             ComplexBase::CF32 => FloatKind::F32,
             ComplexBase::CF64 => FloatKind::F64,
             ComplexBase::CF128 => FloatKind::F128,
+            ComplexBase::CX87 => FloatKind::X87,
         }),
         OperandTypeClass::Integer(_)
         | OperandTypeClass::WideInteger { .. }
@@ -122,6 +123,7 @@ pub(super) fn floating_rank(kind: FloatKind) -> u8 {
         FloatKind::F32 => 1,
         FloatKind::F64 => 2,
         FloatKind::F128 => 3,
+        FloatKind::X87 => 4,
     }
 }
 
@@ -187,6 +189,7 @@ pub(super) fn complex_base_for_float(kind: FloatKind) -> ComplexBase {
         FloatKind::F32 => ComplexBase::CF32,
         FloatKind::F64 => ComplexBase::CF64,
         FloatKind::F128 => ComplexBase::CF128,
+        FloatKind::X87 => ComplexBase::CX87,
     }
 }
 

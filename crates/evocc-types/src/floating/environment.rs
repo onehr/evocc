@@ -78,7 +78,10 @@ impl FpModel {
     #[must_use]
     pub const fn for_isa(isa: crate::Isa) -> Self {
         match isa {
-            crate::Isa::Aarch64 => Self::Aarch64,
+            // The x86-64 backend refuses floating-point operations, so it has
+            // no numerical model yet: its interpreters keep the model that
+            // they used before the RISC-V64 model existed.
+            crate::Isa::Aarch64 | crate::Isa::X86_64 => Self::Aarch64,
             crate::Isa::Riscv64 => Self::Riscv64,
         }
     }
@@ -181,6 +184,7 @@ where
     Single: FloatConvert<W>,
     Double: FloatConvert<W>,
     Quad: FloatConvert<W>,
+    X87DoubleExtended: FloatConvert<W>,
 {
     // Operands of one format convert exactly, and a conversion rounds once.
     let widen = |value: FloatBits, round| -> W {
@@ -229,6 +233,7 @@ impl FloatBits {
                 // libgcc on RISC-V returns the quiet NaN with no payload.
                 FloatKind::F128 if model == FpModel::Riscv64 => 0x7fff8000000000000000000000000000,
                 FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
+                FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
             },
             ..self
         }
@@ -298,6 +303,7 @@ impl FloatBits {
                 1u128 << 112,
                 0x7ffeffffffffffffffffffffffffffff,
             ),
+            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
         };
         if model == FpModel::Aarch64
             && status.contains(FpStatus::INEXACT)
@@ -467,6 +473,7 @@ impl FloatBits {
             FloatKind::F64 => wide_tiny::<IeeeFloat<WideDouble>>(-1022, round, operation),
             FloatKind::F128 => wide_tiny::<RangeQuad>(-16382, round, operation),
             FloatKind::F16 | FloatKind::BF16 => false,
+            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
         }
     }
 
@@ -475,7 +482,7 @@ impl FloatBits {
             FloatKind::F16 => 16,
             FloatKind::F32 | FloatKind::BF16 => 128,
             FloatKind::F64 => 1024,
-            FloatKind::F128 => 16384,
+            FloatKind::F128 | FloatKind::X87 => 16384,
         };
         value.abs() >= RangeQuad::from_u128(1).value.scalbn(threshold)
     }
@@ -519,6 +526,9 @@ impl FloatBits {
         kind: FloatKind,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
+        if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
+            return None;
+        }
         if self.kind == kind {
             return Some(FpResult {
                 value: self,
@@ -541,7 +551,8 @@ impl FloatBits {
                 + FloatConvert<BFloat>
                 + FloatConvert<Single>
                 + FloatConvert<Double>
-                + FloatConvert<Quad>,
+                + FloatConvert<Quad>
+                + FloatConvert<X87DoubleExtended>,
         >(
             value: F,
             kind: FloatKind,

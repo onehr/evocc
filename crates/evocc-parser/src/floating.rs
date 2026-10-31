@@ -155,6 +155,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             let raw = match format {
                 FloatKind::F32 => 0x7f800000,
                 FloatKind::F64 => 0x7ff0000000000000,
+                FloatKind::X87 => 0x7fff8000000000000000,
                 _ => 0x7fff0000000000000000000000000000,
             };
             return Some(self.alloc_node(CHirExpr::FloatLit(

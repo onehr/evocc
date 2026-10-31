@@ -335,8 +335,15 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>> + PartialEq,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body> + PartialEq,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
+    fn forget_clobbered(&self, state: &mut State<C>, inst: &I) {
+        let clobbers = self.target.instruction_clobbers(inst);
+        if !clobbers.is_empty() {
+            state.retain(|(place, _)| !matches!(place, Place::Register(n) if clobbers.contains(n)));
+        }
+    }
+
     fn forget_expired(&self, state: &mut State<C>, block: u32, index: usize) {
         if let Some(dead) = self.dead_after.get(&block).map(|steps| &steps[index]) {
             for id in dead {
@@ -701,6 +708,7 @@ where
                         self.guard_store(state, guards, &original.insts[i..], inst)?;
                     }
                     if self.transport(state, inst)? {
+                        self.forget_clobbered(state, inst);
                         j += 1;
                         continue;
                     }
@@ -772,6 +780,7 @@ where
                                 !(original.id == self.allocated.input.blocks[0].id && i == 0);
                         }
                     }
+                    self.forget_clobbered(state, after);
                 }
                 _ => return Err("allocated instructions do not match their input".into()),
             }
@@ -804,7 +813,7 @@ where
     C: AllocClass,
     I: AllocInst<Reg = VirtualReg<C>> + PartialEq,
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body> + PartialEq,
-    A: AllocationTarget<C>,
+    A: AllocationTarget<C, I>,
 {
     let input = &allocated.input;
     let source: BTreeMap<_, _> = input.blocks.iter().map(|b| (b.id, b)).collect();

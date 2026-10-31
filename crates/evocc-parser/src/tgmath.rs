@@ -57,6 +57,7 @@ fn floating_rank(kind: FloatKind) -> u8 {
         FloatKind::F32 => 1,
         FloatKind::F64 => 2,
         FloatKind::F128 => 3,
+        FloatKind::X87 => 4,
     }
 }
 
@@ -245,12 +246,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         }
         let real = combined.expect("a type-generic position has an argument");
         let wanted = if complex {
-            TypeKind::Complex(match real {
-                FloatKind::F32 => ComplexBase::CF32,
-                FloatKind::F64 => ComplexBase::CF64,
-                FloatKind::F16 | FloatKind::BF16 => ComplexBase::CF16,
-                FloatKind::F128 => ComplexBase::CF128,
-            })
+            TypeKind::Complex(complex_base_for_float(real))
         } else {
             TypeKind::Float(real)
         };

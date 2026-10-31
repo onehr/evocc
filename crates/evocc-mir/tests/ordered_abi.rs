@@ -84,7 +84,7 @@ fn target_predicates_and_abi_accessors_keep_the_two_platforms_distinct() {
         assert_eq!(target.is_elf(), elf);
         assert_eq!(target.is_linux(), elf);
         assert_eq!(target.is_darwin(), darwin);
-        assert_eq!(*target.abi_facts(), target.aarch64_abi().facts);
+        assert_eq!(*target.abi_facts(), target.aarch64_abi().unwrap().facts);
     }
 }
 
@@ -110,7 +110,9 @@ impl ListedTarget {
     }
 }
 
-impl evocc_mir::generic::allocation::AllocationTarget<evocc_mir::RegClass> for ListedTarget {
+impl evocc_mir::generic::allocation::AllocationTarget<evocc_mir::RegClass, evocc_mir::MInst>
+    for ListedTarget
+{
     fn bank(&self, class: evocc_mir::RegClass) -> RegisterBank {
         self.registers.bank(class)
     }

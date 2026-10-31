@@ -121,31 +121,28 @@ pub fn machine_result_registers(bank: usize) -> usize {
 impl Target {
     /// The generated ABI table of this operating system.
     #[must_use]
-    pub const fn abi(self) -> &'static Aarch64Abi {
+    pub const fn abi(self) -> Option<&'static Aarch64Abi> {
         self.aarch64_abi()
     }
 
     pub const fn abi_facts(self) -> &'static AbiFacts {
-        match self.isa() {
-            crate::Isa::Aarch64 => &self.aarch64_abi().facts,
-            crate::Isa::Riscv64 => &crate::isa::riscv64::abi::LINUX,
-        }
-    }
-
-    /// The ABI table that the shared lowering reads. RISC-V64 lowers its
-    /// calls and entry arguments itself (`lower/riscv64.rs`).
-    pub(crate) const fn classifier_abi(self) -> &'static Aarch64Abi {
-        match self.isa() {
-            crate::Isa::Aarch64 => self.aarch64_abi(),
-            crate::Isa::Riscv64 => &crate::isa::riscv64::abi::SHARED_LOWERING,
-        }
-    }
-
-    pub const fn aarch64_abi(self) -> &'static Aarch64Abi {
         match self {
-            Self::Darwin => &DARWIN,
-            Self::Linux => &LINUX,
-            Self::LinuxRiscv64 => &crate::isa::riscv64::abi::SHARED_LOWERING,
+            Self::Darwin => &DARWIN.facts,
+            Self::Linux => &LINUX.facts,
+            Self::LinuxRiscv64 => &crate::isa::riscv64::abi::LINUX,
+            Self::LinuxX86_64 => &crate::isa::x86_64::abi::LINUX.facts,
+        }
+    }
+
+    pub const fn aarch64_abi(self) -> Option<&'static Aarch64Abi> {
+        match self {
+            Self::Darwin => Some(&DARWIN),
+            Self::Linux => Some(&LINUX),
+            // RISC-V64 places its calls and entry arguments itself
+            // (`lower/riscv64.rs`); the shared lowering reads this table for
+            // the register counts and the frame facts only.
+            Self::LinuxRiscv64 => Some(&crate::isa::riscv64::abi::SHARED_LOWERING),
+            Self::LinuxX86_64 => None,
         }
     }
 }

@@ -59,6 +59,11 @@ pub fn allocate_for_with_options(
         crate::Isa::Riscv64 => {
             crate::generic::allocation::allocate_with_options(&Riscv64Allocation, function, options)
         }
+        crate::Isa::X86_64 => crate::generic::allocation::allocate_with_options(
+            &crate::isa::x86_64::allocation::X86_64Allocation,
+            function,
+            options,
+        ),
     }
 }
 

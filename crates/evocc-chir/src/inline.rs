@@ -1,7 +1,6 @@
 //! Source-level substitution of explicit inline calls and bounded private leaves.
 //!
-//! This pass produces ordinary C-HIR objects, statements and expressions.
-//! It does not add a second execution path or relax an assembly constraint.
+//! Substitution produces ordinary C-HIR objects, statements and expressions.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -15,6 +14,7 @@ mod memory_values;
 mod object_size;
 mod ranges;
 mod target;
+pub use target::{for_each_expression, for_each_expression_in_declaration};
 
 thread_local! {
     /// GCC's `-fno-inline`: substitute only `always_inline` callees.

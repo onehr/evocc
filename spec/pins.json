@@ -6,20 +6,20 @@
       "sha256": "772ee506e130683c927d466519a809f993bf5234b7572a8cfaffc4f19c42d249"
     },
     "spec/evoir.md": {
-      "revision": "3.1.0",
-      "sha256": "c7582fb35a022e1cffb558f99993e3c8bb254132aa227dc316e345a6840bf7af"
+      "revision": "3.2.0",
+      "sha256": "92f6d4e7e6af1b81a8440407baea2275223d97fdc085685b992ad0bfce6bd0a1"
     },
     "spec/evomir.md": {
-      "revision": "1.18.0",
-      "sha256": "f279cdf53acd71bda4f30202bd4880303224b98c3c4adf3d7783dafd00565a3b"
+      "revision": "1.19.0",
+      "sha256": "600d553f0f51aa96b4496f4d73dbae9451b26ba182f17177f5461b6fd70af405"
     },
     "spec/target.md": {
-      "revision": "2.1.0",
-      "sha256": "b64c4a804a0f4592f835ef2d1e452997f17dcb9bb5584aecefc89a334bd11031"
+      "revision": "2.2.0",
+      "sha256": "159a5c84dce2d73cc5381ae005dbfdabaca41ea20ecb3361abc9ee2795e5f21c"
     },
     "spec/verification.md": {
-      "revision": "2.0.0",
-      "sha256": "6f676cb9d5e08b4504feaf1f0c429f6a87244d1167bb187ab58716819f37a5cb"
+      "revision": "2.0.2",
+      "sha256": "e6d10a3ed5ed066220df9f9e39adbee9416ed810bbedc5adcf18c335190dd8f6"
     }
   }
 }

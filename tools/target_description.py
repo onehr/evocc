@@ -10,6 +10,7 @@ class TargetDescriptionError(ValueError):
 
 
 VA_LIST_FIELDS = ("stack", "general-top", "vector-top", "general-offset", "vector-offset")
+SYSV_VA_LIST_FIELDS = ("general-offset", "vector-offset", "overflow-arg-area", "reg-save-area")
 BASE_ROLES = ("SCRATCH", "SCRATCH_UNIT", "SIMD_SCRATCH", "SIMD_SCRATCH_UNIT", "FRAME_POINTER")
 
 
@@ -29,6 +30,8 @@ class TargetSchema:
 DEFAULT_SCHEMA = TargetSchema(("gpr32", "gpr64", "simd32", "simd64", "simd128"), BASE_ROLES, VA_LIST_FIELDS)
 SCHEMAS = {
     "aarch64": replace(DEFAULT_SCHEMA, roles=BASE_ROLES + ("LINK_REGISTER", "PLATFORM_REGISTER")),
+    # The SysV va_list is an array of one record with its own field names.
+    "x86_64": replace(DEFAULT_SCHEMA, va_list=SYSV_VA_LIST_FIELDS),
     # FLEN=64 has no 128-bit register view, va_list is a pointer, a variadic
     # callee saves integer registers only, and s0 is the canonical frame address.
     "riscv64": TargetSchema(
@@ -265,7 +268,9 @@ def validate(description: Description):
     if set(description.virtuals) != {"flags"}:
         raise TargetDescriptionError("missing or unexpected virtual register class")
     for mapping in (description.clobber_aliases, description.asm_views, description.binding_prefixes):
-        if set(mapping) != required_banks:
+        named_banks = {name for name in required_banks
+                       if all(view.names for view in description.views.values() if view.bank == name)}
+        if not required_banks - named_banks <= set(mapping) or not set(mapping) <= required_banks:
             raise TargetDescriptionError("missing register prefix family")
     for required in schema(description.target).roles:
         if description.roles.get(required) is None:
@@ -346,7 +351,7 @@ def render_mir(description: Description) -> str:
                 spelling = view.names[role.number - bank.first]
                 out.append(constant(f"{name}_{view_name.upper()}", "&str", f'"{spelling}"'))
         prefixes = [view.prefix for view in description.views.values() if view.bank == role.bank and not view.names]
-        prefixes.extend(description.asm_views[role.bank])
+        prefixes.extend(description.asm_views.get(role.bank, ()))
         for prefix in dict.fromkeys(prefixes):
             out.append(constant(f"{name}_{prefix.upper()}", "&str", f'"{prefix}{role.number - bank.first}"'))
     for name, spelling in description.specials.items():
@@ -428,11 +433,13 @@ PROFILE_FEATURES = (
 class AbiDescription:
     digest: str
     facts: dict = field(default_factory=dict)
+    target: str = "aarch64"
 
 
 def parse_abi(source: bytes, target: str = "aarch64") -> AbiDescription:
     digest, lines = parse_envelope(source, "abi.v1", target)
-    description = AbiDescription(digest)
+    description = AbiDescription(digest, target=target)
+    singles = (*ABI_SINGLE, "trap-status", "va-list-bytes", "variadic-vector-count") if target == "x86_64" else ABI_SINGLE
     facts = description.facts
     va_list = schema(target).va_list
     for line in lines:
@@ -453,7 +460,7 @@ def parse_abi(source: bytes, target: str = "aarch64") -> AbiDescription:
                 if len(args) != 2:
                     raise TargetDescriptionError(f"wrong ABI fact arity: {line}")
                 rows[args[0]] = quantity(args[1])
-        elif kind in ABI_SINGLE:
+        elif kind in singles:
             if not args:
                 raise TargetDescriptionError(f"wrong ABI fact arity: {line}")
             if kind in facts:
@@ -461,7 +468,7 @@ def parse_abi(source: bytes, target: str = "aarch64") -> AbiDescription:
             facts[kind] = tuple(args)
         else:
             raise TargetDescriptionError(f"unknown ABI fact: {line}")
-    for kind in (*ABI_SINGLE, *ABI_PER_BANK, *(("va-list",) if va_list else ())):
+    for kind in (*singles, *ABI_PER_BANK, *(("va-list",) if va_list else ())):
         if kind not in facts:
             raise TargetDescriptionError(f"missing ABI fact: {kind}")
     for name in va_list:
@@ -511,6 +518,8 @@ def abi_register(abi: AbiDescription, kind: str, regfile: Description, reserved:
 def abi_values(abi: AbiDescription, regfile: Description) -> dict:
     """Validated, resolved values in regfile bank order."""
     facts = abi.facts
+    if abi.target != regfile.target:
+        raise TargetDescriptionError("ABI and register targets differ")
     sets = resolve_sets(regfile)
     reserved = set(sets["RESERVED"])
     target_schema = schema(regfile.target)
@@ -572,6 +581,20 @@ def abi_values(abi: AbiDescription, regfile: Description) -> dict:
     if set(values["partially_preserved"]) & (set(values["call_clobbers"]) | set(values["callee_saved"])):
         raise TargetDescriptionError("partially preserved registers overlap another preservation class")
     values["va_list"] = [facts["va-list"][name] for name in target_schema.va_list]
+    if abi.target == "x86_64":
+        values["trap_status"] = number(single(abi, "trap-status")[0])
+        if not 128 <= values["trap_status"] <= 255:
+            raise TargetDescriptionError("trap status must encode a signal")
+        values['va_list_bytes'] = quantity(single(abi, 'va-list-bytes')[0])
+        for name, offset in facts['va-list'].items():
+            width = 4 if name.endswith('-offset') else 8
+            if offset % width or offset + width > values['va_list_bytes']:
+                raise TargetDescriptionError('va-list field exceeds its aligned storage')
+        values['variadic_vector_count'] = abi_register(abi, 'variadic-vector-count', regfile, reserved)
+        if values['variadic_vector_count'] is None or values['variadic_vector_count'] in values['argument_banks'][0]:
+            raise TargetDescriptionError('variadic vector count must not occupy an argument register')
+        if not values['argument_banks'][0] or values['indirect_result'] != values['argument_banks'][0][0]:
+            raise TargetDescriptionError('indirect result must use the first general argument')
     return values
 
 
@@ -654,13 +677,16 @@ def render_abi(regfile: Description, abis: list[AbiDescription], profiles: list[
     by_name = {abi.facts["abi"][0]: abi for abi in abis}
     for profile in profiles:
         validate_profile(profile, by_name)
-    wrapped = regfile.target == "aarch64"
+    wrapped = regfile.target in ("aarch64", "x86_64")
+    sysv = regfile.target == "x86_64"
     out = ["// Generated by tools/generate-target.py; do not edit.\n"]
     for abi in abis:
         out.append(f"// Source: targets/{regfile.target}/abi-{abi.facts['abi'][0]}; sha256 {abi.digest}.\n")
     for profile in profiles:
         out.append(f"// Source: targets/{regfile.target}/profile-{profile.name}; sha256 {profile.digest}.\n")
-    if wrapped:
+    if sysv:
+        out.append("\nuse super::abi::{VaListLayout, X86_64Abi};\n")
+    elif wrapped:
         out.append("\nuse super::abi::{Aarch64Abi, Profile, VaListLayout};\n")
     elif profiles:
         out.append("\nuse super::abi::Profile;\n")
@@ -680,7 +706,7 @@ def render_abi(regfile: Description, abis: list[AbiDescription], profiles: list[
         out.append("\n")
         for key in ("callee_saved", "call_clobbers", "partially_preserved"):
             out.append(array(f"{prefix}_{key.upper()}", "u8", values[key], "pub(super)"))
-        ty = "Aarch64Abi" if wrapped else "AbiFacts"
+        ty = "X86_64Abi" if sysv else "Aarch64Abi" if wrapped else "AbiFacts"
         out.append(f"\n#[rustfmt::skip]\npub const {prefix}: {ty} = {ty} {{\n")
         if wrapped:
             out.append("    facts: AbiFacts {\n")
@@ -690,9 +716,14 @@ def render_abi(regfile: Description, abis: list[AbiDescription], profiles: list[
         if wrapped:
             out.append("    },\n")
             out.append(f"    record_register_bytes: {values['record_register_bytes']},\n")
-            out.append(f"    aligned_record_pair_rounding: {str(values['aligned_record_pair_rounding']).lower()},\n")
+            if sysv:
+                out.append(f"    trap_status: {values['trap_status']},\n")
+                out.append(f"    va_list_bytes: {values['va_list_bytes']},\n")
+                out.append(f"    variadic_vector_count: {values['variadic_vector_count']},\n")
+            else:
+                out.append(f"    aligned_record_pair_rounding: {str(values['aligned_record_pair_rounding']).lower()},\n")
             out.append("    va_list: VaListLayout {\n")
-            for name, value in zip(VA_LIST_FIELDS, values["va_list"]):
+            for name, value in zip(SYSV_VA_LIST_FIELDS if sysv else VA_LIST_FIELDS, values["va_list"]):
                 out.append(f"        {name.replace('-', '_')}: {value},\n")
             out.append("    },\n")
         out.append("};\n")

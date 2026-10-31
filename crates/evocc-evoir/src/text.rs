@@ -1124,17 +1124,7 @@ fn render_mark(mark: ParamMark) -> String {
                 format!(", hva={}xvec<{}, bits<{}>>", v.count, v.lanes, v.bits)
             });
             if let Some(f) = shape.floating {
-                extra = format!(
-                    ", hfa={}x{}",
-                    f.count,
-                    match f.kind {
-                        evocc_types::FloatKind::F16 => "f16",
-                        evocc_types::FloatKind::BF16 => "bf16",
-                        evocc_types::FloatKind::F32 => "f32",
-                        evocc_types::FloatKind::F64 => "f64",
-                        evocc_types::FloatKind::F128 => "f128",
-                    }
-                );
+                extra = format!(", hfa={}x{}", f.count, f.kind.mnemonic());
                 if f.abi_align != 8 {
                     extra.push_str(&format!(", abi_align={}", f.abi_align));
                 }

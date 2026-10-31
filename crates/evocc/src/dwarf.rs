@@ -601,7 +601,7 @@ impl Writer {
                         ComplexBase::CF16 => float_name(FloatKind::F16),
                         ComplexBase::CF32 => float_name(FloatKind::F32),
                         ComplexBase::CF64 => float_name(FloatKind::F64),
-                        ComplexBase::CF128 => float_name(FloatKind::F128),
+                        ComplexBase::CF128 | ComplexBase::CX87 => float_name(FloatKind::F128),
                         ComplexBase::Interchange(kind) => kind.spelling(),
                     }
                 ),
@@ -838,7 +838,7 @@ fn float_name(kind: FloatKind) -> &'static str {
         FloatKind::BF16 => "__bf16",
         FloatKind::F32 => "float",
         FloatKind::F64 => "double",
-        FloatKind::F128 => "long double",
+        FloatKind::F128 | FloatKind::X87 => "long double",
     }
 }
 

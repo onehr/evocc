@@ -22,6 +22,10 @@ pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<()
             &crate::isa::riscv64::allocation::Riscv64Allocation,
             allocated,
         ),
+        crate::Isa::X86_64 => crate::generic::allocverify::verify_allocation(
+            &crate::isa::x86_64::allocation::X86_64Allocation,
+            allocated,
+        ),
     }
 }
 

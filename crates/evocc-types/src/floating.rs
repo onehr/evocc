@@ -4,7 +4,7 @@
 //! generic NaN selection. Neither API changes the process floating environment.
 
 use crate::FloatKind;
-use rustc_apfloat::ieee::{BFloat, Double, Half, Quad, Single};
+use rustc_apfloat::ieee::{BFloat, Double, Half, Quad, Single, X87DoubleExtended};
 use rustc_apfloat::{Float, FloatConvert, Round, Status};
 use std::cmp::Ordering;
 
@@ -48,6 +48,10 @@ macro_rules! with_format {
                 type $format = Quad;
                 $expression
             }
+            FloatKind::X87 => {
+                type $format = X87DoubleExtended;
+                $expression
+            }
         }
     };
 }
@@ -64,6 +68,7 @@ impl FloatBits {
             FloatKind::F32 => 32,
             FloatKind::F64 => 64,
             FloatKind::F128 => 128,
+            FloatKind::X87 => 80,
         };
         if width < 128 && bits >> width != 0 {
             return None;
@@ -105,6 +110,7 @@ impl FloatBits {
                 FloatKind::F32 => 22,
                 FloatKind::F64 => 51,
                 FloatKind::F128 => 111,
+                FloatKind::X87 => 62,
             }
     }
 
@@ -138,6 +144,9 @@ impl FloatBits {
     }
 
     pub fn target_convert_in(self, model: FpModel, kind: FloatKind) -> Option<Self> {
+        if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
+            return None;
+        }
         if kind == self.kind || self.is_finite() {
             return self.convert(kind);
         }
@@ -153,6 +162,7 @@ impl FloatBits {
             FloatKind::F32 => (31, 23, 0x7f800000),
             FloatKind::F64 => (63, 52, 0x7ff0000000000000),
             FloatKind::F128 => (127, 112, 0x7fff0000000000000000000000000000),
+            FloatKind::X87 => unreachable!("x87 has no target value conversion"),
         };
         let (source_sign, source_fraction, _) = layout(self.kind);
         let (sign, fraction, exponent) = layout(kind);
@@ -179,6 +189,7 @@ impl FloatBits {
             FloatKind::F32 => 31,
             FloatKind::F64 => 63,
             FloatKind::F128 => 127,
+            FloatKind::X87 => 79,
         };
         Self {
             bits: self.bits ^ (1u128 << sign),
@@ -211,7 +222,8 @@ impl FloatBits {
                 + FloatConvert<BFloat>
                 + FloatConvert<Single>
                 + FloatConvert<Double>
-                + FloatConvert<Quad>,
+                + FloatConvert<Quad>
+                + FloatConvert<X87DoubleExtended>,
         {
             with_format!(kind, T, {
                 let converted: rustc_apfloat::StatusAnd<T> = value.convert_r(ROUND, &mut false);

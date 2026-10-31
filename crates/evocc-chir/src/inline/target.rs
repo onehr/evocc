@@ -1,5 +1,30 @@
 use super::*;
 
+pub fn for_each_expression<'a>(
+    expression: &'a CHirExpr<'a>,
+    mut visit: impl FnMut(&'a CHirExpr<'a>),
+) {
+    inspect_ordered(
+        [Node::Expr(expression, false)],
+        &mut |_| {},
+        &mut visit,
+        true,
+    );
+}
+
+pub fn for_each_expression_in_declaration<'a>(
+    declaration: &'a CHirDecl<'a>,
+    mut visit_declaration: impl FnMut(&'a CHirDecl<'a>),
+    mut visit: impl FnMut(&'a CHirExpr<'a>),
+) {
+    inspect_ordered(
+        [Node::Decl(declaration)],
+        &mut visit_declaration,
+        &mut visit,
+        true,
+    );
+}
+
 impl<'a> Substitution<'a, '_> {
     pub(super) fn pointer_descriptor(
         &self,

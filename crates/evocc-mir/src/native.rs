@@ -157,6 +157,17 @@ pub fn compile_module_for_guard_attribution(
     Ok(format!("// UNVERIFIED_DIAGNOSTIC: NON_INSTALLABLE, NOT_PASS_ELIGIBLE\n{assembly}\n.section .note.evocc.unverified,\"\",%progbits\n.asciz \"UNVERIFIED_DIAGNOSTIC_NON_INSTALLABLE\"\n"))
 }
 
+fn unsupported(function: Option<&evocc_evoir::Function>, detail: &str) -> NativeStop {
+    NativeStop::Lowering(vec![Refusal {
+        function: function.map_or_else(String::new, |f| f.name.clone()),
+        block: function.and_then(|f| f.blocks.first()).map_or(0, |b| b.id),
+        index: 0,
+        code: "E4009",
+        name: "not-lowered: unsupported-form",
+        detail: detail.into(),
+    }])
+}
+
 fn compile_module_with_guard_control(
     target: Target,
     module: &Module,
@@ -168,16 +179,9 @@ fn compile_module_with_guard_control(
 ) -> Result<String, NativeStop> {
     // Linux-only features are the kernel profile's host-only facts.
     let admits = |feature| KERNEL.admits(target, feature);
-    let unsupported = |function: Option<&evocc_evoir::Function>, detail: &str| {
-        NativeStop::Lowering(vec![Refusal {
-            function: function.map_or_else(String::new, |f| f.name.clone()),
-            block: function.and_then(|f| f.blocks.first()).map_or(0, |b| b.id),
-            index: 0,
-            code: "E4009",
-            name: "not-lowered: unsupported-form",
-            detail: detail.into(),
-        }])
-    };
+    if target.isa() == crate::Isa::X86_64 {
+        crate::isa::x86_64::module::validate_options(options).map_err(NativeStop::Assembly)?;
+    }
     if (!admits(ProfileFeature::FunctionSections) && options.function_sections)
         || (!admits(ProfileFeature::DataSections) && options.data_sections)
     {
@@ -409,7 +413,12 @@ fn compile_module_with_guard_control(
         }
         functions.push(allocated);
     }
-    let assembly = crate::emit::emit_linked_module(target, &functions, module, relocation, options);
+    let assembly = if target.isa() == crate::Isa::X86_64 {
+        crate::isa::x86_64::module::emit(&functions, Some(module), options)
+            .map_err(NativeStop::Assembly)?
+    } else {
+        crate::emit::emit_linked_module(target, &functions, module, relocation, options)
+    };
     // Requested frame variants are part of the artifact identity; eligibility
     // and protected profiles may decline them for individual functions. With
     // every variant off the header is the one before revision 0.56.

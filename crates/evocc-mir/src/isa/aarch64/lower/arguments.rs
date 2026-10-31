@@ -165,7 +165,7 @@ impl EntryArguments {
         arg: &evocc_evoir::BlockArg,
         shape: RecordShape,
     ) {
-        if shape.size <= lowerer.abi.record_register_bytes || shape.simd_members().is_some() {
+        if shape.size <= lowerer.abi.record_register_bytes() || shape.simd_members().is_some() {
             let slot = lowerer.fresh(RegClass::Gpr64);
             self.prologue.push(MInst::FrameSlot {
                 dst: slot,

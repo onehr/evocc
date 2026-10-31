@@ -305,13 +305,17 @@ impl<'src, 'arena> Parser<'src, 'arena> {
     pub(super) fn parse_required_constant_conditional(
         &mut self,
     ) -> Option<&'arena CHirExpr<'arena>> {
-        self.parse_conditional()
+        let expression = self.parse_conditional()?;
+        self.refuse_x87_constant(expression);
+        Some(expression)
     }
 
     pub(super) fn parse_required_constant_assignment(
         &mut self,
     ) -> Option<&'arena CHirExpr<'arena>> {
-        self.parse_assignment()
+        let expression = self.parse_assignment()?;
+        self.refuse_x87_constant(expression);
+        Some(expression)
     }
 
     pub(super) fn validate_asm_goto_labels(&mut self, body: &CHirStmt<'_>) -> Option<()> {

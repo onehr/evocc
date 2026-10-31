@@ -214,9 +214,7 @@ pub fn mixes_half_formats_like_an_hfa(
         && floating_aggregate(types, target, ty, true).is_some()
 }
 
-/// The HFA class of `ty`. With `join_halves`, the two half formats count as
-/// one member type, as Clang counts them; a record that mixes them then has
-/// the kind `BF16`.
+/// `join_halves` counts binary16 and bfloat16 as one member type.
 fn floating_aggregate(
     types: &TypeInterner,
     target: &TargetDataLayout,
@@ -316,6 +314,7 @@ fn floating_aggregate(
                 FloatKind::F32 => 4,
                 FloatKind::F64 => 8,
                 FloatKind::F128 => 16,
+                FloatKind::X87 => return None,
             };
             let layout = target.layout_of(types, ty).ok()?;
             // AAPCS64 B.6/C.4 use member alignment before an adjustment of

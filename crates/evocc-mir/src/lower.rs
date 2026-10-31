@@ -13,6 +13,7 @@
 pub(crate) use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub(crate) mod blocks;
 pub(crate) use crate::isa::aarch64::lower::*;
+pub(crate) use crate::isa::target::LoweringAbi;
 mod instructions;
 mod integer_width;
 mod quad;
@@ -25,7 +26,7 @@ pub(crate) use evocc_evoir::{
 pub(crate) use evocc_types::{param_mark, EvoIRType, ParamMark, RecordShape};
 
 pub(crate) use crate::isa::aarch64::abi::{
-    general_bank, place, vector_bank, Aarch64Abi, ProfileFeature, KERNEL,
+    general_bank, place, vector_bank, ProfileFeature, KERNEL,
 };
 pub(crate) use crate::isa::aarch64::encodings;
 pub(crate) use crate::{
@@ -215,9 +216,12 @@ fn lower_module_with_guard_control(
 ) -> Result<MModule, Vec<Refusal>> {
     let _quad = crate::isa::riscv64::quad::scope(target);
     let mut refusals = Vec::new();
+    if target.isa() == crate::Isa::X86_64 {
+        crate::isa::x86_64::lower::scan(module)?;
+    }
     for function in &module.functions {
         scan_function(
-            (target, target.classifier_abi()),
+            (target, LoweringAbi::for_target(target)),
             module,
             function,
             anonymous_on_stack,
@@ -471,7 +475,7 @@ fn ordinary_types(types: &[EvoIRType]) -> Vec<&EvoIRType> {
 }
 
 fn scan_function(
-    (target, abi): (Target, &Aarch64Abi),
+    (target, abi): (Target, LoweringAbi),
     module: &Module,
     function: &Function,
     anonymous_on_stack: bool,
@@ -536,7 +540,7 @@ fn scan_function(
     // Section 10's `E4010` is "more than eight integer arguments on Darwin
     // (Linux lowers stack arguments, revision 0.10)": the ABI table's
     // `stack-arguments` fact. The Apple convention places them instead.
-    if plan.positions > abi.general_arguments() && !abi.facts.stack_arguments {
+    if plan.positions > abi.general_arguments() && !abi.facts().stack_arguments {
         report(
             E4010,
             entry_block,
@@ -644,7 +648,7 @@ fn scan_function(
 }
 
 fn scan_inst(
-    (target, abi): (Target, &Aarch64Abi),
+    (target, abi): (Target, LoweringAbi),
     module: &Module,
     anonymous_on_stack: bool,
     inst: &Inst,
@@ -909,7 +913,7 @@ fn scan_inst(
                 );
             }
             let positions = plan.positions;
-            if positions > abi.general_arguments() && !abi.facts.stack_arguments {
+            if positions > abi.general_arguments() && !abi.facts().stack_arguments {
                 report(
                     E4010,
                     block,
@@ -971,7 +975,7 @@ fn scan_inst(
                 report(E4010, block, index, format!("an indirect call: {detail}"));
             }
             let positions = plan.positions;
-            if positions > abi.general_arguments() && !abi.facts.stack_arguments {
+            if positions > abi.general_arguments() && !abi.facts().stack_arguments {
                 report(
                     E4010,
                     block,
@@ -1025,7 +1029,7 @@ fn unsupported_access(ty: &EvoIRType) -> Option<String> {
 
 pub(crate) struct Lowerer {
     /// The selected operating system's generated ABI table.
-    pub(crate) abi: &'static Aarch64Abi,
+    pub(crate) abi: LoweringAbi,
     pub(crate) ub_checks: UbCheckProfile,
     pub(crate) diagnostic_true_predicates: BTreeSet<u32>,
     pub(crate) dynamic_addresses: HashSet<u32>,
@@ -1830,7 +1834,7 @@ fn lower_function(
     let _ = entry;
 
     let mut lowerer = Lowerer {
-        abi: target.classifier_abi(),
+        abi: LoweringAbi::for_target(target),
         ub_checks,
         diagnostic_true_predicates,
         dynamic_addresses: dynamic_addresses(function),

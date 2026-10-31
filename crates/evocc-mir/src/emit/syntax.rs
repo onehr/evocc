@@ -9,7 +9,7 @@ impl Target {
     pub const fn symbol_prefix(self) -> &'static str {
         match self {
             Self::Darwin => "_",
-            Self::Linux | Self::LinuxRiscv64 => "",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => "",
         }
     }
 
@@ -17,7 +17,7 @@ impl Target {
     pub(super) const fn label_prefix(self) -> &'static str {
         match self {
             Self::Darwin => "L",
-            Self::Linux | Self::LinuxRiscv64 => ".L",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => ".L",
         }
     }
 
@@ -26,7 +26,7 @@ impl Target {
     /// ELF keeps `.ident` strings in a `.comment` section that survives into
     /// a linked image, so an image can be asked which compiler produced the
     /// code inside it. Mach-O has no counterpart, so Darwin emits none.
-    pub(super) const fn producer_ident(self) -> Option<&'static str> {
+    pub(crate) const fn producer_ident(self) -> Option<&'static str> {
         match self {
             Self::Darwin => None,
             Self::Linux => Some(concat!(
@@ -39,20 +39,25 @@ impl Target {
                 env!("CARGO_PKG_VERSION"),
                 " riscv64-unknown-linux-gnu\""
             )),
+            Self::LinuxX86_64 => Some(concat!(
+                ".ident \"EvoCC ",
+                env!("CARGO_PKG_VERSION"),
+                " x86_64-unknown-linux-gnu\""
+            )),
         }
     }
 
     pub(super) const fn text_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __TEXT,__text,regular,pure_instructions",
-            Self::Linux | Self::LinuxRiscv64 => ".text",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => ".text",
         }
     }
 
     pub(super) const fn data_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __DATA,__data",
-            Self::Linux | Self::LinuxRiscv64 => ".data",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => ".data",
         }
     }
 
@@ -61,7 +66,9 @@ impl Target {
             // __cstring can coalesce at embedded NULs; preserve the complete
             // object, including wide code units, in ordinary constant storage.
             Self::Darwin => ".section __TEXT,__const",
-            Self::Linux | Self::LinuxRiscv64 => ".section .rodata,\"a\",%progbits",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => {
+                ".section .rodata,\"a\",%progbits"
+            }
         }
     }
 
@@ -75,7 +82,7 @@ impl Target {
     pub(super) const fn bss_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __DATA,__bss,zerofill",
-            Self::Linux | Self::LinuxRiscv64 => ".bss",
+            Self::Linux | Self::LinuxRiscv64 | Self::LinuxX86_64 => ".bss",
         }
     }
 
@@ -84,7 +91,7 @@ impl Target {
     pub(super) const fn dword_directive(self) -> &'static str {
         match self {
             Self::Darwin | Self::Linux => ".xword",
-            Self::LinuxRiscv64 => ".quad",
+            Self::LinuxRiscv64 | Self::LinuxX86_64 => ".quad",
         }
     }
 
@@ -95,6 +102,7 @@ impl Target {
             Self::Darwin => "darwin-arm64",
             Self::Linux => "linux-aarch64",
             Self::LinuxRiscv64 => "linux-riscv64",
+            Self::LinuxX86_64 => "linux-x86_64",
         }
     }
 
@@ -105,6 +113,7 @@ impl Target {
             "darwin-arm64" | "darwin" => Some(Self::Darwin),
             "linux-aarch64" | "linux" => Some(Self::Linux),
             "linux-riscv64" => Some(Self::LinuxRiscv64),
+            "linux-x86_64" => Some(Self::LinuxX86_64),
             _ => None,
         }
     }
@@ -116,7 +125,7 @@ impl Target {
     pub(super) fn adrp_operand(self, symbol: &str, page: &str) -> String {
         match self {
             Self::Darwin => format!("{}{symbol}@{page}", self.symbol_prefix()),
-            Self::Linux => symbol.to_owned(),
+            Self::Linux | Self::LinuxX86_64 => symbol.to_owned(),
             Self::LinuxRiscv64 => unreachable!("RISC-V64 code spells its own relocations"),
         }
     }
@@ -124,7 +133,7 @@ impl Target {
     pub(super) fn pageoff_operand(self, symbol: &str) -> String {
         match self {
             Self::Darwin => format!("{}{symbol}@PAGEOFF", self.symbol_prefix()),
-            Self::Linux => format!(":lo12:{symbol}"),
+            Self::Linux | Self::LinuxX86_64 => format!(":lo12:{symbol}"),
             Self::LinuxRiscv64 => unreachable!("RISC-V64 code spells its own relocations"),
         }
     }

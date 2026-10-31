@@ -276,7 +276,7 @@ fn supported_target_is_accepted_for_frontend_modes() {
 #[test]
 fn unsupported_or_missing_target_fails_closed() {
     for args in [
-        vec!["--target=x86_64-unknown-linux-gnu", "-E", "/dev/stdin"],
+        vec!["--target=i686-unknown-linux-gnu", "-E", "/dev/stdin"],
         vec!["-E", "--target", "arm64-apple-darwin", "/dev/stdin"],
         vec!["-E", "--target="],
         vec!["-E", "--target"],

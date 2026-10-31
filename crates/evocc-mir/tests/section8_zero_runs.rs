@@ -156,6 +156,7 @@ fn an_all_zero_initialized_global_is_emitted_in_the_zero_filled_section() {
             Target::Darwin => (".section __DATA,__bss,zerofill", "_"),
             Target::Linux => (".bss", ""),
             Target::LinuxRiscv64 => unreachable!("the loop names the AArch64 targets"),
+            Target::LinuxX86_64 => (".bss", ""),
         };
         let label = format!("{prefix}blank");
         let metadata = if target == Target::Linux {
@@ -181,6 +182,7 @@ fn an_all_zero_initialized_global_is_emitted_in_the_zero_filled_section() {
             Target::Darwin => ".section __TEXT,__text,regular,pure_instructions",
             Target::Linux => ".text",
             Target::LinuxRiscv64 => unreachable!("the loop names the AArch64 targets"),
+            Target::LinuxX86_64 => ".text",
         };
         let tail = &text[text.find(".zero 4096").expect("the fill")..];
         assert!(
@@ -203,6 +205,7 @@ fn an_internal_zero_filled_global_keeps_its_local_symbol() {
             Target::Darwin => "_hidden",
             Target::Linux => "hidden",
             Target::LinuxRiscv64 => unreachable!("the loop names the AArch64 targets"),
+            Target::LinuxX86_64 => "hidden",
         };
         let metadata = if target == Target::Linux {
             format!(".type {label}, %object\n")
