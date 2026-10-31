@@ -192,6 +192,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "evocc-replay"
+version = "0.0.0"
+dependencies = [
+ "evocc-proof",
+]
+
+[[package]]
 name = "evocc-types"
 version = "0.0.0"
 dependencies = [

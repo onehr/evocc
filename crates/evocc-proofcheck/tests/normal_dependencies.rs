@@ -5,12 +5,17 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+/// The generic replay crate may depend on the certificate format crate and on
+/// nothing else: no producer, no language and no external crate.
+const REPLAY_CLOSURE: [&str; 2] = ["evocc-replay", "evocc-proof"];
+
 fn violations<'a>(package: &str, dependencies: &'a BTreeSet<String>) -> Vec<&'a str> {
     dependencies
         .iter()
         .filter_map(|name| {
-            let excluded =
-                name == "evocc-egraph" || (package == "evocc-proofcheck" && name == "evocc-eqopt");
+            let excluded = name == "evocc-egraph"
+                || (package == "evocc-proofcheck" && name == "evocc-eqopt")
+                || (package == "evocc-replay" && !REPLAY_CLOSURE.contains(&name.as_str()));
             excluded.then_some(name.as_str())
         })
         .collect()
@@ -19,7 +24,7 @@ fn violations<'a>(package: &str, dependencies: &'a BTreeSet<String>) -> Vec<&'a 
 #[test]
 fn production_dependency_closures_exclude_the_untrusted_optimizer() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for package in ["evocc-proofcheck", "evocc-evoir"] {
+    for package in ["evocc-proofcheck", "evocc-evoir", "evocc-replay"] {
         // Cargo resolves features, renamed dependencies and target sections.
         // `tree` only reads the graph; it starts no nested compilation. All
         // targets and features count, not only the test host's configuration.
@@ -55,10 +60,12 @@ fn production_dependency_closures_exclude_the_untrusted_optimizer() {
             .map(str::to_owned)
             .collect();
         assert!(dependencies.contains(package), "missing graph root: {text}");
-        assert!(
-            dependencies.contains("evocc-types"),
-            "incomplete graph: {text}"
-        );
+        let sentinel = if package == "evocc-replay" {
+            "evocc-proof"
+        } else {
+            "evocc-types"
+        };
+        assert!(dependencies.contains(sentinel), "incomplete graph: {text}");
         assert!(
             violations(package, &dependencies).is_empty(),
             "{package} production closure: {text}"
@@ -83,4 +90,22 @@ fn a_forbidden_transitive_package_is_not_hidden_by_allowed_intermediates() {
         ["evocc-egraph", "evocc-eqopt"]
     );
     assert_eq!(violations("evocc-evoir", &closure), ["evocc-egraph"]);
+    assert_eq!(
+        violations("evocc-replay", &closure),
+        [
+            "evocc-egraph",
+            "evocc-eqopt",
+            "evocc-proofcheck",
+            "evocc-types"
+        ]
+    );
+}
+
+#[test]
+fn the_replay_crate_admits_no_external_package() {
+    let closure = ["evocc-replay", "evocc-proof", "rustc_apfloat"]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    assert_eq!(violations("evocc-replay", &closure), ["rustc_apfloat"]);
 }

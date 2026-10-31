@@ -28,6 +28,7 @@ members = [
     "crates/evocc-proof",
     "crates/evocc-proofcheck",
     "crates/evocc-randgate",
+    "crates/evocc-replay",
     "crates/evocc-parser",
     "crates/evocc-lower",
     "crates/evocc-policy",
