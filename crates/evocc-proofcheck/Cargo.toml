@@ -20,6 +20,7 @@ path = "src/bin/evo-facts-vectors.rs"
 [dependencies]
 evocc-evoir = { path = "../evocc-evoir" }
 evocc-proof = { path = "../evocc-proof" }
+evocc-replay = { path = "../evocc-replay" }
 
 [dev-dependencies]
 evocc-chir = { path = "../evocc-chir" }

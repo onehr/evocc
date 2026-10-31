@@ -8,13 +8,8 @@ use std::collections::{HashMap, HashSet};
 use evocc_evoir::{inst_results, BlockId, CmpOp, EvoIRType, Function, Inst, Module, Value};
 use evocc_proof::{EvpRegionId, EvpSeed, EvpSeedOrigin};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct EligibleRegion {
-    pub(crate) id: EvpRegionId,
-    pub(crate) root_value: u32,
-    pub(crate) witnesses: Vec<EvpRegionId>,
-    pub(crate) seeds: Vec<EvpSeed>,
-}
+/// A region that a certificate may claim: the identity, witnesses and seeds that Section 8.7 derives.
+pub(crate) use evocc_replay::Manifest as EligibleRegion;
 
 #[derive(Clone, Copy)]
 struct Definition {

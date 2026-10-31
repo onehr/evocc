@@ -176,6 +176,7 @@ dependencies = [
  "evocc-parser",
  "evocc-proof",
  "evocc-randgate",
+ "evocc-replay",
  "evocc-types",
 ]
 
