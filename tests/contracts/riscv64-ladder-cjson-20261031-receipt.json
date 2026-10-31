@@ -1,0 +1,168 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "cjson",
+ "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261031T035139Z",
+ "target": "riscv64-unknown-linux-gnu",
+ "pin": "v1.7.19 (2025-09-09, github.com/DaveGamble/cJSON)",
+ "url": "https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz",
+ "tarballSha256": "7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "fd0d53ac4d0e021f0f99fcf2ef0dd0ddccd2d9591b4c99bd22bf260e197a306d",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "f2670a67668c8033ff5dfb4157df2c72d35b8037",
+  "dirtyTree": false,
+  "driver": "evocc --target=riscv64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-riscv64-probe:20261028",
+   "digest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-riscv64-unknown-linux-gnu.json",
+   "contractSha256": "0ce2e0c7d54d4cd8a9a95c095b39a82a7a0a16eb44bbbee18ea0e3e41bbcb7e2",
+   "headers": 1466,
+   "imageDigest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/arm64",
+   "--network none",
+   "--cpus 2",
+   "--memory 4G",
+   "--cap-add CAP_SYS_ADMIN"
+  ],
+  "root": "tools/ladder/riscv64_root/environment.sh",
+  "shims": []
+ },
+ "commands": {
+  "prepare": "",
+  "build": "(\nset -e\nmake CC=\"$CC -std=c89\" all\nmkdir -p tests/evocc-full\n$CC -std=c89 -O2 -c tests/unity/src/unity.c -o tests/evocc-full/unity.o\nfor test in parse_examples parse_number parse_hex4 parse_string parse_array parse_object parse_value print_string print_number print_array print_object print_value misc_tests parse_with_opts compare_tests cjson_add readme_examples minify_tests json_patch_tests old_utils_tests misc_utils_tests; do\n  $CC -std=c89 -O2 -c tests/$test.c -o tests/evocc-full/$test.o\ndone\nfor test in cjson_add compare_tests minify_tests old_utils_tests misc_utils_tests; do\n  $CC -DCJSON_TESTS_COMMON_H -include ./cJSON.h -include stdbool.h -include string.h tests/$test.c tests/unity/src/unity.c cJSON.o cJSON_Utils.o -lm -o tests/$test\ndone\nfor test in parse_examples parse_number parse_hex4 parse_string parse_array parse_object parse_value print_string print_number print_array print_object print_value misc_tests parse_with_opts compare_tests cjson_add readme_examples minify_tests json_patch_tests old_utils_tests misc_utils_tests; do\n  $CC tests/evocc-full/$test.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/$test\ndone\n)\n",
+  "test": "(\nset -e\nmake CC=\"$CC -std=c89\" test\nfor test in cjson_add compare_tests minify_tests old_utils_tests misc_utils_tests; do\n  ./tests/$test\ndone\ncd tests\nfor test in parse_examples parse_number parse_hex4 parse_string parse_array parse_object parse_value print_string print_number print_array print_object print_value misc_tests parse_with_opts compare_tests cjson_add readme_examples minify_tests json_patch_tests old_utils_tests misc_utils_tests; do\n  ./evocc-full/$test\ndone\n)\n"
+ },
+ "units": {
+  "compileCommands": 53,
+  "sources": 36,
+  "files": [
+   "cJSON.c",
+   "cJSON_Utils.c",
+   "test.c",
+   "tests/cjson_add.c",
+   "tests/compare_tests.c",
+   "tests/json_patch_tests.c",
+   "tests/minify_tests.c",
+   "tests/misc_tests.c",
+   "tests/misc_utils_tests.c",
+   "tests/old_utils_tests.c",
+   "tests/parse_array.c",
+   "tests/parse_examples.c",
+   "tests/parse_hex4.c",
+   "tests/parse_number.c",
+   "tests/parse_object.c",
+   "tests/parse_string.c",
+   "tests/parse_value.c",
+   "tests/parse_with_opts.c",
+   "tests/print_array.c",
+   "tests/print_number.c",
+   "tests/print_object.c",
+   "tests/print_string.c",
+   "tests/print_value.c",
+   "tests/readme_examples.c",
+   "tests/unity/src/unity.c"
+  ]
+ },
+ "audit": {
+  "units": 36,
+  "status": "0",
+  "totals": {
+   "objects": 36,
+   "instructions": 533863,
+   "compressed_instructions": 0,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 36
+   },
+   "arch": [
+    "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0"
+   ],
+   "failed_commands": 0,
+   "identical_to_build": 22,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 36 objects, 533863 instructions, 0 offenses, producers {'evocc': 36}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "7",
+   "test-status": "0",
+   "test-seconds": "1"
+  },
+  "seconds": 9,
+  "tools": [
+   "evocc 0.1.0 (f2670a67668c 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "841e706e48898d702c14ee4d639556d68e5dc2c91f65d43af6f0fb94ca4293a3",
+   "test.log": "d939c6e9578e7d4147d3fe1f7d0facc0e8bf4182e03ea9b72b994a44c360a204"
+  },
+  "suite": {
+   "unityPrograms": 26,
+   "unityTests": 216,
+   "unityFailures": 0,
+   "unityIgnored": 1
+  },
+  "buildTail": "nity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/misc_tests\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/parse_with_opts.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/parse_with_opts\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/compare_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/compare_tests\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/cjson_add.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/cjson_add\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/readme_examples.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/readme_examples\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/minify_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/minify_tests\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/json_patch_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/json_patch_tests\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/old_utils_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/old_utils_tests\n+ riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d tests/evocc-full/misc_utils_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/misc_utils_tests\n",
+  "testTail": "Testing \"5\"\nOK\n[{\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/baz\",\n\t\t\"value\":\t\"boo\"\n\t}]\ngenerated patch: OK\nTesting \"6\"\nOK\n[{\n\t\t\"op\":\t\"remove\",\n\t\t\"path\":\t\"/foo/waldo\"\n\t}, {\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/qux/thud\",\n\t\t\"value\":\t\"fred\"\n\t}]\ngenerated patch: OK\nTesting \"7\"\nOK\n[{\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/1\",\n\t\t\"value\":\t\"cows\"\n\t}, {\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/2\",\n\t\t\"value\":\t\"eat\"\n\t}, {\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/3\",\n\t\t\"value\":\t\"grass\"\n\t}]\ngenerated patch: OK\nTesting \"8\"\nOK\nTesting \"9\"\nOK\nTesting \"10\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/child\",\n\t\t\"value\":\t{\n\t\t\t\"grandchild\":\t{\n\t\t\t}\n\t\t}\n\t}]\ngenerated patch: OK\nTesting \"11\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/baz\",\n\t\t\"value\":\t\"qux\"\n\t}]\ngenerated patch: OK\nTesting \"12\"\nOK\nTesting \"13\"\nOK\nTesting \"14\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/foo/-\",\n\t\t\"value\":\t[\"abc\", \"def\"]\n\t}]\ngenerated patch: OK\nTesting \"15\"\nOK\ntests/json_patch_tests.c:240:cjson_utils_should_pass_json_patch_test_cjson_utils_tests:PASS\n\n-----------------------\n3 Tests 0 Failures 0 Ignored \nOK\ntests/old_utils_tests.c:218:json_pointer_tests:PASS\nJSON Pointer construct\ntests/old_utils_tests.c:219:misc_tests:PASS\ntests/old_utils_tests.c:220:sort_tests:PASS\nJSON Merge Patch tests\ntests/old_utils_tests.c:221:merge_tests:PASS\ntests/old_utils_tests.c:222:generate_merge_tests:PASS\n\n-----------------------\n5 Tests 0 Failures 0 Ignored \nOK\ntests/misc_utils_tests.c:77:cjson_utils_functions_shouldnt_crash_with_null_pointers:PASS\n\n-----------------------\n1 Tests 0 Failures 0 Ignored \nOK\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=riscv64-unknown-linux-gnu",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "7",
+   "test-status": "0",
+   "test-seconds": "0"
+  },
+  "seconds": 9,
+  "tools": [
+   "evocc 0.1.0 (f2670a67668c 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "ee67b374ef17b285a2d2c1e52d083e52ca3fa13a0b6deaca1b4d9b598f9018db",
+   "test.log": "d939c6e9578e7d4147d3fe1f7d0facc0e8bf4182e03ea9b72b994a44c360a204"
+  },
+  "suite": {
+   "unityPrograms": 26,
+   "unityTests": 216,
+   "unityFailures": 0,
+   "unityIgnored": 1
+  },
+  "buildTail": "arget=riscv64-unknown-linux-gnu tests/evocc-full/misc_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/misc_tests\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/parse_with_opts.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/parse_with_opts\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/compare_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/compare_tests\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/cjson_add.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/cjson_add\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/readme_examples.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/readme_examples\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/minify_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/minify_tests\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/json_patch_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/json_patch_tests\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/old_utils_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/old_utils_tests\n+ evocc --target=riscv64-unknown-linux-gnu tests/evocc-full/misc_utils_tests.o tests/evocc-full/unity.o libcjson_utils.a libcjson.a -lm -o tests/evocc-full/misc_utils_tests\n",
+  "testTail": "Testing \"5\"\nOK\n[{\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/baz\",\n\t\t\"value\":\t\"boo\"\n\t}]\ngenerated patch: OK\nTesting \"6\"\nOK\n[{\n\t\t\"op\":\t\"remove\",\n\t\t\"path\":\t\"/foo/waldo\"\n\t}, {\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/qux/thud\",\n\t\t\"value\":\t\"fred\"\n\t}]\ngenerated patch: OK\nTesting \"7\"\nOK\n[{\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/1\",\n\t\t\"value\":\t\"cows\"\n\t}, {\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/2\",\n\t\t\"value\":\t\"eat\"\n\t}, {\n\t\t\"op\":\t\"replace\",\n\t\t\"path\":\t\"/foo/3\",\n\t\t\"value\":\t\"grass\"\n\t}]\ngenerated patch: OK\nTesting \"8\"\nOK\nTesting \"9\"\nOK\nTesting \"10\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/child\",\n\t\t\"value\":\t{\n\t\t\t\"grandchild\":\t{\n\t\t\t}\n\t\t}\n\t}]\ngenerated patch: OK\nTesting \"11\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/baz\",\n\t\t\"value\":\t\"qux\"\n\t}]\ngenerated patch: OK\nTesting \"12\"\nOK\nTesting \"13\"\nOK\nTesting \"14\"\nOK\n[{\n\t\t\"op\":\t\"add\",\n\t\t\"path\":\t\"/foo/-\",\n\t\t\"value\":\t[\"abc\", \"def\"]\n\t}]\ngenerated patch: OK\nTesting \"15\"\nOK\ntests/json_patch_tests.c:240:cjson_utils_should_pass_json_patch_test_cjson_utils_tests:PASS\n\n-----------------------\n3 Tests 0 Failures 0 Ignored \nOK\ntests/old_utils_tests.c:218:json_pointer_tests:PASS\nJSON Pointer construct\ntests/old_utils_tests.c:219:misc_tests:PASS\ntests/old_utils_tests.c:220:sort_tests:PASS\nJSON Merge Patch tests\ntests/old_utils_tests.c:221:merge_tests:PASS\ntests/old_utils_tests.c:222:generate_merge_tests:PASS\n\n-----------------------\n5 Tests 0 Failures 0 Ignored \nOK\ntests/misc_utils_tests.c:77:cjson_utils_functions_shouldnt_crash_with_null_pointers:PASS\n\n-----------------------\n1 Tests 0 Failures 0 Ignored \nOK\n",
+  "containerStderr": ""
+ },
+ "harness": [],
+ "notes": [
+  "the release Makefile builds both libraries, shared and static, with -fPIC and -Werror; make test builds cJSON_test from cJSON.c and test.c and runs it",
+  "the 21 programs of the pinned CMake selection and Unity are compiled by the compiler under test, and the five public-API programs are linked from the installed objects"
+ ],
+ "passed": true,
+ "summaryLine": "cjson: 36 units by EvoCC in a passing direct build for riscv64-unknown-linux-gnu; 36 objects audited, 0 offenses"
+}

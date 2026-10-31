@@ -1,0 +1,159 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "zlib",
+ "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261031T035128Z",
+ "target": "riscv64-unknown-linux-gnu",
+ "pin": "1.3.2 (2026-02-17, zlib.net)",
+ "url": "https://zlib.net/zlib-1.3.2.tar.gz",
+ "tarballSha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "fd0d53ac4d0e021f0f99fcf2ef0dd0ddccd2d9591b4c99bd22bf260e197a306d",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "f2670a67668c8033ff5dfb4157df2c72d35b8037",
+  "dirtyTree": false,
+  "driver": "evocc --target=riscv64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-riscv64-probe:20261028",
+   "digest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-riscv64-unknown-linux-gnu.json",
+   "contractSha256": "0ce2e0c7d54d4cd8a9a95c095b39a82a7a0a16eb44bbbee18ea0e3e41bbcb7e2",
+   "headers": 1466,
+   "imageDigest": "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/arm64",
+   "--network none",
+   "--cpus 2",
+   "--memory 4G",
+   "--cap-add CAP_SYS_ADMIN"
+  ],
+  "root": "tools/ladder/riscv64_root/environment.sh",
+  "shims": []
+ },
+ "commands": {
+  "prepare": "",
+  "build": "CC=\"$CC\" ./configure && make -j2",
+  "test": "make test"
+ },
+ "units": {
+  "compileCommands": 23,
+  "sources": 19,
+  "files": [
+   "adler32.c",
+   "compress.c",
+   "crc32.c",
+   "deflate.c",
+   "gzclose.c",
+   "gzlib.c",
+   "gzread.c",
+   "gzwrite.c",
+   "infback.c",
+   "inffast.c",
+   "inflate.c",
+   "inftrees.c",
+   "test/example.c",
+   "test/minigzip.c",
+   "trees.c",
+   "uncompr.c",
+   "zutil.c"
+  ]
+ },
+ "audit": {
+  "units": 19,
+  "status": "0",
+  "totals": {
+   "objects": 19,
+   "instructions": 81854,
+   "compressed_instructions": 0,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 19
+   },
+   "arch": [
+    "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0"
+   ],
+   "failed_commands": 0,
+   "identical_to_build": 19,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 19 objects, 81854 instructions, 0 offenses, producers {'evocc': 19}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "2",
+   "test-status": "0",
+   "test-seconds": "0"
+  },
+  "seconds": 3,
+  "tools": [
+   "evocc 0.1.0 (f2670a67668c 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "3dc7c57851c109bfc82587486e535384a0f7f790f7209c5c6d97089aa73c0f5d",
+   "test.log": "b532e1571e90f288fb648d458edfcd2e0105c683cf16894b106cbe994619740a"
+  },
+  "suite": {
+   "markers": [
+    "zlib test OK",
+    "zlib 64-bit test OK"
+   ]
+  },
+  "buildTail": " -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -I. -D_FILE_OFFSET_BITS=64 -c -o minigzip64.o test/minigzip.c\nar rc libz.a adler32.o crc32.o deflate.o infback.o inffast.o inflate.o inftrees.o trees.o zutil.o compress.o uncompr.o gzclose.o gzlib.o gzread.o gzwrite.o \nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o example example.o -L. libz.a\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o minigzip minigzip.o -L. libz.a\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -shared -Wl,-soname,libz.so.1,--version-script,zlib.map -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o libz.so.1.3.2 adler32.lo crc32.lo deflate.lo infback.lo inffast.lo inflate.lo inftrees.lo trees.lo zutil.lo compress.lo uncompr.lo gzclose.lo gzlib.lo gzread.lo gzwrite.lo  -lc \nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o example64 example64.o -L. libz.a\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o minigzip64 minigzip64.o -L. libz.a\nrm -f libz.so libz.so.1\nln -s libz.so.1.3.2 libz.so\nln -s libz.so.1.3.2 libz.so.1\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o examplesh example.o  -L. libz.so.1.3.2\nriscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o minigzipsh minigzip.o  -L. libz.so.1.3.2\n",
+  "testTail": "hello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib shared test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib 64-bit test OK ***\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=riscv64-unknown-linux-gnu",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "1",
+   "test-status": "0",
+   "test-seconds": "0"
+  },
+  "seconds": 3,
+  "tools": [
+   "evocc 0.1.0 (f2670a67668c 2026-10-31)",
+   "riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "qemu-riscv64 version 10.0.11 (Debian 1:10.0.11+ds-0+deb13u1)",
+   "Linux aarch64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "6c85c4d288f2bc7b6d0f20ca566f64afa261289380bdee367cf0df905cb37781",
+   "test.log": "d6d6af28195d081af9662d70753b877a316223da75b47e000f5fc7a628c25962"
+  },
+  "suite": {
+   "markers": [
+    "zlib test OK",
+    "zlib 64-bit test OK"
+   ]
+  },
+  "buildTail": "c -o compress.o compress.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -c -o uncompr.o uncompr.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -c -o gzclose.o gzclose.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -c -o gzlib.o gzlib.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -c -o gzread.o gzread.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -c -o gzwrite.o gzwrite.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -I. -c -o minigzip.o test/minigzip.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -I. -D_FILE_OFFSET_BITS=64 -c -o example64.o test/example.c\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -I. -D_FILE_OFFSET_BITS=64 -c -o minigzip64.o test/minigzip.c\nar rc libz.a adler32.o crc32.o deflate.o infback.o inffast.o inflate.o inftrees.o trees.o zutil.o compress.o uncompr.o gzclose.o gzlib.o gzread.o gzwrite.o \nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o example example.o -L. libz.a\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o minigzip minigzip.o -L. libz.a\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o example64 example64.o -L. libz.a\nevocc --target=riscv64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o minigzip64 minigzip64.o -L. libz.a\nmake: warning:  Clock skew detected.  Your build may be incomplete.\n",
+  "testTail": "make: Warning: File 'example' has modification time 0.38 s in the future\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib 64-bit test OK ***\nmake: warning:  Clock skew detected.  Your build may be incomplete.\n",
+  "containerStderr": ""
+ },
+ "harness": [],
+ "notes": [
+  "the subject's own configure and make, with the flags that configure chooses for this compiler; make test runs example and minigzip, static and with 64-bit offsets"
+ ],
+ "passed": true,
+ "summaryLine": "zlib: 19 units by EvoCC in a passing direct build for riscv64-unknown-linux-gnu; 19 objects audited, 0 offenses"
+}
