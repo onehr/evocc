@@ -12,6 +12,12 @@ _spec.loader.exec_module(ladder)
 
 TCL_URL = 'https://downloads.sourceforge.net/project/tcl/Tcl/8.6.16/tcl8.6.16-src.tar.gz'
 TCL_SHA256 = '91cb8fa61771c63c262efb553059b7c7ad6757afa5857af6265e4b0bdc2a14a5'
+ZLIB_SHA256 = 'bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16'
+TEST = ('(cp -a . /tmp/sqlite-test && chown -R nobody:nogroup /tmp/sqlite-test && '
+        'cd /tmp/sqlite-test && runuser -u nobody -- '
+        './testfixture test/testrunner.tcl --jobs 2 veryquick; '
+        'runner_status=$?; python3 /opt/ladder/sqlite_fixture.py '
+        '--test-verdict /tmp/sqlite-test/testrunner.db "$runner_status")')
 SQLITE = ladder.Subject(
     name='sqlite', rung='E12', pin='3.53.4 public source + testfixture',
     tree='sqlite-src-3530400', url='https://www.sqlite.org/2026/sqlite-src-3530400.zip',
@@ -27,6 +33,29 @@ SQLITE = ladder.Subject(
           'runner_status=$?; python3 /work/sqlite/sqlite_fixture.py '
           '--test-verdict /tmp/sqlite-test/testrunner.db "$runner_status")'),
     test_objects=('fixture-objects/085-sqlite3.o',),
+    direct=ladder.Direct(
+        # Tcl and zlib are dependencies of the harness, built by the reference compiler for RISC-V64.
+        prepare=('(cd /work/harness/tcl8.6.16/unix && ./configure --prefix=/work/harness/tcl --disable-shared '
+                 'CC=riscv64-linux-gnu-gcc-14 && make -j2 binaries libraries && '
+                 'make install-binaries install-libraries install-headers) && '
+                 '(cd /work/harness/zlib-1.3.2 && CC=riscv64-linux-gnu-gcc-14 ./configure '
+                 '--prefix=/work/harness/zlib --static && make -j2 && make install)'),
+        build=('./configure CC="$CC" CFLAGS="-g -O2 -I/work/harness/zlib/include" '
+               '--with-tcl=/work/harness/tcl/lib --disable-shared LDFLAGS="-L/work/harness/zlib/lib" && '
+               'make -j2 testfixture'),
+        test=TEST,
+        archives=(ladder.Archive('sqlite/tcl8.6.16-src.tar.gz', TCL_SHA256, 'tcl8.6.16', harness=True),
+                  ladder.Archive('zlib/zlib-1.3.2.tar.gz', ZLIB_SHA256, 'zlib-1.3.2', harness=True)),
+        cpus=4, memory='8G', audit_prefix='. ./.tclenv.sh',
+        harness=({'name': 'Tcl 8.6.16', 'sha256': TCL_SHA256, 'role': 'the library of testfixture and the '
+                  'tclsh of the code generation', 'builtBy': 'reference GCC'},
+                 {'name': 'zlib 1.3.2', 'sha256': ZLIB_SHA256, 'role': 'the zipfile extension of testfixture',
+                  'builtBy': 'reference GCC'}),
+        notes=('The public veryquick permutation through upstream testrunner.tcl, run as nobody on a copy '
+               'of the built tree, as in the AArch64 rung; the verdict reads upstream testrunner.db.',
+               'The default CFLAGS of configure, -g -O2, reach the compiler; zlib comes from the harness '
+               'prefix because the image has no RISC-V zlib.'),
+    ),
     notes=(
         'Official canonical source of the roadmap release; the autoconf archive omits the Tcl tests.',
         'Public veryquick permutation through upstream testrunner.tcl, not TH3 or the multi-configuration release suite. '
@@ -60,5 +89,6 @@ def prepare_tcl():
 
 
 if __name__ == '__main__':
-    prepare_tcl()
+    if not ladder.selects_riscv64():
+        prepare_tcl()
     sys.exit(ladder.main(SQLITE))

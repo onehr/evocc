@@ -25,6 +25,26 @@ LUA = ladder.Subject(
           'export LD_LIBRARY_PATH=/tmp/lua-readline; '
           f'cd ../{TEST_TREE} && : | ../lua-5.5.1/src/lua all.lua > ../lua-tests.out 2>&1; '
           's=$?; cat ../lua-tests.out; test "$s" = 0 && grep -q "final OK" ../lua-tests.out)'),
+    direct=ladder.Direct(
+        build=('(make linux CC="$CC -std=gnu99" -j2 && make -C ../' + TEST_TREE + '/libs CC="$CC" '
+               'LUA_DIR=../../lua-5.5.1/src)'),
+        test=('(ln -sf lua-5.5.1/src/lua ../lua && cd ../' + TEST_TREE + ' && : | ../lua-5.5.1/src/lua '
+              'all.lua > ../lua-tests.out 2>&1; s=$?; cat ../lua-tests.out; '
+              'test "$s" = 0 && grep -q "final OK" ../lua-tests.out)'),
+        archives=(ladder.Archive('lua/lua-5.5.1-tests.tar.gz', TEST_SHA256, TEST_TREE),),
+        shims=('errno', 'readline'),
+        notes=('The unmodified public all.lua with the build of the release Makefile; the five dlopen '
+               'helper libraries are built by the compiler under test.',
+               'qemu-user has no clone3, which leaves errno at ENOSYS after system and popen and fails '
+               'files.lua; the errno shim of the container root restores it, for both compilers.',
+               'The container has no RISC-V libreadline; a stand-in with the two symbols of lua.c is '
+               'the library that the REPL test opens.',
+               'Standard input is an empty pipe, as in the AArch64 rung.'),
+        harness=({'name': 'libreadline.so', 'role': 'stand-in for the REPL test of main.lua',
+                  'source': 'tools/ladder/riscv64_root/readline_shim.c', 'builtBy': 'reference GCC'},
+                 {'name': 'libqemu-errno.so', 'role': 'restores errno after system and popen under qemu-user',
+                  'source': 'tools/ladder/riscv64_root/errno_shim.c', 'builtBy': 'reference GCC'}),
+    ),
     notes=('Unmodified public all.lua, no _U, _soft or _port overrides; optional internal T module not built.',
            'Expose the sealed runtime libreadline.so.8 under its development dlopen name libreadline.so; '
            'otherwise the upstream -E REPL check fails even with GCC.',
@@ -46,5 +66,6 @@ def prepare_tests():
 
 
 if __name__ == '__main__':
-    prepare_tests()
+    if not ladder.selects_riscv64():
+        prepare_tests()
     sys.exit(ladder.main(LUA))
