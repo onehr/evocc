@@ -398,6 +398,15 @@ fn memory_c_runs_with_dynamic_frames_atomics_and_fences() {
                 0,
             ),
             (
+                "aligned",
+                &[],
+                "long probe(void *p, unsigned long mask) { return ((unsigned long)p & mask) == 0; }\n\
+                 long keep(long a, long b, long c) { return a + b + c; }\n\
+                 long frame(void) { _Alignas(64) char a[64]; _Alignas(32) long b = 5; long c = keep(1, 2, 3); a[0] = 7; return probe(a, 63) && probe(&b, 31) && b == 5 && a[0] == 7 && c == 6; }\n\
+                 int main(void) { return frame() ? 0 : 1; }\n",
+                0,
+            ),
+            (
                 "fence",
                 &[],
                 "int flag; int main(void) { flag = 1; __sync_synchronize(); __asm__ volatile(\"\" ::: \"memory\"); return flag == 1 ? 0 : 1; }\n",
@@ -586,5 +595,18 @@ fn unwind_tables_let_glibc_walk_through_evocc_frames() {
     run_programs(
         "unwind",
         &[("backtrace", &["-fasynchronous-unwind-tables"], program, 0)],
+    );
+}
+
+#[test]
+fn a_dynamic_frame_with_an_over_aligned_object_is_refused() {
+    let source = "int f(int n) { _Alignas(64) char fixed[64]; char *p = __builtin_alloca(n); p[0] = 1; fixed[0] = p[0]; return fixed[0]; }\n";
+    let output = run(&[TARGET, "--emit=asm", "/dev/stdin"], source);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("dynamic frame with an over-aligned object"),
+        "{output:?}"
     );
 }
