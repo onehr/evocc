@@ -599,6 +599,11 @@ sysroot of the probe image is exported by `tools/export-sysroot.sh --target
 riscv64-unknown-linux-gnu` into `sysroot/riscv64-unknown-linux-gnu`. Its
 contract is `contracts/sysroot-riscv64-unknown-linux-gnu.json`.
 
+The `cc` command line takes `-g` and `-gdwarf-4` as options with no effect. It
+warns once. `-w` silences the warning, and `-Werror` makes it an error. The
+assembly has no debug information. The development interface (`--emit=`)
+refuses both options.
+
 ## 5. Testing
 
 ### 5.1 Environment measured on this host (2026-10-28)
@@ -690,7 +695,62 @@ declared cross configuration; never pass a foreign executable to the shell.
 
 R07e requires the original test suites to pass, not merely named refusals.
 Preserve any failure, reduce it and repair it; no smaller substitute corpus
-closes R07e. No RISC-V corpus has run with EvoCC in this design.
+closes R07e.
+
+The lane of each subject takes `--target riscv64-unknown-linux-gnu`. Without the
+option, the lane is the AArch64 rung that it was.
+
+```sh
+python3 tools/ladder/e0.py --suite ctest --target riscv64-unknown-linux-gnu
+python3 tools/ladder/zlib.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/cjson.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/lua.py --target riscv64-unknown-linux-gnu
+python3 tools/ladder/sqlite.py --target riscv64-unknown-linux-gnu
+```
+
+The lane builds the subject twice. Each build runs in a container of the probe
+image with no network:
+
+- EvoCC is the Linux ARM64 build of this tree. The lane builds it with `cargo
+  build --release --offline --target aarch64-unknown-linux-musl -p evocc` and
+  links it with `rust-lld`. It runs where the build runs. The assembler and the
+  linker are the GCC 14 of the image.
+- `qemu-riscv64` is the `binfmt_misc` handler of RISC-V ELF files. A configure
+  probe, a recipe or a test that starts a program it built runs the program in
+  the emulator. The host shell never starts one.
+- The subject's own configure and make run with
+  `CC="evocc --target=riscv64-unknown-linux-gnu"` and the flags that the subject
+  chooses. The first build uses `riscv64-linux-gnu-gcc-14 -march=rv64gc
+  -mabi=lp64d` as the reference. A suite that fails there fails for the
+  environment.
+
+The lane downloads nothing. It reads the archives that earlier AArch64 runs
+fetched into `.build/ladder/` and checks each against its pinned SHA-256.
+
+After the suite passes, the lane recompiles each unit that the build log names,
+one `-c` command each. `tools/riscv64/audit.py` decodes the objects with the
+rules of Section 5.6. An object counts when its `.comment` names EvoCC alone.
+For a pass with no offense, no failed command and a passing reference, the lane
+writes `tests/contracts/riscv64-ladder-SUBJECT-DATE-receipt.json` and deletes
+the build and capture directories.
+
+| Subject | Suite | EvoCC | GCC 14 | Audited objects | Instructions |
+|---|---|---|---|---:|---:|
+| c-testsuite `5c7275656d75` | `tests/single-exec` | 220 of 220 | 220 of 220 | 220 | 48,531 |
+| zlib 1.3.2 | `make test` | pass | pass | 19 | 81,854 |
+| cJSON v1.7.19 | `make test` and 26 Unity programs | 216 tests, 0 failures, 1 ignored | same | 36 | 533,863 |
+| Lua 5.5.1 | `all.lua` | `final OK` | `final OK` | 39 | 681,520 |
+| SQLite 3.53.4 | `testrunner.tcl veryquick` | 329,803 tests in 1,238 jobs, 0 errors | same | 86 | 1,289,929 |
+
+Source: `tests/contracts/riscv64-ladder-*-20261031-receipt.json`.
+
+`qemu-user` 10.0.11 has no `clone3`. After `system` and `popen`, glibc leaves
+`errno` at `ENOSYS`, and `files.lua` fails on that, with GCC as well. The Lua
+lane preloads `libqemu-errno.so`, which restores `errno`. It also provides a
+`libreadline.so` with the two symbols that the REPL test of `lua.c` looks up.
+The reference GCC builds both from `tools/ladder/riscv64_root/`. The SQLite lane
+builds Tcl 8.6.16 and zlib 1.3.2 with the reference GCC, because `testfixture`
+needs both. Each receipt lists what the reference built.
 
 ### 5.8 Commands
 
@@ -714,8 +774,8 @@ python3 tools/generate-target.py --check
 python3 tools/check-spec-pins.py
 ```
 
-These commands do not implement or test a RISC-V backend today. R07b must add
-the named expansion/cross-call tests before any capability claim.
+The full gate runs the `riscv64_*` tests. It does not run the corpus lanes of
+Section 5.7.
 
 ## 6. Milestones
 
@@ -807,6 +867,14 @@ original suites with `CC=evocc` under QEMU; all counted target objects come
 from EvoCC and are not rebuilt by a reference compiler; ISA audit is clean;
 receipts retain identities, denominators and failures; AArch64 identity and
 full gate pass. An allowance is not permission to waive an exit.
+
+Section 5.7 holds the results. No corpus program needed an inline-assembly
+subset or thread-local storage. Neither was built, and both stay refused by
+name. The torture programs carry directives for the AArch64 board, and
+`csmith.py` has no RISC-V rung. Neither ran. SQLite ran the public `veryquick`
+permutation, not TH3 or the release configurations. The Lua suite loads five
+shared objects that EvoCC built. cJSON builds two shared libraries, and no test
+loads them.
 
 ### Totals and work split
 
