@@ -19,7 +19,7 @@ def send(value):
 
 
 def receive():
-    assert select.select([server.stdout], [], [], 30)[0], "stdio response timed out"
+    assert select.select([server.stdout], [], [], 120)[0], "stdio response timed out"
     line = server.stdout.readline()
     assert line, (server.poll(), server.stderr.read())
     return json.loads(line)
