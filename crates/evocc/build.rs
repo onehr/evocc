@@ -3,7 +3,7 @@
 //! prints.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The output of one git query, or nothing when git or the repository is absent.
@@ -19,25 +19,40 @@ fn git(root: &Path, arguments: &[&str]) -> Option<String> {
     (output.status.success() && !text.is_empty()).then(|| text.to_owned())
 }
 
+/// The files whose change moves `HEAD`: the `HEAD` of the worktree, and the
+/// branch and `packed-refs` of the directory that all linked worktrees share.
+/// A missing path would make the script run on every build, so only existing
+/// files are listed.
+pub fn watched(root: &Path) -> Vec<PathBuf> {
+    let Some(directory) = git(root, &["rev-parse", "--absolute-git-dir"]) else {
+        return Vec::new();
+    };
+    let common = git(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .unwrap_or_else(|| directory.clone());
+    let (directory, common) = (PathBuf::from(directory), PathBuf::from(common));
+    let reference = git(root, &["symbolic-ref", "-q", "HEAD"]);
+    [
+        Some(directory.join("HEAD")),
+        Some(common.join("packed-refs")),
+        reference.map(|reference| common.join(reference)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|path| path.is_file())
+    .collect()
+}
+
 /// Record the commit and its date. A release tarball has no repository, so
 /// `EVOCC_BUILD_COMMIT` and `EVOCC_BUILD_DATE` can supply both values, and
 /// the fallback is `unknown`.
 fn revision(root: &Path) {
     println!("cargo:rerun-if-env-changed=EVOCC_BUILD_COMMIT");
     println!("cargo:rerun-if-env-changed=EVOCC_BUILD_DATE");
-    if let Some(directory) = git(root, &["rev-parse", "--absolute-git-dir"]) {
-        // A missing path would make the script run on every build, so only
-        // existing files are watched.
-        let directory = Path::new(&directory);
-        let reference = git(root, &["symbolic-ref", "-q", "HEAD"]);
-        let watched = [
-            Some(directory.join("HEAD")),
-            Some(directory.join("packed-refs")),
-            reference.map(|reference| directory.join(reference)),
-        ];
-        for path in watched.into_iter().flatten().filter(|path| path.is_file()) {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
+    for path in watched(root) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
     let commit = std::env::var("EVOCC_BUILD_COMMIT")
         .ok()

@@ -191,11 +191,8 @@ def linker_wrapper() -> Path:
 def build_environment() -> dict[str, str]:
     """The environment of the cross build.
 
-    The build script of the compiler watches the files of the git directory that
-    it finds. A linked worktree keeps its branch reference in the shared
-    directory, so a commit there leaves the watched files as they were and the
-    compiler would print the revision of an earlier build. The lane names the
-    revision, which makes a changed revision rebuild the compiler.
+    The lane names the revision of the run, so that the compiler it builds prints
+    that revision and a changed revision rebuilds the compiler.
     """
     environment = dict(os.environ)
     environment["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"] = str(linker_wrapper())
