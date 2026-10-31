@@ -686,7 +686,7 @@ fn emit_unit(
         references.extend(module.lifecycle.iter().map(|r| r.function.as_str()));
         if module.functions.iter().any(|f| f.stack_protect) {
             references.insert("__stack_chk_fail");
-            if options.stack_guard == StackGuard::Global {
+            if options.stack_guard == StackGuard::Global && target.isa() != Isa::X86_64 {
                 references.insert("__stack_chk_guard");
             }
         }
@@ -1202,10 +1202,10 @@ fn emit_function(
     stack_protect: bool,
 ) -> Result<(), String> {
     if target.isa() == Isa::X86_64 {
-        text.push_str(&crate::isa::x86_64::emit::emit_function_with_symbols(
-            allocated,
-            indirect_addresses,
-            alignment,
+        let place = (alignment, weak, patchable_entry);
+        let x86 = (indirect_addresses, options, stack_protect);
+        text.push_str(&crate::isa::x86_64::emit::emit_function_for(
+            allocated, place, x86,
         )?);
         return Ok(());
     }

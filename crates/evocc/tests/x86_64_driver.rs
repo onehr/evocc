@@ -284,3 +284,307 @@ fn integer_c_runs_with_calls_frames_and_a_checked_trap() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("trap=132"));
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Compile each program for x86-64 with its own options, link it in the amd64
+/// image and return the exit status of each, in order. `expect` pairs each
+/// program with the status that GCC 14 gives it.
+fn run_programs(label: &str, programs: &[(&str, &[&str], &str, i32)]) {
+    let directory = std::env::temp_dir().join(format!("evocc-x86-{label}-{}", std::process::id()));
+    assert!(!directory.exists());
+    std::fs::create_dir(&directory).unwrap();
+    let mut script = String::from("set +e\nfail=0\n");
+    for (name, options, source, expected) in programs {
+        let mut args = vec![TARGET, "--emit=asm"];
+        args.extend(*options);
+        args.push("/dev/stdin");
+        let output = run(&args, source);
+        assert!(output.status.success(), "{name}: {output:?}");
+        assert_eq!(
+            run(&args, source).stdout,
+            output.stdout,
+            "{name}: determinism"
+        );
+        std::fs::write(directory.join(format!("{name}.c")), source).unwrap();
+        std::fs::write(directory.join(format!("{name}.s")), output.stdout).unwrap();
+        // The LLVM assembler on the host accepts the same text as GNU as.
+        let llvm = Command::new("clang")
+            .args(["-target", "x86_64-unknown-linux-gnu", "-c"])
+            .arg(directory.join(format!("{name}.s")))
+            .arg("-o")
+            .arg(directory.join(format!("{name}.llvm.o")))
+            .output()
+            .unwrap();
+        assert!(
+            llvm.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&llvm.stderr)
+        );
+        script.push_str(&format!(
+            "gcc-14 -pthread {name}.s -o {name}.evocc || {{ echo \"LINK {name}\"; fail=1; }}\n\
+             ./{name}.evocc > {name}.out 2>&1; status=$?\n\
+             echo \"{name} status=$status want={expected}\"\n\
+             [ $status -eq {expected} ] || fail=1\n\
+             gcc-14 -O0 -pthread {name}.c -o {name}.gcc 2>/dev/null && {{ ./{name}.gcc > /dev/null 2>&1; echo \"{name} gcc=$?\"; }}\n"
+        ));
+    }
+    script.push_str("exit $fail\n");
+    std::fs::write(directory.join("run.sh"), script).unwrap();
+    let output = Command::new("/usr/local/bin/container")
+        .args([
+            "run",
+            "--rm",
+            "--platform",
+            "linux/amd64",
+            "--network",
+            "none",
+            "--cpus",
+            "2",
+            "--memory",
+            "2G",
+            "-v",
+        ])
+        .arg(format!("{}:/work", directory.display()))
+        .args(["-w", "/work", "evo-nexlab-amd64:sealed", "sh", "run.sh"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "{stdout}\n{}\nretained {}",
+        String::from_utf8_lossy(&output.stderr),
+        directory.display()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn memory_c_runs_with_dynamic_frames_atomics_and_fences() {
+    run_programs(
+        "memory",
+        &[
+            (
+                "dynamic",
+                &[],
+                "long ten(long a,long b,long c,long d,long e,long f,long g,long h,long i,long j) { return a+b+c+d+e+f+g+h+i+j; }\n\
+                 long vla(int n) { long a[n]; for (int i = 0; i < n; i++) a[i] = i; long s = ten(1,2,3,4,5,6,7,8,9,10); for (int i = 0; i < n; i++) s += a[i]; return s; }\n\
+                 long loop(void) { long total = 0; for (int i = 0; i < 100000; i++) { char buf[(i & 3) * 4096 + 4096]; buf[0] = (char)i; buf[sizeof buf - 1] = 1; total += buf[0] + buf[sizeof buf - 1]; } return total; }\n\
+                 long both(int n) { long *p = __builtin_alloca(n * 8); for (int i = 0; i < n; i++) p[i] = i * 3; long s = 0; for (int i = 0; i < n; i++) s += p[i]; return s; }\n\
+                 long spilled(long a, long b, long c, long d, long e, long f, int n) { long x[n]; long u = a*b, v = b*c, w = c*d, y = d*e, z = e*f, t = f*a; for (int i = 0; i < n; i++) x[i] = u + i; return ten(u, v, w, y, z, t, x[n-1], a, b, c) + u + v + w + y + z + t; }\n\
+                 int main(void) { return vla(10) == 100 && loop() == 54608 && both(7) == 63 && spilled(1,2,3,4,5,6,5) == 164 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "atomic",
+                &[],
+                "static int ok(int c) { return c ? 0 : 1; }\n\
+                 int main(void) {\n\
+                   int i = 5; long l = -7; unsigned char b = 250; unsigned short h = 65530; int bad = 0;\n\
+                   bad |= ok(__atomic_fetch_add(&i, 3, __ATOMIC_SEQ_CST) == 5 && i == 8);\n\
+                   bad |= ok(__atomic_fetch_sub(&l, 3, __ATOMIC_ACQ_REL) == -7 && l == -10);\n\
+                   bad |= ok(__atomic_fetch_add(&b, 10, __ATOMIC_RELAXED) == 250 && b == 4);\n\
+                   bad |= ok(__atomic_fetch_or(&h, 0xf, __ATOMIC_SEQ_CST) == 65530 && h == 65535);\n\
+                   bad |= ok(__atomic_fetch_and(&i, 12, __ATOMIC_SEQ_CST) == 8 && i == 8);\n\
+                   bad |= ok(__atomic_fetch_xor(&i, 9, __ATOMIC_SEQ_CST) == 8 && i == 1);\n\
+                   bad |= ok(__atomic_fetch_nand(&i, 3, __ATOMIC_SEQ_CST) == 1 && i == -2);\n\
+                   bad |= ok(__atomic_exchange_n(&l, 99, __ATOMIC_SEQ_CST) == -10 && l == 99);\n\
+                   { long e = 99; bad |= ok(__atomic_compare_exchange_n(&l, &e, 5, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) && l == 5); }\n\
+                   { long e = 6; bad |= ok(!__atomic_compare_exchange_n(&l, &e, 9, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) && e == 5 && l == 5); }\n\
+                   __atomic_store_n(&i, 77, __ATOMIC_SEQ_CST); bad |= ok(__atomic_load_n(&i, __ATOMIC_ACQUIRE) == 77);\n\
+                   __atomic_store_n(&b, 3, __ATOMIC_RELEASE); bad |= ok(__atomic_load_n(&b, __ATOMIC_RELAXED) == 3);\n\
+                   __sync_synchronize(); __atomic_thread_fence(__ATOMIC_SEQ_CST);\n\
+                   bad |= ok(__sync_fetch_and_add(&i, 1) == 77 && __sync_val_compare_and_swap(&i, 78, 80) == 78 && i == 80);\n\
+                   return bad;\n\
+                 }\n",
+                0,
+            ),
+            (
+                "fence",
+                &[],
+                "int flag; int main(void) { flag = 1; __sync_synchronize(); __asm__ volatile(\"\" ::: \"memory\"); return flag == 1 ? 0 : 1; }\n",
+                0,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn symbol_metadata_links_and_runs() {
+    run_programs(
+        "metadata",
+        &[
+            (
+                "weak",
+                &[],
+                "int missing(void) __attribute__((weak));\n\
+                 __attribute__((weak)) int defaulted(void) { return 5; }\n\
+                 int main(void) { return missing == 0 && defaulted() == 5 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "visibility",
+                &[],
+                "__attribute__((visibility(\"hidden\"))) int hidden_value = 7;\n\
+                 __attribute__((visibility(\"hidden\"))) int hidden_fn(void) { return 9; }\n\
+                 __attribute__((visibility(\"protected\"))) int protected_value = 3;\n\
+                 int main(void) { return hidden_value == 7 && hidden_fn() == 9 && protected_value == 3 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "alias",
+                &[],
+                "int impl(void) { return 11; }\n\
+                 int alias_fn(void) __attribute__((alias(\"impl\")));\n\
+                 int data_impl = 12;\n\
+                 extern int data_alias __attribute__((alias(\"data_impl\")));\n\
+                 int main(void) { return alias_fn() == 11 && data_alias == 12 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "section",
+                &[],
+                "__attribute__((section(\".custom\"))) int custom_value = 13;\n\
+                 __attribute__((section(\".fsec\"))) int in_section(void) { return custom_value; }\n\
+                 int main(void) { return in_section() == 13 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "constructors",
+                &[],
+                "static int order[4]; static int count;\n\
+                 __attribute__((constructor(102))) static void second(void) { order[count++] = 2; }\n\
+                 __attribute__((constructor(101))) static void first(void) { order[count++] = 1; }\n\
+                 __attribute__((constructor)) static void last(void) { order[count++] = 3; }\n\
+                 int main(void) { return order[0] == 1 && order[1] == 2 && order[2] == 3 && count == 3 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "destructor",
+                &[],
+                "void _exit(int);\n\
+                 __attribute__((destructor)) static void bye(void) { _exit(42); }\n\
+                 int main(void) { return 0; }\n",
+                42,
+            ),
+            (
+                "patchable",
+                &[],
+                "__attribute__((patchable_function_entry(4, 1))) int patched(void) { return 17; }\n\
+                 int main(void) { return patched() == 17 ? 0 : 1; }\n",
+                0,
+            ),
+            (
+                "sections",
+                &["-ffunction-sections", "-fdata-sections"],
+                "int a_value = 1; int b_value;\n\
+                 int first(void) { return a_value; }\n\
+                 int second(void) { return b_value + 2; }\n\
+                 int main(void) { return first() + second() == 3 ? 0 : 1; }\n",
+                0,
+            ),
+        ],
+    );
+    let patched = String::from_utf8(
+        run(
+            &[TARGET, "--emit=asm", "/dev/stdin"],
+            "__attribute__((patchable_function_entry(4, 1))) int patched(void) { return 17; }\n",
+        )
+        .stdout,
+    )
+    .unwrap();
+    let before_label = patched.split("patched:").next().unwrap();
+    let after_label = patched.split("patched:").nth(1).unwrap();
+    assert_eq!(before_label.matches("    nop\n").count(), 1, "{patched}");
+    assert!(
+        after_label
+            .lines()
+            .skip(1)
+            .take(3)
+            .all(|line| line.trim() == "nop"),
+        "{patched}"
+    );
+    assert!(
+        patched.contains("__patchable_function_entries"),
+        "{patched}"
+    );
+    let hidden = String::from_utf8(
+        run(
+            &[TARGET, "--emit=asm", "/dev/stdin"],
+            "__attribute__((visibility(\"hidden\"))) int hidden_fn(void) { return 9; }\n",
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert!(hidden.contains(".hidden hidden_fn"), "{hidden}");
+}
+
+#[test]
+fn the_stack_protector_reads_the_glibc_canary() {
+    let clean = "int sum(const char *s) { char buf[32]; int n = 0; for (; n < 31 && s[n]; n++) buf[n] = s[n]; buf[n] = 0; int t = 0; for (int i = 0; i < n; i++) t += buf[i]; return t; }\n\
+                 int main(void) { return sum(\"abc\") == 294 ? 0 : 1; }\n";
+    let smash = "void fill(char *p, int n) { for (int i = 0; i < n; i++) p[i] = (char)0x41; }\n\
+                 int victim(void) { char buf[16]; fill(buf, 64); return buf[0]; }\n\
+                 int main(void) { return victim(); }\n";
+    let assembly = String::from_utf8(
+        run(
+            &[
+                TARGET,
+                "--emit=asm",
+                "-fstack-protector-strong",
+                "/dev/stdin",
+            ],
+            smash,
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert!(assembly.contains("%fs:40"), "{assembly}");
+    assert!(assembly.contains("__stack_chk_fail"), "{assembly}");
+    assert!(!assembly.contains("__stack_chk_guard"), "{assembly}");
+    run_programs(
+        "canary",
+        &[
+            ("clean", &["-fstack-protector-strong"], clean, 0),
+            ("smash", &["-fstack-protector-strong"], smash, 134),
+        ],
+    );
+}
+
+#[test]
+fn unwind_tables_let_glibc_walk_through_evocc_frames() {
+    let program = "int backtrace(void **, int);\n\
+                   void *frames[32];\n\
+                   int depth_c(void) { return backtrace(frames, 32); }\n\
+                   int depth_b(void) { int d = depth_c(); return d; }\n\
+                   int depth_a(void) { int d = depth_b(); return d; }\n\
+                   int main(void) { return depth_a() >= 5 ? 0 : 1; }\n";
+    let assembly = String::from_utf8(
+        run(
+            &[
+                TARGET,
+                "--emit=asm",
+                "-fasynchronous-unwind-tables",
+                "/dev/stdin",
+            ],
+            program,
+        )
+        .stdout,
+    )
+    .unwrap();
+    for directive in [
+        ".cfi_startproc",
+        ".cfi_def_cfa_offset 16",
+        ".cfi_offset 6, -16",
+        ".cfi_def_cfa_register 6",
+        ".cfi_def_cfa 7, 8",
+        ".cfi_endproc",
+    ] {
+        assert!(
+            assembly.contains(directive),
+            "missing {directive}\n{assembly}"
+        );
+    }
+    run_programs(
+        "unwind",
+        &[("backtrace", &["-fasynchronous-unwind-tables"], program, 0)],
+    );
+}

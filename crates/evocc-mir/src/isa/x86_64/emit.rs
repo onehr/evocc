@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::{conditions::Family, regfile};
+use crate::emit::CodegenOptions;
 use crate::{
     Allocated, BinOp, CarryOp, Cond, ExtOp, FlagOp, FramePlace, LoadKind, MInst, MTerm, RegClass,
     StoreKind, Target, UnaryOp, VReg, WideMul, Width,
@@ -28,15 +29,66 @@ fn physical(number: u8, bits: u16) -> String {
     format!("%{}", view.spell(number))
 }
 
-pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
-    emit_function_with_symbols(allocated, &BTreeSet::new(), 1)
+mod frame;
+mod memory;
+
+/// What the unit emitter knows about one function besides its code: the
+/// frame, the symbols that need indirection and the placement of the function.
+struct FunctionEnv<'a> {
+    frame: crate::emit::Frame,
+    indirect: &'a BTreeSet<(crate::SymbolKind, &'a str)>,
+    alignment: u32,
+    weak: bool,
+    patchable_entry: Option<(u16, u16)>,
 }
 
-pub(crate) fn emit_function_with_symbols(
+pub fn emit_function(allocated: &Allocated) -> Result<String, String> {
+    emit_function_in(
+        allocated,
+        FunctionEnv {
+            frame: crate::emit::frame_of_for(Target::LinuxX86_64, allocated),
+            indirect: &BTreeSet::new(),
+            alignment: 1,
+            weak: false,
+            patchable_entry: None,
+        },
+    )
+}
+
+/// The emission of the unit emitter. `place` is the alignment, the weakness
+/// and the patchable entry of the function. `context` is the symbols with
+/// indirection, the code generation options and whether the function keeps a
+/// canary.
+pub(crate) fn emit_function_for<'a>(
     allocated: &Allocated,
-    indirect_addresses: &BTreeSet<(crate::SymbolKind, &str)>,
-    alignment: u32,
+    place: (u32, bool, Option<(u16, u16)>),
+    context: (
+        &'a BTreeSet<(crate::SymbolKind, &'a str)>,
+        &CodegenOptions,
+        bool,
+    ),
 ) -> Result<String, String> {
+    let (alignment, weak, patchable_entry) = place;
+    let (indirect, options, stack_protect) = context;
+    emit_function_in(
+        allocated,
+        FunctionEnv {
+            frame: crate::emit::emission_frame(
+                Target::LinuxX86_64,
+                allocated,
+                options,
+                patchable_entry,
+                stack_protect,
+            ),
+            indirect,
+            alignment,
+            weak,
+            patchable_entry,
+        },
+    )
+}
+
+fn emit_function_in(allocated: &Allocated, env: FunctionEnv<'_>) -> Result<String, String> {
     crate::verify_allocation_for(Target::LinuxX86_64, allocated)
         .map_err(|error| format!("{}: {}", error.code, error.detail))?;
     if allocated.assignment.iter().any(|(id, number)| {
@@ -50,14 +102,18 @@ pub(crate) fn emit_function_with_symbols(
     }) {
         return Err("x86-64 integer emission requires general registers".into());
     }
-    let frame = crate::emit::frame_of_for(Target::LinuxX86_64, allocated);
-    if frame.dynamic
-        || frame.register_save.is_some()
-        || frame.size > i32::MAX as u64
+    let frame = env.frame;
+    if frame.size > i32::MAX as u64
         || frame.alignment > i32::MAX as u64
+        || frame.register_save.is_some()
         || allocated.indirect_result
     {
         return Err("x86-64 emission does not admit this frame".into());
+    }
+    if frame.dynamic && frame.alignment > 16 {
+        return Err(
+            "x86-64 emission does not admit a dynamic frame with an over-aligned object".into(),
+        );
     }
     let mut emitter = Emitter {
         allocated,
@@ -65,8 +121,10 @@ pub(crate) fn emit_function_with_symbols(
         text: String::new(),
         flags: None,
         next_label: 0,
-        indirect_addresses,
-        alignment,
+        indirect_addresses: env.indirect,
+        alignment: env.alignment,
+        weak: env.weak,
+        patchable_entry: env.patchable_entry,
     };
     emitter.function()?;
     Ok(emitter.text)
@@ -80,6 +138,8 @@ struct Emitter<'a> {
     next_label: usize,
     indirect_addresses: &'a BTreeSet<(crate::SymbolKind, &'a str)>,
     alignment: u32,
+    weak: bool,
+    patchable_entry: Option<(u16, u16)>,
 }
 
 impl Emitter<'_> {
@@ -126,26 +186,36 @@ impl Emitter<'_> {
 
     fn function(&mut self) -> Result<(), String> {
         let name = self.allocated.name.clone();
-        self.text.push_str(".text\n");
         if !self.allocated.internal {
-            let _ = writeln!(self.text, ".globl {name}");
+            let directive = if self.weak { ".weak" } else { ".globl" };
+            let _ = writeln!(self.text, "{directive} {name}");
+        }
+        let alignment = self.alignment.max(1);
+        if alignment > 1 {
+            let _ = writeln!(self.text, ".balign {alignment}");
+        }
+        // The callable symbol, not the patch region, keeps the alignment.
+        let (total, before) = self.patchable_entry.unwrap_or((0, 0));
+        let patch_label = format!(".L{name}_patch");
+        if total != 0 {
+            let padding = (alignment - u32::from(before) % alignment) % alignment;
+            if padding != 0 {
+                let _ = writeln!(self.text, ".skip {padding}, 0x90");
+            }
+            let _ = writeln!(self.text, "{patch_label}:");
+            for _ in 0..before {
+                self.line("nop");
+            }
         }
         let _ = writeln!(self.text, ".type {name}, @function");
-        if self.alignment > 1 {
-            let _ = writeln!(self.text, ".balign {}", self.alignment);
-        }
         let _ = writeln!(self.text, "{name}:");
-        self.line("pushq %rbp");
-        self.line("movq %rsp, %rbp");
-        if self.frame.size != 0 {
-            self.line(format!("subq ${}, %rsp", self.frame.size));
+        if self.frame.unwind_tables {
+            self.line(".cfi_startproc");
         }
-        if self.frame.alignment > 16 {
-            self.line(format!("andq $-{}, %rsp", self.frame.alignment));
+        for _ in before..total {
+            self.line("nop");
         }
-        for (number, offset) in self.frame.saved.clone() {
-            self.line(format!("movq {}, {offset}(%rsp)", physical(number, 64)));
-        }
+        self.prologue();
         for block in &self.allocated.blocks {
             let _ = writeln!(self.text, "{}:", self.label(block.id));
             self.flags = None;
@@ -159,7 +229,17 @@ impl Emitter<'_> {
             }
             self.terminator(&block.term)?;
         }
+        self.guard_failure();
+        if self.frame.unwind_tables {
+            self.line(".cfi_endproc");
+        }
         let _ = writeln!(self.text, ".size {name}, .-{name}");
+        if total != 0 {
+            let _ = writeln!(
+                self.text,
+                ".pushsection __patchable_function_entries,\"awo\",@progbits,{name}\n.p2align 3\n.quad {patch_label}\n.popsection"
+            );
+        }
         Ok(())
     }
 
@@ -709,19 +789,19 @@ impl Emitter<'_> {
                 self.store(*src, *kind, &address)?;
             }
             MInst::SpillReload { dst, slot } => {
-                let offset = self.frame.spills[slot];
+                let at = self.frame_operand(self.frame.spills[slot]);
                 let bits = Self::bits(*dst)?;
                 self.line(format!(
-                    "mov{} {offset}(%rsp), {}",
+                    "mov{} {at}, {}",
                     suffix(bits),
                     self.reg(*dst, bits)
                 ));
             }
             MInst::SpillStore { src, slot } => {
-                let offset = self.frame.spills[slot];
+                let at = self.frame_operand(self.frame.spills[slot]);
                 let bits = Self::bits(*src)?;
                 self.line(format!(
-                    "mov{} {}, {offset}(%rsp)",
+                    "mov{} {}, {at}",
                     suffix(bits),
                     self.reg(*src, bits)
                 ));
@@ -741,8 +821,8 @@ impl Emitter<'_> {
                 8 * u64::from(*slot)
             )),
             MInst::FrameSlot { dst, origin, .. } => self.line(format!(
-                "leaq {}(%rsp), {}",
-                self.frame.slots[origin],
+                "leaq {}, {}",
+                self.frame_operand(self.frame.slots[origin]),
                 self.reg(*dst, 64)
             )),
             MInst::FrameAddress { dst, place } => self.frame_address(*dst, *place)?,
@@ -769,7 +849,7 @@ impl Emitter<'_> {
                 self.line("movl $0, %eax");
                 self.line("call *%r10");
             }
-            _ => return Err(format!("x86-64 integer emission does not admit {inst:?}")),
+            _ => self.memory_forms(inst)?,
         }
         Ok(())
     }
@@ -907,13 +987,7 @@ impl Emitter<'_> {
                 self.branch(if *nonzero { "c" } else { "nc" }, *taken, *untaken);
             }
             MTerm::Indirect { target, .. } => self.line(format!("jmp *{}", self.reg(*target, 64))),
-            MTerm::Ret { .. } => {
-                for (number, offset) in self.frame.saved.clone() {
-                    self.line(format!("movq {offset}(%rsp), {}", physical(number, 64)));
-                }
-                self.line("leave");
-                self.line("ret");
-            }
+            MTerm::Ret { .. } => self.epilogue(),
             MTerm::Brk { imm } => self.line(format!("ud1l {imm}(%eax), %eax")),
             MTerm::AsmGoto { .. } => return Err("x86-64 asm goto is not supported".into()),
         }

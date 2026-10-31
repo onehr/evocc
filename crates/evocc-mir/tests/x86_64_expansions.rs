@@ -926,3 +926,46 @@ fn memory_cases(cases: &mut Cases) {
         }
     }
 }
+
+#[test]
+fn atomic_loops_refuse_operands_in_the_accumulator() {
+    use evocc_memory::{AtomicOrder, AtomicRmwOp};
+    // The compare-exchange and bitwise loops write %rax.
+    let (base, value, expected, old) = (
+        r(0, Width::X),
+        r(1, Width::W),
+        r(2, Width::W),
+        r(3, Width::W),
+    );
+    for operation in [AtomicRmwOp::CompareExchange, AtomicRmwOp::Or] {
+        for input in [0, 1, 2] {
+            let mut allocated = assigned(
+                "atomic_operand",
+                Width::W,
+                &[0x2000, 1, 2],
+                vec![MInst::AtomicRmw {
+                    dst: old,
+                    base,
+                    value,
+                    expected: (operation == AtomicRmwOp::CompareExchange).then_some(expected),
+                    operation,
+                    kind: LoadKind::W,
+                    order: AtomicOrder::SeqCst,
+                    volatile: false,
+                }],
+                9,
+            );
+            allocated.assignment.insert(input, 0);
+            let refused = emit_function(&allocated);
+            // The expected value exists only for the compare-exchange.
+            if operation == AtomicRmwOp::Or && input == 2 {
+                assert!(refused.is_ok(), "{refused:?}");
+            } else {
+                assert!(
+                    refused.unwrap_err().contains("E4020"),
+                    "{operation:?} {input}"
+                );
+            }
+        }
+    }
+}

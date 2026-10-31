@@ -6,6 +6,9 @@ pub(crate) fn validate_options(options: &CodegenOptions) -> Result<(), String> {
     unsupported.retain_dead_computations = false;
     unsupported.frame_pointer_required = false;
     unsupported.leaf_frame_pointer_required = false;
+    unsupported.function_sections = false;
+    unsupported.data_sections = false;
+    unsupported.unwind_tables = false;
     if unsupported != CodegenOptions::default() {
         return Err("x86-64 emission does not admit these code generation options".into());
     }
@@ -17,30 +20,8 @@ pub(crate) fn validate(
     options: &CodegenOptions,
 ) -> Result<(), String> {
     validate_options(options)?;
-    if let Some(module) = source {
-        if !module.tls.is_empty()
-            || !module.aliases.is_empty()
-            || !module.lifecycle.is_empty()
-            || module.functions.iter().any(|f| {
-                f.section.is_some()
-                    || f.patchable_entry.is_some_and(|(n, _)| n != 0)
-                    || f.stack_protect
-                    || f.linkage != evocc_evoir::Linkage::Strong
-                    || matches!(
-                        f.visibility,
-                        evocc_evoir::GlobalVisibility::Hidden
-                            | evocc_evoir::GlobalVisibility::Protected
-                    )
-            })
-            || module.declares.iter().any(|f| {
-                f.linkage != evocc_evoir::Linkage::Strong
-                    || f.visibility != evocc_evoir::GlobalVisibility::External
-            })
-        {
-            return Err(
-                "x86-64 integer module emission does not admit this symbol metadata".into(),
-            );
-        }
+    if source.is_some_and(|module| !module.tls.is_empty()) {
+        return Err("x86-64 emission does not admit thread-local storage".into());
     }
     Ok(())
 }
