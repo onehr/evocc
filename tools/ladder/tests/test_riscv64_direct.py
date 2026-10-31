@@ -284,6 +284,14 @@ class Aarch64RungsAreUnchanged(unittest.TestCase):
             direct.measure(subject, types.SimpleNamespace(link_mode="shared"))
         self.assertIn("no shared-object form", str(stop.exception))
 
+    def test_a_build_that_links_shared_objects_refuses_the_static_mode(self) -> None:
+        subject = types.SimpleNamespace(
+            name="lua", direct=direct.Direct(build="true", test="true", static=False)
+        )
+        with self.assertRaises(SystemExit) as stop:
+            direct.measure(subject, types.SimpleNamespace(link_mode="static"))
+        self.assertIn("links shared objects", str(stop.exception))
+
     def test_the_default_target_is_aarch64_and_names_no_direct_build(self) -> None:
         subject = ladder.Subject(name="probe", rung="E0", pin="", url="", sha256="", tree="t",
                                  build="true", test="true", relink="true")

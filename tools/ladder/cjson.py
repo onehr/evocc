@@ -126,6 +126,7 @@ CJSON = ladder.Subject(
                   *(f"tests/evocc-full/{name}.o" for name in UPSTREAM_TESTS)),
     skip_objects=("tests/evocc-full/unity.o",),
     direct=ladder.Direct(
+        static=False,
         build=DIRECT_BUILD,
         test=DIRECT_TEST,
         notes=(

@@ -26,6 +26,7 @@ LUA = ladder.Subject(
           f'cd ../{TEST_TREE} && : | ../lua-5.5.1/src/lua all.lua > ../lua-tests.out 2>&1; '
           's=$?; cat ../lua-tests.out; test "$s" = 0 && grep -q "final OK" ../lua-tests.out)'),
     direct=ladder.Direct(
+        static=False,
         build=('(make linux CC="$CC -std=gnu99" -j2 && make -C ../' + TEST_TREE + '/libs CC="$CC" '
                'LUA_DIR=../../lua-5.5.1/src)'),
         test=('(ln -sf lua-5.5.1/src/lua ../lua && cd ../' + TEST_TREE + ' && : | ../lua-5.5.1/src/lua '

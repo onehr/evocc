@@ -115,6 +115,9 @@ class Direct:
     archives: tuple[Archive, ...] = ()
     #: Shims of tools/ladder/riscv64_root that the container needs.
     shims: tuple[str, ...] = ()
+    #: Whether the build links with -static in the compiler command. A build
+    #: that links a shared object itself cannot, for the reference compiler too.
+    static: bool = True
     cpus: int = 2
     memory: str = "4G"
     timeout: int = 7200
@@ -541,6 +544,8 @@ def measure(subject, args) -> dict:
     direct: Direct = subject.direct
     if getattr(args, "link_mode", None) == "shared":
         raise SystemExit(f"{subject.name} has no shared-object form; only ctest runs as shared objects")
+    if getattr(args, "link_mode", None) == "static" and not direct.static:
+        raise SystemExit(f"{subject.name} links shared objects in its own build, which -static refuses")
     require_free_space()
     image = image_identity()
     run_id = args.run_id or now()
