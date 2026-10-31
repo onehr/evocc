@@ -6,7 +6,7 @@ All notable changes to EvoCC are listed in this file. The format follows
 ## [0.2.0] - Unreleased
 
 - Compile integer and pointer functions for `x86_64-unknown-linux-gnu`, with SysV scalar calls, global data and representation copies.
-- Compile C for `riscv64-unknown-linux-gnu` (RV64GC, LP64D), with the full LP64D calling convention, floating point and variadic calls. A record with an unnamed bit-field has the size and alignment that GCC 14 gives for this target.
+- Compile C for `riscv64-unknown-linux-gnu` (RV64GC, LP64D), with the full LP64D calling convention, floating point and variadic calls. A record with an unnamed bit-field has the size and alignment that GCC 14 gives for this target. Programs link static, as a PIE or as a shared object, and constructors and destructors, thread-local storage, inline assembly with operands, float and double complex products and quotients, and binary16 in memory compile.
 
 ## [0.1.0] - 2026-10-30
 

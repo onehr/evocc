@@ -137,10 +137,10 @@ was found in the read-only process check at this planning checkpoint.
 | KERNEL | K01, K02, K03, K04, K10, K11, K11f, K12, N08, N09, N11 | Start with K02/K03's existing current-Image profiles; produce a cause-backed hot-path reduction, then address BPF/pidfd budgets and intermittent sched_ext/ublk failures. |
 | APPLICATION | L11a, P17a, P22 | P21 completed 144 registered sessions: P1-P3 held; P4 and the earlier control penalty did not. P23 (experiment 8): P2 and P3 held for three chat models, P1 for Qwen3.8 27B only. P22's pilot of 2026-10-20 failed two go criteria on a false escape record. P01 through P20 retain their completed scope: P20 had no repair-count advantage; P18 stopped at the provider key limit. Existing application tasks keep separate exits. |
 | REVIEW |  | No rule decision is open. The 2026-10-13 decisions for K07, L03 to L10 and L11a to L11c are in docs/archive/notebook/rules-20261013/DECISIONS.md. |
-| AUDIT | D33, D34 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
+| AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
-| RELEASE | R04, R07f | Target backends. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E01, E02, E03, T06 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| RELEASE | R04 | Target backends. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04c, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E01, E02, E03, R07g | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -163,11 +163,14 @@ through x86-64 and RISC-V, apart from named fixes.
   - [x] **R07c — Memory, records, globals and the full LP64D convention** — `DONE`, P1. `7df7ac2a`, `72ea4eb7`, `164a9b88`.
   - [x] **R07d — Floating point and variadic calls** — `DONE`, P1. `fab8f5ed`, `71fb9701`, `3f8b3e36`, `2dd4d284`.
   - [x] **R07e — Run the corpus on RISC-V** — `DONE`, P1. `b330135b`, `5998a0dd`.
-  - [ ] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `OPEN`, P1.
-    The RISC-V lane links static executables. TLS, inline assembly other than `fence`,
-    constructors and destructors, complex multiplication and division, half precision and
-    volatile `long double` are refused by name. Exit: PIE and shared-object runs of the corpus,
-    and a named test for each form that becomes admitted.
+  - [x] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `DONE`, P1. `f50db861`, `36f5fd7c`, `e81aa0c5`, `5200e1f6`, `ce650213`, `acc49636`, `140503d1`, `77d7a82c`.
+  - [ ] **R07g — Forms that R07f still refuses on RISC-V** — `LATER`, P2.
+    A binary128 complex product or quotient needs a call with a result in memory. A volatile
+    `long double` access needs a decision, because GCC 14 and Clang 19 order its two halves
+    differently. A binary16 at a function boundary needs a NaN-boxed floating-point register.
+    An `asm` with a register clobber or a register variable needs RISC-V names in the EvoIR
+    vocabulary. The Lua, cJSON, zlib and SQLite lanes have no shared-object form. Exit: a named
+    test for each form that becomes admitted.
 - [ ] **V09 — Propose loop cutpoints automatically** — `LATER`, P1.
   `evo prove` makes the cutpoint proposal that a loop needs today by hand. The proposal stays
   untrusted. Exit: the `core-v1` pilot loops pass with no hand-written proposal.
@@ -988,11 +991,7 @@ explicit; [the research brief][semantics] supplies the detailed probe contracts.
   - [x] **T05b — Run the workspace gate for manifest-only changes** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05b).
   - [x] **T05c — Reject partial or unlinked toybox acceptance** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05c).
   - [x] **T05d — Select Rust tests when their external fixtures change** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05d).
-- [ ] **T06 — Watch the branch of a linked worktree in `crates/evocc/build.rs`** — `LATER`, P2.
-  In a linked worktree, `build.rs` does not watch the branch file, so `evocc --version` can
-  name an older commit until a clean build. The RISC-V lanes pass `EVOCC_BUILD_COMMIT` and
-  `EVOCC_BUILD_DATE` instead. Exit: a commit in a linked worktree changes the printed version
-  without a clean build, with a test.
+- [x] **T06 — Watch the branch of a linked worktree in `crates/evocc/build.rs`** — `DONE`, P2. `f083c75f`.
   - [x] **T05e — Show new kernel attempts beside historical acceptance** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05e).
   - [x] **T05f — Reject stale archives and incomplete musl runtime evidence** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05f).
   - [x] **T05g — Isolate the zlib benchmark from Python's standard codec** — `DONE`. [History](docs/archive/todo-0.1.0.md#t05g).
@@ -1316,12 +1315,7 @@ claim follows from these items. `LATER` is the tracker's roadmap state, not a
 statement that the work is idle. Follow the plan's working agreement: frozen
 plan, RED, flag, gates, one-page note, TODO update in the same commit.
 
-- [ ] **D34 — Refuse an allocation that uses a reserved register** — `OPEN`, P1.
-  The allocation verifier (`crates/evocc-mir/src/generic/allocverify.rs`) checks only that a
-  value sits in a register of its bank. The AArch64 bank holds x0 to x30, x18, x29 and x30
-  among them, and the RISC-V64 bank holds `sp`, so a wrong assignment to a reserved register
-  passes the verifier. Exit: the verifier refuses a value outside the target's allocatable
-  registers, a negative test for each target, and the AArch64 identity check.
+- [x] **D34 — Refuse an allocation that uses a reserved register** — `DONE`, P1. `2401598b`.
 - [x] **N01 — Size-gap attribution census** — `DONE`. [History](docs/archive/todo-0.1.0.md#n01).
 - [x] **N02 — Pass framework, translation validation and pass telemetry** — `DONE`. [History](docs/archive/todo-0.1.0.md#n02).
 - [x] **N03 — Codegen improvements, bounded batch** — `DONE`. [History](docs/archive/todo-0.1.0.md#n03).
