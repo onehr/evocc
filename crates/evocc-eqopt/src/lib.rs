@@ -11,6 +11,8 @@ mod guard_attribution;
 pub mod known_bits;
 mod persistent;
 pub mod policy;
+pub mod registry;
+mod registry_table;
 mod scalar_eq;
 mod seed_facts;
 

@@ -19,6 +19,7 @@ use core::fmt::Write as _;
 
 use evocc_evoir::CmpOp;
 
+use crate::registry::{Rule, REGISTRIES};
 use crate::scalar_eq::ScalarOperator;
 use crate::ScalarEqBudget;
 
@@ -338,6 +339,9 @@ impl CostModel for CostFunction {
 /// producer already names the narrowest registry containing every rule it
 /// fired; this names the widest one it is willing to fire from, and a region
 /// whose rewrites reach past it is declined under Section 8.7.
+///
+/// The variants follow the table of `registry_table.rs` in order: a new
+/// registry is a new variant here, and the build stops until it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RegistryCeiling {
     V1,
@@ -348,17 +352,28 @@ pub enum RegistryCeiling {
     GuardV1,
 }
 
+const _: () = assert!(RegistryCeiling::ALL.len() == REGISTRIES.len());
+
 impl RegistryCeiling {
+    /// Every ceiling, in the order of the table.
+    pub const ALL: [Self; 5] = [Self::V1, Self::V2, Self::V3, Self::V4, Self::GuardV1];
+
+    /// The ceiling of the shipped policies: the widest P0 revision.
+    pub const DEFAULT: Self = Self::V4;
+
     /// The registry name this ceiling permits at its widest.
     #[must_use]
     pub fn name(self) -> &'static str {
-        match self {
-            Self::V1 => "p0.scalar.v1",
-            Self::V2 => "p0.scalar.v2",
-            Self::V3 => "p0.scalar.v3",
-            Self::V4 => "p0.scalar.v4",
-            Self::GuardV1 => "g0.ub.v1",
-        }
+        REGISTRIES[self as usize].name
+    }
+
+    pub(crate) fn digest(self) -> &'static str {
+        REGISTRIES[self as usize].digest
+    }
+
+    /// Whether a rule belongs to this registry or to one that it contains.
+    pub(crate) fn holds(self, rule: &Rule) -> bool {
+        REGISTRIES[self as usize].base <= rule.first && rule.first <= self as usize
     }
 }
 
@@ -407,7 +422,7 @@ impl ExtractionPolicy {
     pub fn identity_digest(&self) -> String {
         evocc_proof::sha256_hex(format!(
             "scalar-chain-v1\nselected-pair-v1\ncoupled-search-admission-v1\n{}\n{}\n{}\n{}\n{}\n{}\n",
-            self.registry.name(), crate::evp1::registry_ceiling_digest(self.registry), self.cost.weights().render(),
+            self.registry.name(), self.registry.digest(), self.cost.weights().render(),
             self.schedule.max_nodes, self.schedule.max_epochs, self.schedule.max_transactions,
         ).as_bytes())
     }
@@ -473,7 +488,7 @@ impl Default for ExtractionPolicy {
     fn default() -> Self {
         Self::new(
             "instruction-count",
-            RegistryCeiling::V4,
+            RegistryCeiling::DEFAULT,
             CostFunction::InstructionCount,
             SchedulePolicy::default(),
         )
@@ -487,25 +502,25 @@ pub fn shipped_policies() -> Vec<ExtractionPolicy> {
         ExtractionPolicy::default(),
         ExtractionPolicy::new(
             "weighted-operators",
-            RegistryCeiling::V4,
+            RegistryCeiling::DEFAULT,
             CostFunction::WeightedOperators,
             SchedulePolicy::default(),
         ),
         ExtractionPolicy::new(
             "zero-multiply",
-            RegistryCeiling::V4,
+            RegistryCeiling::DEFAULT,
             CostFunction::ZeroMultiply,
             SchedulePolicy::default(),
         ),
         ExtractionPolicy::new(
             "prefer-add",
-            RegistryCeiling::V4,
+            RegistryCeiling::DEFAULT,
             CostFunction::PreferAdd,
             SchedulePolicy::default(),
         ),
         ExtractionPolicy::new(
             "prefer-shift",
-            RegistryCeiling::V4,
+            RegistryCeiling::DEFAULT,
             CostFunction::PreferShift,
             SchedulePolicy::default(),
         ),

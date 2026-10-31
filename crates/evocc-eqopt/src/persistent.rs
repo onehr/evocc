@@ -23,7 +23,6 @@ use crate::{ExtractionPolicy, ScalarEqBudget, ScalarEqOutcome};
 
 const FIRST_PERSISTENT_OP: OpId = 20_000;
 const FIRST_INSTANCE_RULE: u32 = 100_000;
-const REVIEWED_REGISTRY: &str = "p0.scalar.v1";
 #[cfg(test)]
 const FROZEN_LAYOUT_IDENTITY: [u8; 32] = [
     0x94, 0x60, 0xb0, 0x84, 0xc6, 0xb1, 0x10, 0x93, 0x53, 0x28, 0xce, 0xd6, 0xac, 0xde, 0xd2, 0xc8,
@@ -210,7 +209,8 @@ impl EqualityState {
         for (index, record) in self.history.iter().enumerate() {
             if !record.instance.is_reviewed_instance() {
                 return Err(format!(
-                    "history entry {index} is not an instance of {REVIEWED_REGISTRY}"
+                    "history entry {index} is not an instance of {}",
+                    crate::RegistryCeiling::V1.name()
                 ));
             }
             let lhs = self.graph.find(record.lhs_class);
@@ -380,8 +380,11 @@ impl EqualityState {
         fault::check(fault::Point::Apply)?;
         if !instance.is_reviewed_instance() {
             return Err(format!(
-                "optimizer supplied a rewrite outside {REVIEWED_REGISTRY}: @{} %v{} {:?}",
-                instance.function, instance.result.id, instance.rule
+                "optimizer supplied a rewrite outside {}: @{} %v{} {:?}",
+                crate::RegistryCeiling::V1.name(),
+                instance.function,
+                instance.result.id,
+                instance.rule
             ));
         }
         if instance.rule == crate::ScalarRewrite::GuardKnownTrue

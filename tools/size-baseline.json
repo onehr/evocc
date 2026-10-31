@@ -4,7 +4,7 @@
     "crates/evocc-chir/src/inline.rs": 4290,
     "crates/evocc-chir/src/lib.rs": 3676,
     "crates/evocc-cpp/src/lib.rs": 4330,
-    "crates/evocc-eqopt/src/evp1.rs": 2743,
+    "crates/evocc-eqopt/src/evp1.rs": 2228,
     "crates/evocc-evoir/src/text_parse.rs": 2708,
     "crates/evocc-lex/src/lib.rs": 2619,
     "crates/evocc-memory/src/lib.rs": 4463,

@@ -23,15 +23,19 @@ pub(crate) enum Registry {
 }
 
 impl Registry {
-    pub(crate) fn rule(self, name: &str) -> Option<&'static Rule> {
-        let tables: &[&[Rule]] = match self {
+    /// The tables whose concatenation is the registry.
+    fn tables(self) -> &'static [&'static [Rule]] {
+        match self {
             Registry::Reviewed => &[REVIEWED],
             Registry::Revised => &[REVIEWED, REVISED],
             Registry::Widened => &[REVIEWED, REVISED, WIDENED],
             Registry::Emitting => &[REVIEWED, REVISED, WIDENED, EMITTING],
             Registry::Guards => &[GUARDS],
-        };
-        tables
+        }
+    }
+
+    pub(crate) fn rule(self, name: &str) -> Option<&'static Rule> {
+        self.tables()
             .iter()
             .flat_map(|table| table.iter())
             .find(|rule| rule.name == name)
@@ -142,7 +146,7 @@ const GUARDS: &[Rule] = &[
 
 #[cfg(test)]
 mod tests {
-    use evocc_proof::sha256_hex;
+    use evocc_proof::{sha256_hex, EvpVersion};
 
     use super::*;
 
@@ -172,8 +176,9 @@ mod tests {
         )
     }
 
-    fn digest(tables: &[&[Rule]]) -> String {
-        let text = tables
+    fn digest(registry: Registry) -> String {
+        let text = registry
+            .tables()
             .iter()
             .flat_map(|table| table.iter())
             .map(line)
@@ -181,24 +186,48 @@ mod tests {
         sha256_hex(text.as_bytes())
     }
 
+    /// The name and digest of every registry that the specification prints. The checker reads no
+    /// specification: this is the one place that a test does, so that a registry the specification
+    /// prints and the checker lacks fails here and not in a certificate.
+    fn printed() -> Vec<(String, String)> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/evoir.md");
+        let specification = std::fs::read_to_string(path).expect("the specification is present");
+        specification
+            .split("**Reviewed registry `")
+            .skip(1)
+            .map(|tail| {
+                let (name, rest) = tail.split_once('`').expect("a heading names its registry");
+                let (head, _) = rest.split_once("```text\n").expect("a heading has a block");
+                let digest = head
+                    .split('`')
+                    .find(|part| part.len() == 64 && part.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .expect("a block has its digest beside it");
+                (name.to_owned(), digest.to_owned())
+            })
+            .collect()
+    }
+
     /// The registry text is the normative statement of each rule. A table that prints back to the
     /// same SHA-256 holds the same patterns, builders and side conditions, in the same order.
     #[test]
-    fn the_tables_print_the_reviewed_registries() {
-        assert_eq!(digest(&[REVIEWED]), crate::REGISTRY_SHA256);
-        assert_eq!(digest(&[REVIEWED, REVISED]), crate::REGISTRY_V2_SHA256);
-        assert_eq!(
-            digest(&[REVIEWED, REVISED, WIDENED]),
-            crate::REGISTRY_V3_SHA256
-        );
-        assert_eq!(
-            digest(&[REVIEWED, REVISED, WIDENED, EMITTING]),
-            crate::REGISTRY_V4_SHA256
-        );
-        assert_eq!(
-            digest(&[GUARDS]),
-            "c49a0caac284fe276cf1605b312f45a8ddb5378b61dc0aaf352e03a41d21cc84"
-        );
+    fn the_checker_admits_each_registry_the_specification_prints() {
+        let printed = printed();
+        assert!(printed.len() >= 5);
+        for (name, stated) in printed {
+            let registry = crate::admitted(EvpVersion::Evp2, &name, &stated)
+                .unwrap_or_else(|| panic!("the checker does not admit {name}"));
+            assert_eq!(
+                digest(registry),
+                stated,
+                "{name}: the tables print to another digest"
+            );
+            assert!(crate::admitted(EvpVersion::Evp2, &name, &"0".repeat(64)).is_none());
+            assert_eq!(
+                crate::admitted(EvpVersion::Evp1, &name, &stated).is_some(),
+                name == "p0.scalar.v1",
+                "{name}: only evp1 carries the first registry"
+            );
+        }
     }
 
     #[test]

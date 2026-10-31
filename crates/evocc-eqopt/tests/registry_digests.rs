@@ -7,7 +7,12 @@
 //! nobody recomputed, so this recomputes every printed digest from the blocks and compares the
 //! five reviewed ones to the values pinned below. Replay tests separately bind the producer and
 //! checker to these registry identities.
+//!
+//! It also reads the producer's rule table back as registry text. `tools/registry_to_rust.py`
+//! writes that table, and this is a second reader of the same text.
 
+use evocc_eqopt::registry::{Cond, Pat, Rhs, Rule, REGISTRIES, RULES};
+use evocc_eqopt::{shipped_policies, RegistryCeiling};
 use evocc_proof::sha256_hex;
 
 /// The digests as Section 11.6 prints them.
@@ -163,4 +168,87 @@ fn a_block_prints_the_rules_its_revision_adds() {
             "p2_303_shl_one_add shl(?x,const_like(?x,1)) => add(?x,?x) when width_min(?x,2)\n",
         )
     );
+}
+
+fn pattern(node: &Pat) -> String {
+    match node {
+        Pat::Var(name) => format!("?{name}"),
+        Pat::ConstLike(name, value) => format!("const_like(?{name},{value})"),
+        Pat::Op(operation, operands) => {
+            let operands: Vec<String> = operands.iter().map(pattern).collect();
+            format!("{operation}({})", operands.join(","))
+        }
+    }
+}
+
+fn line(rule: &Rule) -> String {
+    let rhs = match &rule.rhs {
+        Rhs::Class(name) => format!("?{name}"),
+        Rhs::Node(node) => pattern(node),
+        Rhs::Bool(value) => format!("bool({value})"),
+        Rhs::Built(text) => (*text).to_owned(),
+    };
+    let when = match &rule.when {
+        Cond::True => "true".to_owned(),
+        Cond::AllConst => "all_const".to_owned(),
+        Cond::FullyKnown => "fully_known".to_owned(),
+        Cond::Covers(mask, value) => format!("covers(?{mask},?{value})"),
+        Cond::KnownZero(zero) => format!("known_zero(?{zero})"),
+        Cond::WidthMin(name, least) => format!("width_min(?{name},{least})"),
+    };
+    format!(
+        "{} {} => {rhs} when {when}\n",
+        rule.name,
+        pattern(&rule.lhs)
+    )
+}
+
+#[test]
+fn the_producer_table_reads_back_as_the_specification() {
+    let registries = printed();
+    assert_eq!(REGISTRIES.len(), registries.len());
+    for (index, (registry, printed)) in REGISTRIES.iter().zip(&registries).enumerate() {
+        assert_eq!(registry.name, printed.name);
+        assert_eq!(registry.digest, printed.digest, "{}", printed.name);
+        let first = registries
+            .iter()
+            .position(|candidate| family(&candidate.name).0 == family(&printed.name).0)
+            .expect("a family has a first registry");
+        assert_eq!(registry.base, first, "{}", printed.name);
+        let rows: String = RULES
+            .iter()
+            .filter(|rule| rule.first == index)
+            .map(line)
+            .collect();
+        assert_eq!(rows, printed.block, "{}", printed.name);
+    }
+    assert!(RULES.windows(2).all(|pair| pair[0].first <= pair[1].first));
+}
+
+#[test]
+fn the_ceilings_follow_the_table() {
+    assert_eq!(RegistryCeiling::ALL.len(), REGISTRIES.len());
+    for (ceiling, registry) in RegistryCeiling::ALL.iter().zip(REGISTRIES) {
+        assert_eq!(ceiling.name(), registry.name);
+        let label = format!("{ceiling:?}");
+        let revision = label.trim_start_matches(|c: char| !c.is_ascii_digit());
+        assert!(
+            registry.name.ends_with(&format!(".v{revision}")),
+            "{label} is not {}",
+            registry.name
+        );
+        assert_eq!(label.starts_with("Guard"), registry.name.starts_with("g0."));
+    }
+}
+
+#[test]
+fn the_default_ceiling_is_the_widest_p0_registry() {
+    let widest = REGISTRIES
+        .iter()
+        .rposition(|registry| registry.name.starts_with("p0.scalar."))
+        .expect("the table holds a P0 registry");
+    assert_eq!(RegistryCeiling::ALL[widest], RegistryCeiling::DEFAULT);
+    assert!(shipped_policies()
+        .iter()
+        .all(|policy| policy.registry() == RegistryCeiling::DEFAULT));
 }
