@@ -59,7 +59,10 @@ impl Work {
         std::fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         let executable = root.join("target/release/evocc");
         std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_evocc"), &executable).unwrap();
+        // macOS can kill the next run of an executable rewritten in place.
+        if !executable.exists() {
+            std::fs::copy(env!("CARGO_BIN_EXE_evocc"), &executable).unwrap();
+        }
         self.command_at(&executable)
     }
 
