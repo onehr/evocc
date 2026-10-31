@@ -3,6 +3,10 @@
 All notable changes to EvoCC are listed in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - Unreleased
+
+- Compile integer and pointer functions for `x86_64-unknown-linux-gnu`, with SysV scalar calls, global data and representation copies.
+
 ## [0.1.0] - 2026-10-30
 
 The first public version.
