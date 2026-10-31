@@ -393,6 +393,17 @@ func @product(%arg0: f64, %arg1: f64, %arg2: f64, %arg3: f64, %arg4: mem<all>, %
 }
 ";
 
+/// A binary128 product: libgcc's `__multc3` returns through memory.
+const COMPLEX_QUAD_PRODUCT: &str = "\
+func @product(%arg0: f128, %arg1: f128, %arg2: f128, %arg3: f128, %arg4: mem<all>, %arg5: world) -> (f128, mem<all>, world) cc = target_default
+    EFFECTS_NONE
+{
+^entry(%v0: f128, %v1: f128, %v2: f128, %v3: f128, %v4: mem<all>, %v5: world):
+    %v6 = fp.cmul.real %v0, %v1, %v2, %v3 : f128
+    ret %v6, %v4, %v5
+}
+";
+
 const VARIADIC: &str = "\
 func @first(%arg0: bits<32>, ..., %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all>, world) cc = target_default
     EFFECTS_NONE
@@ -457,13 +468,21 @@ func @leaf(%arg0: bits<32>, %arg1: mem<all>, %arg2: world) -> (bits<32>, mem<all
 }
 ";
 
+/// A binary64 complex product is a call of libgcc's `__muldc3`.
+#[test]
+fn a_double_complex_product_lowers_to_a_helper_call() {
+    let lowered = lower_module_for(RISCV64, &module(COMPLEX_PRODUCT), &|_| false)
+        .expect("a double complex product lowers");
+    assert!(format!("{:?}", lowered.functions).contains("__muldc3"));
+}
+
 #[test]
 fn forms_outside_the_scope_are_refused_by_name() {
     assert_refused(HALF, "E4009", "half-precision floating point");
     assert_refused(
-        COMPLEX_PRODUCT,
+        COMPLEX_QUAD_PRODUCT,
         "E4009",
-        "complex multiplication and division",
+        "complex long double multiplication and division",
     );
     assert_refused(FLOATING_RECORD, "E4009", "records with floating-point");
     let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
