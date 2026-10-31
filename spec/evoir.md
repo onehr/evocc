@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.0.0** | **Pinned ground truth** | Implemented rules where the text disagreed on 2026-10-30
+**Revision 3.1.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1850,7 +1850,7 @@ enabled traps, Annex F or a concurrent interpreter.
 
 #### 3.13.4 Binary128
 
-The Linux GNU `long double` type is real IEEE binary128: size 16, alignment 16,
+The AArch64 Linux GNU `long double` type is real IEEE binary128: size 16, alignment 16,
 113 significand bits. It uses the same scalar instructions, typed memory,
 initializedness, strict world ordering, C E3063 guards and block-local SSA as
 the smaller formats. Literal/static evaluation is RNE directly to binary128;
@@ -2018,6 +2018,22 @@ values (`E2202` or `E2102` for `_Float16 _Complex`, `E1007` for the other two,
 builtins of 3.13 on a half operand (`E2951`), `_Atomic` half objects
 (`E2702`), half values under `-mgeneral-regs-only` (`E4002`, EvoMIR 2.6) and
 `-fexcess-precision=16`, which is an unsupported option.
+
+#### 3.13.7 x86-64 extended storage
+
+On x86-64 Linux, C `long double` stores the x87 80-bit format in 16 bytes,
+aligned to 16. `_Complex long double` occupies 32 bytes, aligned to 16.
+Neither type has an EvoIR scalar representation. Declarations, size and
+alignment queries, pointers, record members, zero initialization and byte
+copies are admitted. A zero initializer writes zero bytes without a floating
+conversion. Negative floating zero is not a zero-byte initializer.
+
+An evaluated value of either type is `E2970`
+(`x87-long-double-value-unsupported`). This includes arithmetic, comparisons,
+conversions, nonzero initializers, scalar call arguments and results, and
+`va_arg`. The same refusal applies to translation-time value operations.
+Unevaluated operands and bodies that emission omits do not require value
+support. No x87 value is encoded as binary128.
 
 ## 4. Effect Model
 
@@ -2852,6 +2868,7 @@ for them. Codes `E4xxx` belong to EvoMIR (`spec/evomir.md`).
 | `E2967` | `unsupported-darwin-attribute` | front end |
 | `E2968` | `unsupported-pedantic-errors` | driver |
 | `E2969` | `range-designator-value-not-constant` | front end |
+| `E2970` | `x87-long-double-value-unsupported` | front end |
 | `E3001` | `read-of-uninitialized-object` | runtime |
 | `E3002` | `integer-division-by-zero` | runtime |
 | `E3003` | `integer-remainder-by-zero` | runtime |
@@ -4489,7 +4506,7 @@ Every C-HIR expression lowers to an EvoIR value of the corresponding
 | `__bf16` | `bf16`; the value of an operation is `f32` (3.13.6) |
 | `float` | `f32` |
 | `double` | `f64` |
-| `long double` | `f128` (3.13.4) |
+| `long double` | AArch64 Linux: `f128` (3.13.4); Darwin: `f64` (10.5); x86-64 Linux: storage only (3.13.7) |
 | pointer to object `T*` | `ptr<generic>`; storage duration is object metadata |
 | pointer to function | `fnptr<Sig>`, where `Sig` is the complete lowered parameter/result interface including trailing tokens |
 | `void` (in return position) | `void` (empty return type) |
@@ -9124,6 +9141,9 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.1.0.** Section 3.13.7 defines x86-64 extended storage and the
+`E2970` refusal for its value operations.
 
 **Revision 3.0.0, 2026-10-30.** The specification now states the implemented
 rules where its text disagreed with them. Pointer equality in 3.7 compares

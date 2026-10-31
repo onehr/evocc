@@ -429,10 +429,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                     self.report("E2202", "invalid-initializer-type", expression.span());
                     return None;
                 }
-                // A resolved member cast remains an rvalue in the written
-                // expression, but its checked copy plan may directly name
-                // the temporary's initializer. The identity cast adds no
-                // evaluation and must not hide static initializer actions.
+                // The identity cast must not hide static initializer actions.
                 let expression = match expression {
                     CHirExpr::Cast(cast, literal @ CHirExpr::CompoundLit(ty, _, _), _)
                         if cast == ty =>
@@ -474,6 +471,9 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 {
                     self.report("E2202", "invalid-initializer-type", expression.span());
                     return None;
+                }
+                if self.normalize_x87_initializer(target, &path, expression, actions) {
+                    return Some(());
                 }
                 let expression = self.explicit_floating_integer_conversion(target, expression);
                 actions.push(InitAction::store_scalar(

@@ -319,13 +319,13 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 self.report("E2944", "ordinary-builtin-binding-conflict", span);
             }
         }
-        // A later weak/alias declaration cannot leave a previously folded
-        // object's initializer as the authority for a replaceable definition.
+        // Weak definitions cannot supply constant initializer authority.
         for (symbol, span) in std::mem::take(&mut self.string_constant_uses) {
             if !self.string_object_binding_is_fixed(symbol) {
                 self.report("E2954", "constant-string-binding-conflict", span);
             }
         }
+        self.refuse_x87_values(&decls);
         let definitions = decls
             .iter()
             .filter_map(|declaration| match declaration {
