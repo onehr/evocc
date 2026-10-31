@@ -10,7 +10,8 @@ use super::allocation::{
     ConstraintBody, ConstraintOperand, ConstraintValue,
 };
 use super::machine::{MachInst, MachineBlock};
-use super::register::VirtualReg;
+use super::register::{RegisterList, VirtualReg};
+use super::ssa::{SCRATCH_BASE, SCRATCH_LIMIT};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifierRefusal {
@@ -25,6 +26,66 @@ fn operand_register<R: Copy>(value: ConstraintValue<R>) -> Option<R> {
         ConstraintValue::Reg(reg) => Some(reg),
         _ => None,
     }
+}
+
+/// The registers that the program binds to a value through an `asm` operand.
+fn fixed_bindings<I, T, C>(blocks: &[MachineBlock<I, T, C>]) -> BTreeSet<(u32, u8)>
+where
+    C: AllocClass,
+    I: AllocInst<Reg = VirtualReg<C>>,
+    T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
+{
+    let mut bound = BTreeSet::new();
+    for block in blocks {
+        let bodies = block
+            .insts
+            .iter()
+            .filter_map(AllocInst::assembly)
+            .chain(block.term.assembly());
+        for body in bodies {
+            for operand in body.outputs().iter().chain(body.inputs()) {
+                if let (Some(reg), Some(number)) =
+                    (operand_register(operand.value()), operand.fixed_register())
+                {
+                    bound.insert((reg.id, number));
+                }
+            }
+        }
+    }
+    bound
+}
+
+/// Whether the target allocates `number` to a value like `reg`: a register of
+/// an allocation pool, an ABI argument, result or indirect-result register, or
+/// a register that an `asm` operand of the value binds. A scratch temporary
+/// sits in the scratch register and nowhere else.
+fn allocatable<C, I, A>(
+    target: &A,
+    reg: VirtualReg<C>,
+    number: u8,
+    bound: &BTreeSet<(u32, u8)>,
+) -> bool
+where
+    C: AllocClass,
+    A: AllocationTarget<C, I>,
+{
+    if (SCRATCH_BASE..SCRATCH_LIMIT).contains(&reg.id) {
+        return number == target.cycle_scratch(reg.class);
+    }
+    let abi = target.abi();
+    let bank = usize::from(reg.class.bank());
+    let named = |lists: &[RegisterList]| {
+        lists
+            .get(bank)
+            .is_some_and(|list| list.position(number).is_some())
+    };
+    target.candidates(reg.class, false).contains(&number)
+        || target.candidates(reg.class, true).contains(&number)
+        || named(abi.argument_banks)
+        || named(abi.result_banks)
+        || abi.indirect_result == Some(number)
+        || abi.result_overflow == Some(number)
+        || bound.contains(&(reg.id, number))
 }
 
 fn verify_assembly<B, C, A, I>(
@@ -175,6 +236,54 @@ where
     Ok(())
 }
 
+/// Every register of an instruction is assigned, is in the bank of its class
+/// and is one that the target allocates.
+fn verify_registers<I, T, C, A>(
+    target: &A,
+    allocated: &Allocated<I, T, C>,
+    register: &impl Fn(VirtualReg<C>) -> Option<u8>,
+    refuse: &impl Fn(u32, String) -> VerifierRefusal,
+) -> Result<(), VerifierRefusal>
+where
+    C: AllocClass,
+    I: AllocInst<Reg = VirtualReg<C>>,
+    T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body>,
+    A: AllocationTarget<C, I>,
+{
+    let bound = fixed_bindings(&allocated.blocks);
+    for reg in allocated.blocks.iter().flat_map(|block| {
+        block
+            .insts
+            .iter()
+            .flat_map(MachInst::defs)
+            .chain(block.insts.iter().flat_map(MachInst::uses))
+            .chain(block.term.uses())
+    }) {
+        if reg.class.is_flags() {
+            continue;
+        }
+        let Some(number) = register(reg) else {
+            return Err(refuse(0, format!("%v{} is unassigned", reg.id)));
+        };
+        if !target.bank(reg.class).contains(number) {
+            return Err(refuse(
+                0,
+                format!("%v{} has an incompatible register bank", reg.id),
+            ));
+        }
+        if !allocatable(target, reg, number, &bound) {
+            return Err(refuse(
+                0,
+                format!(
+                    "%v{} is in register {number}, which the target does not allocate",
+                    reg.id
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A known virtual holder, or the meet of paths with different holders.
 type State = BTreeMap<u8, Option<u32>>;
 
@@ -202,27 +311,7 @@ where
         }
     };
 
-    for reg in allocated.blocks.iter().flat_map(|block| {
-        block
-            .insts
-            .iter()
-            .flat_map(MachInst::defs)
-            .chain(block.insts.iter().flat_map(MachInst::uses))
-            .chain(block.term.uses())
-    }) {
-        if reg.class.is_flags() {
-            continue;
-        }
-        let Some(number) = register(reg) else {
-            return Err(refuse(0, format!("%v{} is unassigned", reg.id)));
-        };
-        if !target.bank(reg.class).contains(number) {
-            return Err(refuse(
-                0,
-                format!("%v{} has an incompatible register bank", reg.id),
-            ));
-        }
-    }
+    verify_registers(target, allocated, &register, &refuse)?;
 
     let written = allocated
         .assignment

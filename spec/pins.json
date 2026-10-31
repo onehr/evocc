@@ -10,8 +10,8 @@
       "sha256": "f7410c1e861cf04c0accfa46c63ea47b896e861e33f22a4aa70791731f3f2e51"
     },
     "spec/evomir.md": {
-      "revision": "1.21.0",
-      "sha256": "1fc1ed1718eb1cb0af6b4ebee56ace67c047d6abd741913c7624f83236389720"
+      "revision": "1.22.0",
+      "sha256": "304a3177bb8a565bd7d72e84ab182bc990b94fce89a541f441430e2e58f16ab6"
     },
     "spec/target.md": {
       "revision": "2.3.0",

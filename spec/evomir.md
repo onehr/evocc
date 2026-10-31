@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.21.0** | **Pinned ground truth**
+**Revision 1.22.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -1830,6 +1830,11 @@ before boundary copies or spill rewriting. It never reads the intervals, pins,
 liveness or spill decisions of the allocator. It refuses (`E4020`) when:
 
 - a virtual register has no assignment, or one in an incompatible bank;
+- a virtual register is in a register that the target does not allocate: a
+  value sits in a register of an allocation pool, in an ABI argument, result
+  or indirect-result register, or in the register that an `asm` operand of
+  the value binds, and a scratch temporary sits in the scratch register
+  alone;
 - a value live on entry is not in its ABI argument register, or two entry
   values share a register;
 - a register read does not hold the expected virtual register on every path
@@ -2179,6 +2184,11 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.22.0, 2026-10-31.** The allocation verifier refuses a value in a
+register that the target does not allocate, such as a scratch, frame, link
+or stack register (Section 9.2). The allocators already avoid these
+registers, so no emitted byte changes.
 
 **Revision 1.21.0, 2026-10-31.** Argument placement can reserve stack bytes
 without consuming registers (Section 6.6.1). Incoming addresses and outgoing

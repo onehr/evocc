@@ -1267,7 +1267,7 @@ fn tied_early_constraints_and_out_of_range_tie_are_checked_independently() {
 }
 
 #[test]
-fn verifier_checks_bank_membership_not_allocator_pool_membership() {
+fn verifier_checks_bank_membership_and_allocator_pool_membership() {
     let source = single(
         vec![],
         vec![
@@ -1280,11 +1280,19 @@ fn verifier_checks_bank_membership_not_allocator_pool_membership() {
         vec![],
     );
     let allocated = allocate(&TINY, &source).unwrap();
-    let mut in_bank = allocated.clone();
-    in_bank.assignment.insert(0, 5); // Admitted physical bank, not an allocation candidate.
-    verify_allocation(&TINY, &in_bank).unwrap();
-    in_bank.assignment.insert(0, 16); // Other bank, even though it is a valid candidate there.
-    assert!(verify_allocation(&TINY, &in_bank).is_err());
+    verify_allocation(&TINY, &allocated).unwrap();
+    let mut forged = allocated.clone();
+    // In the bank, and no allocation candidate: the target reserves it.
+    forged.assignment.insert(0, 5);
+    let refusal = verify_allocation(&TINY, &forged).unwrap_err();
+    assert!(refusal.detail.contains("does not allocate"), "{refusal:?}");
+    // Other bank, even though it is a valid candidate there.
+    forged.assignment.insert(0, 16);
+    let refusal = verify_allocation(&TINY, &forged).unwrap_err();
+    assert!(
+        refusal.detail.contains("incompatible register bank"),
+        "{refusal:?}"
+    );
 }
 
 #[test]

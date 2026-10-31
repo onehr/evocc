@@ -1,5 +1,6 @@
 //! N03a step 1: freeze the current register facts before moving their owner.
-//! This is not permission to change allocator policy or verifier admission.
+//! This is not permission to change allocator policy. The verifier admits a
+//! register of the bank only when the target allocates it.
 
 use std::collections::BTreeMap;
 
@@ -353,8 +354,12 @@ fn local_copy(class: RegClass, number: u8) -> Allocated {
     allocated
 }
 
+/// The verifier admits a register of the bank that the target allocates to a
+/// value, and refuses every other one: a register outside the bank, and a
+/// register of the bank that is reserved (x16 to x18, x29, x30, the low halves
+/// v8 to v15 and the scratch pair v30 and v31).
 #[test]
-fn allocation_verifier_admission_remains_bank_membership_not_pool_membership() {
+fn allocation_verifier_admission_is_bank_and_pool_membership() {
     for class in [
         RegClass::Gpr32,
         RegClass::Gpr64,
@@ -363,11 +368,15 @@ fn allocation_verifier_admission_remains_bank_membership_not_pool_membership() {
         RegClass::Simd128,
     ] {
         for number in 0..=u8::MAX {
-            let admitted = if class.is_simd() {
-                (64..=95).contains(&number)
+            let (in_bank, in_pool) = if class.is_simd() {
+                (
+                    (64..=95).contains(&number),
+                    regfile::SIMD_CALLER_SAVED.contains(&number),
+                )
             } else {
-                number < 31
+                (number < 31, regfile::GPR_ALLOCATABLE.contains(&number))
             };
+            let admitted = in_bank && in_pool;
             let result = verify_allocation(&local_copy(class, number));
             assert_eq!(
                 result.is_ok(),
@@ -377,7 +386,15 @@ fn allocation_verifier_admission_remains_bank_membership_not_pool_membership() {
             if !admitted {
                 let error = result.unwrap_err();
                 assert_eq!(error.code, "E4020");
-                assert!(error.detail.contains("incompatible register bank"));
+                let reason = if in_bank {
+                    "does not allocate"
+                } else {
+                    "incompatible register bank"
+                };
+                assert!(
+                    error.detail.contains(reason),
+                    "{class:?} {number}: {error:?}"
+                );
             }
         }
     }
