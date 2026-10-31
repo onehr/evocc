@@ -1238,7 +1238,7 @@ fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Result<(), Mir
             // provenance, which has no page structure to split.
             let value =
                 match kind {
-                    SymbolKind::Global => {
+                    SymbolKind::Global | SymbolKind::ThreadLocal => {
                         MirValue::Ptr(state.globals.get(symbol).copied().ok_or_else(|| {
                             MirError::Invalid {
                                 detail: format!("address of missing global @{symbol}"),

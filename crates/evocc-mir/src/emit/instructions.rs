@@ -362,6 +362,7 @@ pub(super) fn emit_addresses(
             }
             let page = match kind {
                 SymbolKind::Global | SymbolKind::Function => "PAGE",
+                SymbolKind::ThreadLocal => unreachable!("only RISC-V64 forms a TLS entry"),
             };
             let _ = writeln!(
                 text,

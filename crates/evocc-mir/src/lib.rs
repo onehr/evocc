@@ -46,6 +46,7 @@ pub use emit::{
     RelocationModel, Target,
 };
 pub use interp::{interpret_module, MirError, MirLimits, MirOutcome, MirValue};
+pub use isa::target::SymbolKind;
 pub use linkage::{emitted_functions, emitted_functions_with_entries};
 pub use linscan::{
     allocate, allocate_for, allocate_for_with_options, render_allocated, Allocated, CALLEE_SAVED,
@@ -709,13 +710,6 @@ impl StoreKind {
     pub const fn is_integer(self) -> bool {
         matches!(self, Self::B | Self::H | Self::W | Self::X)
     }
-}
-
-/// Which symbol table an `adrp`/`add` pair names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SymbolKind {
-    Global,
-    Function,
 }
 
 /// One EvoMIR instruction: a Section 4 form, its destination class and its

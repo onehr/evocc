@@ -56,6 +56,7 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
         "quad",
         "bitfields",
         "lifecycle",
+        "tls",
     ] {
         let callee = root.join(format!("tests/riscv64/abi/{shape}_callee.c"));
         let unit = lane.write(&format!("{shape}_callee.s"), &assembly(&callee));
@@ -82,7 +83,7 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
                     &format!("{shape}-evocc-{assembler}{suffix}"),
                     mode,
                     (&[callee, driver.clone()], &headers),
-                    (&[], &expect, 10),
+                    (&["-pthread"], &expect, 10),
                 ));
             }
         }

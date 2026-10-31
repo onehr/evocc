@@ -11,6 +11,15 @@ pub enum Target {
     LinuxX86_64,
 }
 
+/// Which symbol table an `adrp`/`add` pair names. A thread-local pair names
+/// the general-dynamic entry of a TLS object, which only RISC-V64 forms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SymbolKind {
+    Global,
+    Function,
+    ThreadLocal,
+}
+
 impl Target {
     pub(crate) const fn integer_directive(self, bits: u16) -> &'static str {
         match (self.isa(), bits) {

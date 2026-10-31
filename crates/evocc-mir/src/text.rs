@@ -128,10 +128,11 @@ fn results(regs: &[VReg]) -> String {
 /// collide; the relocation name carries the distinction rather than leaving
 /// the resolution order to decide it. Revision 0.1 names no spelling: recorded
 /// gap.
-fn page_prefix(kind: SymbolKind) -> &'static str {
+pub(crate) fn page_prefix(kind: SymbolKind) -> &'static str {
     match kind {
         SymbolKind::Global => "",
         SymbolKind::Function => "FUNC",
+        SymbolKind::ThreadLocal => "TLS",
     }
 }
 

@@ -371,6 +371,44 @@
       "expect": {
         "stdout_file": "abi/lifecycle.expected"
       }
+    },
+    {
+      "name": "tls-clang-callee",
+      "units": [
+        {
+          "path": "abi/tls_callee.c",
+          "compiler": "clang"
+        },
+        "abi/tls_driver.c"
+      ],
+      "headers": [
+        "abi/tls.h"
+      ],
+      "link_flags": [
+        "-pthread"
+      ],
+      "expect": {
+        "stdout_file": "abi/tls.expected"
+      }
+    },
+    {
+      "name": "tls-clang-driver",
+      "units": [
+        "abi/tls_callee.c",
+        {
+          "path": "abi/tls_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/tls.h"
+      ],
+      "link_flags": [
+        "-pthread"
+      ],
+      "expect": {
+        "stdout_file": "abi/tls.expected"
+      }
     }
   ]
 }

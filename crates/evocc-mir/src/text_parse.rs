@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use crate::text::take_quoted;
+use crate::text::{page_prefix, take_quoted};
 use evocc_evoir::GlobalObject;
 
 use crate::{
@@ -361,14 +361,13 @@ impl<'a> Scan<'a> {
     /// the pair resolves in.
     fn page_kind(&mut self, base: &str) -> Result<SymbolKind, String> {
         self.expect("@")?;
-        if self.text.starts_with("FUNC") {
-            self.expect("FUNC")?;
-            self.expect(base)?;
-            Ok(SymbolKind::Function)
-        } else {
-            self.expect(base)?;
-            Ok(SymbolKind::Global)
-        }
+        let kind = [SymbolKind::Function, SymbolKind::ThreadLocal]
+            .into_iter()
+            .find(|kind| self.text.starts_with(page_prefix(*kind)))
+            .unwrap_or(SymbolKind::Global);
+        self.expect(page_prefix(kind))?;
+        self.expect(base)?;
+        Ok(kind)
     }
 
     fn use_list(&mut self) -> Result<Vec<VReg>, String> {

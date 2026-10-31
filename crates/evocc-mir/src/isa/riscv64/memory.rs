@@ -99,8 +99,16 @@ pub(super) fn symbol_address(
     if dst == "zero" {
         return;
     }
-    let got = got || frame.indirect.contains(&(kind, symbol.to_owned()));
     let anchor = body.local();
+    if kind == SymbolKind::ThreadLocal {
+        // General dynamic in every link mode: the pair forms the address of the
+        // TLS entry that `__tls_get_addr` takes (RISC-V psABI, TLS).
+        body.label(&anchor);
+        body.op(format_args!("auipc {dst}, %tls_gd_pcrel_hi({symbol})"));
+        body.op(format_args!("addi {dst}, {dst}, %pcrel_lo({anchor})"));
+        return;
+    }
+    let got = got || frame.indirect.contains(&(kind, symbol.to_owned()));
     body.label(&anchor);
     if got {
         body.op(format_args!("auipc {dst}, %got_pcrel_hi({symbol})"));

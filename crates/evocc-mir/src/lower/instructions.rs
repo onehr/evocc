@@ -91,6 +91,34 @@ pub(super) fn lower_basic(
             insts.push(MInst::MovImm { dst, imm: *bits });
             lowerer.bind(result, dst);
         }
+        // RISC-V64: the general-dynamic sequence is a call, so the allocator sees
+        // its clobbers. The pair forms the entry address; `__tls_get_addr` returns
+        // the address of the object.
+        Inst::TlsAddr(a) if target.isa() == crate::Isa::Riscv64 => {
+            let page = lowerer.fresh(RegClass::Gpr64);
+            let entry = lowerer.fresh(RegClass::Gpr64);
+            let address = lowerer.fresh(RegClass::Gpr64);
+            let kind = SymbolKind::ThreadLocal;
+            insts.push(MInst::Adrp {
+                dst: page,
+                symbol: a.symbol.clone(),
+                kind,
+            });
+            insts.push(MInst::AddPageOff {
+                dst: entry,
+                src: page,
+                symbol: a.symbol.clone(),
+                kind,
+            });
+            insts.push(MInst::Bl {
+                symbol: "__tls_get_addr".to_owned(),
+                args: vec![entry],
+                results: vec![address],
+                fp_mode: None,
+                returns_twice: false,
+            });
+            lowerer.bind(&a.result, address);
+        }
         Inst::TlsAddr(a) => {
             if !KERNEL.admits(target, ProfileFeature::Tls) {
                 return Err("TLS requires AArch64 ELF".into());

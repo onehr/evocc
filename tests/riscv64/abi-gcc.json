@@ -512,6 +512,59 @@
         "stdout_file": "abi/lifecycle.expected"
       },
       "mode": "shared"
+    },
+    {
+      "name": "tls-gcc",
+      "units": [
+        "abi/tls_callee.c",
+        "abi/tls_driver.c"
+      ],
+      "headers": [
+        "abi/tls.h"
+      ],
+      "link_flags": [
+        "-pthread"
+      ],
+      "expect": {
+        "stdout_file": "abi/tls.expected"
+      }
+    },
+    {
+      "name": "tls-gcc-pie",
+      "units": [
+        "abi/tls_callee.c",
+        "abi/tls_driver.c"
+      ],
+      "headers": [
+        "abi/tls.h"
+      ],
+      "link_flags": [
+        "-pthread"
+      ],
+      "expect": {
+        "stdout_file": "abi/tls.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "tls-gcc-shared",
+      "units": [
+        {
+          "path": "abi/tls_callee.c",
+          "shared": true
+        },
+        "abi/tls_driver.c"
+      ],
+      "headers": [
+        "abi/tls.h"
+      ],
+      "link_flags": [
+        "-pthread"
+      ],
+      "expect": {
+        "stdout_file": "abi/tls.expected"
+      },
+      "mode": "shared"
     }
   ]
 }

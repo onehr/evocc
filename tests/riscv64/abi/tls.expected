@@ -1,0 +1,7 @@
+tls.address ok
+tls.initial ok
+tls.extern ok
+tls.thread-address ok
+tls.thread-initial ok
+tls.thread-extern ok
+tls.main-intact ok
