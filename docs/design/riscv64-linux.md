@@ -905,8 +905,9 @@ Four refusals stay, each with its reason in the diagnostic:
 GCC 14 at -O2 contracts a complex product into fused multiply-adds, and
 Clang 19 does not, so the two inline expansions differ from the helper.
 Clang 19 passes a record of a float, a zero-width bit-field and a second
-float in integer registers, and GCC 14 in floating-point registers; EvoCC
-follows GCC 14.
+float in integer registers, and GCC 14 in floating-point registers. EvoCC
+follows GCC 14, because the psABI ignores a zero-length bit-field while it
+flattens a record.
 
 ### Totals and work split
 
