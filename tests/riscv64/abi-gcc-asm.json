@@ -339,6 +339,38 @@
       "expect": {
         "stdout_file": "abi/bitfields.expected"
       }
+    },
+    {
+      "name": "lifecycle-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/lifecycle_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      }
+    },
+    {
+      "name": "lifecycle-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/lifecycle_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      }
     }
   ]
 }

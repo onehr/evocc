@@ -468,6 +468,50 @@
         "stdout_file": "abi/bitfields.expected"
       },
       "mode": "shared"
+    },
+    {
+      "name": "lifecycle-gcc",
+      "units": [
+        "abi/lifecycle_callee.c",
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      }
+    },
+    {
+      "name": "lifecycle-gcc-pie",
+      "units": [
+        "abi/lifecycle_callee.c",
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "lifecycle-gcc-shared",
+      "units": [
+        {
+          "path": "abi/lifecycle_callee.c",
+          "shared": true
+        },
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      },
+      "mode": "shared"
     }
   ]
 }

@@ -1,0 +1,10 @@
+constructor 101
+constructor 200
+constructor default 1
+constructor 65535
+constructor default 2
+main 7
+destructor default 2
+destructor default 1
+destructor 200
+destructor 101

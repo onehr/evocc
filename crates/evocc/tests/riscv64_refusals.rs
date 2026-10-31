@@ -113,6 +113,26 @@ fn records_with_floating_members_and_long_double_are_admitted() {
     }
 }
 
+/// A constructor or a destructor is an entry of `.init_array` or
+/// `.fini_array`, with its priority; the default priority is 65535.
+#[test]
+fn constructors_and_destructors_are_admitted_as_array_entries() {
+    let text = assembly(
+        &[],
+        "static void up(void) __attribute__((constructor(101)));\n\
+         static void plain(void) __attribute__((constructor));\n\
+         static void down(void) __attribute__((destructor(102)));\n\
+         static void up(void) {}\nstatic void plain(void) {}\nstatic void down(void) {}\n",
+    );
+    for line in [
+        ".section .init_array.00101,\"aw\",%init_array\n.p2align 3\n.quad up\n",
+        ".section .init_array.65535,\"aw\",%init_array\n.p2align 3\n.quad plain\n",
+        ".section .fini_array.00102,\"aw\",%fini_array\n.p2align 3\n.quad down\n",
+    ] {
+        assert!(text.contains(line), "{line:?} in\n{text}");
+    }
+}
+
 const BUFFER: &str = "int pick(int i) { char buf[16]; buf[i & 15] = (char)i; return buf[3]; }\n";
 
 #[test]

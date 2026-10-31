@@ -339,6 +339,38 @@
       "expect": {
         "stdout_file": "abi/bitfields.expected"
       }
+    },
+    {
+      "name": "lifecycle-clang-callee",
+      "units": [
+        {
+          "path": "abi/lifecycle_callee.c",
+          "compiler": "clang"
+        },
+        "abi/lifecycle_driver.c"
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      }
+    },
+    {
+      "name": "lifecycle-clang-driver",
+      "units": [
+        "abi/lifecycle_callee.c",
+        {
+          "path": "abi/lifecycle_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/lifecycle.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/lifecycle.expected"
+      }
     }
   ]
 }

@@ -136,10 +136,16 @@ pub(super) fn emit_lifecycle(text: &mut String, target: Target, module: &Module)
     let prefix = target.symbol_prefix();
     for r in &module.lifecycle {
         let section = match (target, r.phase) {
-            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Constructor) => {
+            (
+                Target::Linux | Target::LinuxX86_64 | Target::LinuxRiscv64,
+                evocc_evoir::LifecyclePhase::Constructor,
+            ) => {
                 format!(".section .init_array.{:05},\"aw\",%init_array", r.priority)
             }
-            (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Destructor) => {
+            (
+                Target::Linux | Target::LinuxX86_64 | Target::LinuxRiscv64,
+                evocc_evoir::LifecyclePhase::Destructor,
+            ) => {
                 format!(".section .fini_array.{:05},\"aw\",%fini_array", r.priority)
             }
             (Target::Darwin, evocc_evoir::LifecyclePhase::Constructor) => {
@@ -148,7 +154,6 @@ pub(super) fn emit_lifecycle(text: &mut String, target: Target, module: &Module)
             (Target::Darwin, evocc_evoir::LifecyclePhase::Destructor) => {
                 ".section __DATA,__mod_term_func,mod_term_funcs".into()
             }
-            (Target::LinuxRiscv64, _) => unreachable!("RISC-V64 refuses lifecycle entries"),
         };
         let _ = writeln!(
             text,

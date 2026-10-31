@@ -791,7 +791,6 @@ const VECTORS: Form = Form("vectors", "outside R07");
 const PATCHABLE: Form = Form("a patchable function entry", "");
 const SECTIONS: Form = Form("an explicit section", "");
 const ALIASES: Form = Form("symbol aliases", "");
-const LIFECYCLE: Form = Form("constructors and destructors", "");
 
 /// The refusal detail of a form outside the RISC-V64 scope.
 pub(crate) fn outside(subject: &str, admitted: &str) -> String {
@@ -832,7 +831,6 @@ pub(crate) fn scan_module(target: Target, module: &Module, refusals: &mut Vec<Re
     for (present, form) in [
         (!module.tls.is_empty(), TLS),
         (!module.aliases.is_empty(), ALIASES),
-        (!module.lifecycle.is_empty(), LIFECYCLE),
         (!module.assembly.is_empty(), MODULE_ASSEMBLY),
     ] {
         if present {
