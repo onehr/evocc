@@ -6,6 +6,133 @@
 
 use super::register::RegisterList;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgumentPlacement {
+    Stack {
+        argument: usize,
+        align: u32,
+    },
+    Memory {
+        argument: usize,
+        size: u64,
+        align: u32,
+    },
+}
+
+impl ArgumentPlacement {
+    #[must_use]
+    pub const fn argument(self) -> usize {
+        match self {
+            Self::Stack { argument, .. } | Self::Memory { argument, .. } => argument,
+        }
+    }
+
+    #[must_use]
+    pub const fn alignment(self) -> u32 {
+        match self {
+            Self::Stack { align, .. } | Self::Memory { align, .. } => align,
+        }
+    }
+
+    fn validate(self) -> Result<(), String> {
+        if !self.alignment().is_power_of_two() {
+            return Err("argument alignment must be a nonzero power of two".into());
+        }
+        if matches!(self, Self::Memory { size: 0, .. }) {
+            return Err("a memory argument must have nonzero size".into());
+        }
+        Ok(())
+    }
+
+    pub fn validate_list(items: &[Self], arguments: usize) -> Result<(), String> {
+        let mut previous = None;
+        for item in items {
+            item.validate()?;
+            let index = item.argument();
+            if index >= arguments || previous.is_some_and(|previous| previous >= index) {
+                return Err("argument placements must name ordered distinct arguments".into());
+            }
+            previous = Some(index);
+        }
+        Ok(())
+    }
+
+    pub fn place(
+        self,
+        cursor: &mut ArgumentCursor<'_>,
+        words: u32,
+        slot_bytes: u64,
+    ) -> Result<u32, String> {
+        self.validate()?;
+        if !slot_bytes.is_power_of_two() {
+            return Err("ABI stack slots must have power-of-two size".into());
+        }
+        let words = match self {
+            Self::Stack { .. } => words,
+            Self::Memory { size, .. } => u32::try_from(size.div_ceil(slot_bytes))
+                .map_err(|_| "memory argument exceeds the stack slot range")?,
+        };
+        let alignment = u32::try_from(u64::from(self.alignment()).div_ceil(slot_bytes))
+            .map_err(|_| "argument alignment exceeds the stack slot range")?;
+        cursor.stack(words, alignment)
+    }
+}
+
+fn decimal<T: std::str::FromStr>(text: &str) -> Result<T, String> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("argument placement requires unsigned decimal fields".into());
+    }
+    text.parse()
+        .map_err(|_| "argument placement field is out of range".into())
+}
+
+impl std::str::FromStr for ArgumentPlacement {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (argument, body) = text.split_once('=').ok_or("argument placement needs '='")?;
+        let argument = decimal(argument)?;
+        let result = if let Some(align) = body
+            .strip_prefix("stack(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            Self::Stack {
+                argument,
+                align: decimal(align)?,
+            }
+        } else if let Some(fields) = body
+            .strip_prefix("memory(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let (size, align) = fields
+                .split_once(',')
+                .ok_or("memory placement needs size and alignment")?;
+            Self::Memory {
+                argument,
+                size: decimal(size)?,
+                align: decimal(align)?,
+            }
+        } else {
+            return Err("unknown argument placement".into());
+        };
+        result.validate()?;
+        Ok(result)
+    }
+}
+
+impl std::fmt::Display for ArgumentPlacement {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stack { argument, align } => write!(formatter, "{argument}=stack({align})"),
+            Self::Memory {
+                argument,
+                size,
+                align,
+            } => write!(formatter, "{argument}=memory({size},{align})"),
+        }
+    }
+}
+
 /// The generated facts of one ABI. Banks are indexed by the allocator's
 /// register-bank number, so a bank's argument registers and its variadic save
 /// width share an index.
@@ -131,6 +258,21 @@ impl<'a> ArgumentCursor<'a> {
             self.stack += words;
             Err(slot)
         }
+    }
+
+    pub fn stack(&mut self, words: u32, align_words: u32) -> Result<u32, String> {
+        if words == 0 || !align_words.is_power_of_two() {
+            return Err("stack argument needs a size and power-of-two alignment".into());
+        }
+        let slot = self
+            .stack
+            .checked_next_multiple_of(align_words)
+            .ok_or("stack argument alignment overflows")?;
+        let end = slot
+            .checked_add(words)
+            .ok_or("stack argument extent overflows")?;
+        self.stack = end;
+        Ok(slot)
     }
 
     /// Registers of `bank` consumed so far.
