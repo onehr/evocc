@@ -487,6 +487,40 @@
       "expect": {
         "stdout_file": "abi/asm.expected"
       }
+    },
+    {
+      "name": "half-clang-callee",
+      "units": [
+        {
+          "path": "abi/half_callee.c",
+          "compiler": "clang"
+        },
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "half-clang-driver",
+      "units": [
+        "abi/half_callee.c",
+        {
+          "path": "abi/half_driver.c",
+          "compiler": "clang"
+        }
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30
     }
   ]
 }

@@ -675,6 +675,53 @@
         "stdout_file": "abi/asm.expected"
       },
       "mode": "shared"
+    },
+    {
+      "name": "half-gcc",
+      "units": [
+        "abi/half_callee.c",
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "half-gcc-pie",
+      "units": [
+        "abi/half_callee.c",
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30,
+      "mode": "pie"
+    },
+    {
+      "name": "half-gcc-shared",
+      "units": [
+        {
+          "path": "abi/half_callee.c",
+          "shared": true
+        },
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30,
+      "mode": "shared"
     }
   ]
 }

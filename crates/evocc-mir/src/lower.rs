@@ -2847,7 +2847,7 @@ fn lower_floating(
         .chain(std::iter::once(result))
         .any(|v| evocc_evoir::is_half_type(&v.ty))
     {
-        return lower_half(lowerer, insts, operation, strict);
+        return crate::isa::riscv64::half::lower_for_target(lowerer, insts, operation, strict);
     }
     let kind = operation
         .arguments
@@ -3053,7 +3053,7 @@ fn lower_floating(
 /// bits in a `gpr32`, and a representation move renames that register. A
 /// conversion between the two half formats passes through the exact
 /// binary32 value. An integer source of at most 32 bits is extended first.
-fn lower_half(
+pub(crate) fn lower_half(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,
     operation: &evocc_evoir::FloatingInst,

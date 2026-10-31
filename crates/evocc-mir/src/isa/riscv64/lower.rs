@@ -780,8 +780,12 @@ fn complex_quad(operation: &evocc_evoir::FloatingInst) -> bool {
 }
 
 const HALF: Form = Form(
-    "half-precision floating point",
-    "RV64GC has no half-precision register",
+    "half-precision floating point in a parameter, a result or a call",
+    "the RISC-V psABI passes a half NaN-boxed in a floating-point register; a half in memory, a conversion and a block value are inside",
+);
+const BFLOAT: Form = Form(
+    "bfloat16 floating point",
+    "GCC 14 has no bfloat16 type without Zfbfmin",
 );
 const COMPLEX: Form = Form(
     "complex long double multiplication and division",
@@ -890,9 +894,18 @@ impl Scan<'_> {
         }
     }
 
-    fn types(&mut self, block: u32, index: usize, ty: &EvoIRType) {
-        if evocc_evoir::floating_kind(ty).is_some_and(evocc_types::FloatKind::is_half) {
+    /// A value that crosses a function boundary: a half would travel in a
+    /// floating-point register.
+    fn boundary(&mut self, block: u32, index: usize, ty: &EvoIRType) {
+        if evocc_evoir::floating_kind(ty) == Some(evocc_types::FloatKind::F16) {
             self.refuse(E4009, block, index, HALF);
+        }
+        self.types(block, index, ty);
+    }
+
+    fn types(&mut self, block: u32, index: usize, ty: &EvoIRType) {
+        if evocc_evoir::floating_kind(ty) == Some(evocc_types::FloatKind::BF16) {
+            self.refuse(E4009, block, index, BFLOAT);
         }
         if matches!(ty, EvoIRType::Vec(..)) {
             self.refuse(E4002, block, index, VECTORS);
@@ -928,7 +941,7 @@ impl Scan<'_> {
             .map(|param| &param.ty)
             .chain(&function.ret_tys)
         {
-            self.types(entry, 0, ty);
+            self.boundary(entry, 0, ty);
         }
         for block in &function.blocks {
             for arg in &block.args {
@@ -942,8 +955,16 @@ impl Scan<'_> {
     }
 
     fn inst(&mut self, module: &Module, block: u32, index: usize, inst: &Inst) {
+        let call = matches!(
+            inst,
+            Inst::Call { .. } | Inst::IndirectCall { .. } | Inst::VaAccess(_)
+        );
         for value in inst_results(inst).into_iter().chain(inst_uses(inst)) {
-            self.types(block, index, &value.ty);
+            if call {
+                self.boundary(block, index, &value.ty);
+            } else {
+                self.types(block, index, &value.ty);
+            }
         }
         let form = match inst {
             Inst::Floating(operation) if complex_quad(operation) => COMPLEX,

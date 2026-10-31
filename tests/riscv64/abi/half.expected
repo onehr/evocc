@@ -1,0 +1,8 @@
+half.widen ok
+half.widen-double ok
+half.narrow ok
+half.narrow-double ok
+half.from-int ok
+half.from-unsigned ok
+half.add ok
+half.scale ok

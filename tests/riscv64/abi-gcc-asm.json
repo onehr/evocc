@@ -485,6 +485,40 @@
       "expect": {
         "stdout_file": "abi/asm.expected"
       }
+    },
+    {
+      "name": "half-gcc-asm-gnu",
+      "units": [
+        {
+          "path": "abi/half_callee.c",
+          "assembler": "gnu"
+        },
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "half-gcc-asm-llvm",
+      "units": [
+        {
+          "path": "abi/half_callee.c",
+          "assembler": "llvm"
+        },
+        "abi/half_driver.c"
+      ],
+      "headers": [
+        "abi/half.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/half.expected"
+      },
+      "timeout": 30
     }
   ]
 }

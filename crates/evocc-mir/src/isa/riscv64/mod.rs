@@ -10,6 +10,7 @@ pub mod encodings;
 pub mod expansions;
 mod flags;
 mod floating;
+pub(crate) mod half;
 mod insts;
 pub(crate) mod lower;
 mod memory;

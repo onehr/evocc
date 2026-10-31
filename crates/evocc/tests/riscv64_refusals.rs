@@ -67,6 +67,11 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "a floating-point or vector register in Asm",
         ),
         (
+            "_Float16 identity(_Float16 x) { return x; }",
+            "E4009",
+            "half-precision floating point in a parameter, a result or a call",
+        ),
+        (
             "volatile long double v;\nlong double get(void) { return v; }",
             "E4009",
             "volatile pair accesses",
@@ -127,6 +132,25 @@ fn thread_local_storage_is_admitted_as_general_dynamic() {
     assert!(text.contains(".section .tdata,\"awT\",%progbits"), "{text}");
     assert!(text.contains("%tls_gd_pcrel_hi(t)"), "{text}");
     assert!(text.contains("    call __tls_get_addr\n"), "{text}");
+}
+
+/// A half in memory converts with libgcc's helpers, NaN-boxed in a
+/// floating-point register; a half in a parameter or a call stays refused.
+#[test]
+fn half_precision_memory_and_conversions_are_admitted() {
+    let text = assembly(
+        &[],
+        "void f(const _Float16 *h, float *s, double *d, _Float16 *o, int i) {\n\
+         s[0] = h[0]; d[0] = h[1]; o[0] = (_Float16)s[1]; o[1] = (_Float16)d[1]; o[2] = (_Float16)i; }\n",
+    );
+    for line in [
+        "    call __extendhfsf2\n",
+        "    call __truncsfhf2\n",
+        "    call __truncdfhf2\n",
+        "    fmv.w.x fa0, ",
+    ] {
+        assert!(text.contains(line), "{line:?} in\n{text}");
+    }
 }
 
 /// An `asm` with general-register, immediate and memory operands, and with
