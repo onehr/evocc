@@ -201,21 +201,7 @@ impl<'a> FunctionLowerer<'a> {
                 evocc_types::FloatKind::F32
                 | evocc_types::FloatKind::F64
                 | evocc_types::FloatKind::F128,
-            ) => {
-                let mut layout = self.access_layout(ty, span)?;
-                if mode == ZeroInitializer::PointerProvenance {
-                    return Ok(());
-                }
-                layout.align_bytes = layout.align_bytes.min(alignment);
-                let integer = if layout.size_bytes == 4 {
-                    CIntegerType::UINT
-                } else {
-                    CIntegerType::ULONG
-                };
-                let zero = self.constant(state, integer, 0)?;
-                self.emit_memory_store_with_layout(address, zero, layout, false, state)?;
-                Ok(())
-            }
+            ) => self.emit_zero_float_storage(address, ty, mode, span, state, alignment),
             TypeKind::TargetBuiltin(kind) if kind.half_format().is_some() => {
                 let mut layout = self.access_layout(ty, span)?;
                 if mode == ZeroInitializer::PointerProvenance {
@@ -456,6 +442,47 @@ impl<'a> FunctionLowerer<'a> {
                 Ok(())
             }
         }
+    }
+
+    fn emit_zero_float_storage(
+        &mut self,
+        address: Value,
+        ty: TypeId,
+        mode: ZeroInitializer,
+        span: SourceSpan,
+        state: &mut State,
+        alignment: u32,
+    ) -> Result<(), LowerError> {
+        let mut layout = self.access_layout(ty, span)?;
+        if mode == ZeroInitializer::PointerProvenance {
+            return Ok(());
+        }
+        layout.align_bytes = layout.align_bytes.min(alignment);
+        if floating::scalar_format(self.unit.types(), self.target, ty)
+            == Some(evocc_types::FloatKind::X87)
+        {
+            // Storage-only x87 has no numeric EvoIR format.
+            for offset in (0..layout.size_bytes).step_by(8) {
+                let at = self.constant_offset_address(address.clone(), offset, state)?;
+                let zero = self.constant(state, CIntegerType::ULONG, 0)?;
+                self.emit_memory_store_with_layout(
+                    at,
+                    zero,
+                    AccessLayout::new(8, layout.align_bytes.min(8)),
+                    false,
+                    state,
+                )?;
+            }
+            return Ok(());
+        }
+        let integer = if layout.size_bytes == 4 {
+            CIntegerType::UINT
+        } else {
+            CIntegerType::ULONG
+        };
+        let zero = self.constant(state, integer, 0)?;
+        self.emit_memory_store_with_layout(address, zero, layout, false, state)?;
+        Ok(())
     }
 
     pub(super) fn lower_memory_declaration(

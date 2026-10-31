@@ -100,6 +100,58 @@ fn x87_values_report_the_registered_front_end_code() {
 }
 
 #[test]
+fn x87_zero_initialization_is_valid_integer_storage() {
+    let directory = std::env::temp_dir().join(format!("evocc-x87-storage-{}", std::process::id()));
+    assert!(!directory.exists());
+    std::fs::create_dir(&directory).unwrap();
+    for (index, (declaration, pointer, count)) in [
+        ("long double x=0.L;", "&x", 1),
+        ("long double x={};", "&x", 1),
+        ("long double x[2]={0};", "x", 2),
+        ("struct { char a; long double value; char b; } x={.a=3,.b=7}; if(x.a!=3 || x.b!=7) return 2;", "&x.value", 1),
+    ].into_iter().enumerate() {
+        let source = format!("int main(void){{{declaration} unsigned char *p=(unsigned char *)({pointer}); int i,j; for(j=0;j<{count};j++) for(i=0;i<10;i++) if(p[j*16+i]) return 1; return 0;}}\n");
+        let checked = run(&["--check", TARGET, "/dev/stdin"], &source);
+        assert!(checked.status.success(), "case {index}: {checked:?}");
+        assert!(String::from_utf8_lossy(&checked.stdout).contains("main returned 0"));
+        let assembly = run(&["--emit=asm", TARGET, "/dev/stdin"], &source);
+        assert!(assembly.status.success(), "case {index}: {assembly:?}");
+        std::fs::write(directory.join(format!("{index}.s")), assembly.stdout).unwrap();
+    }
+    let output = Command::new("/usr/local/bin/container")
+        .args([
+            "run",
+            "--rm",
+            "--platform",
+            "linux/amd64",
+            "--network",
+            "none",
+            "--cpus",
+            "2",
+            "--memory",
+            "2G",
+            "-v",
+        ])
+        .arg(format!("{}:/work", directory.display()))
+        .args([
+            "-w",
+            "/work",
+            "evo-nexlab-amd64:sealed",
+            "sh",
+            "-ec",
+            "for s in 0 1 2 3; do gcc-14 $s.s -o run; ./run; done",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{output:?}; retained {}",
+        directory.display()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn proof_required_refuses_the_target_before_export_or_output() {
     let directory = std::env::temp_dir().join(format!("evocc-x86-proof-{}", std::process::id()));
     assert!(!directory.exists());
