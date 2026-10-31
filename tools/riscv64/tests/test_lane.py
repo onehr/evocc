@@ -241,6 +241,22 @@ class ManifestTest(unittest.TestCase):
         case = self.repo.case(units=["unit.s"], expect={"failing_step": "assemble:unit.s"})
         self.assertEqual((case.expect.failing_step, case.expect.exit), ("assemble:unit.s", None))
 
+    def test_the_mode_is_static_pie_or_shared_and_a_shared_unit_needs_the_shared_mode(self):
+        for mode in ("static", "pie"):
+            case = self.repo.case(name=f"plain-{mode}", mode=mode)
+            self.assertEqual(step(case, "link").argv[1], "-static" if mode == "static" else "-pie")
+        with self.assertRaises(lane.ManifestError):
+            self.repo.case(mode="dynamic")
+        with self.assertRaises(lane.ManifestError):
+            self.repo.case(units=[{"path": "callee.c", "shared": True}, "driver.c"])
+        with self.assertRaises(lane.ManifestError):
+            self.repo.case(mode="shared", units=["callee.c", "driver.c"])
+        with self.assertRaises(lane.ManifestError):
+            self.repo.case(mode="shared", units=[{"path": "callee.c", "shared": True}])
+        with self.assertRaises(lane.ManifestError):
+            self.repo.case(mode="shared", link=False,
+                           units=[{"path": "callee.c", "shared": True}, "driver.c"])
+
     def test_a_case_without_a_link_has_no_run_to_expect(self):
         self.repo.case()
         unit = {"name": "probe", "units": ["unit.s"], "link": False}
@@ -330,6 +346,30 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(step(case, "run").argv, ("qemu-riscv64", "pair.exe", "one", "two"))
         self.assertEqual(step(case, "run").timeout, 3)
         self.assertEqual({item.timeout for item in case.steps if item.kind != "run"}, {lane.BUILD_TIMEOUT})
+
+    def test_a_pie_case_compiles_with_fpie_links_pie_and_runs_with_the_cross_sysroot(self):
+        case = self.repo.case(name="pair", units=["callee.c", "driver.c"], mode="pie", link_flags=["-lm"],
+                              args=["one"])
+        self.assertEqual(step(case, "compile:callee.c").argv, (
+            "riscv64-linux-gnu-gcc-14", "-march=rv64gc", "-mabi=lp64d", "-O2", "-fPIE", "-c",
+            "src/callee.c", "-o", "obj/callee.o"))
+        self.assertEqual(step(case, "link").argv, (
+            "riscv64-linux-gnu-gcc-14", "-pie", "obj/callee.o", "obj/driver.o", "-lm", "-o", "pair.exe"))
+        self.assertEqual(step(case, "run").argv, (
+            "qemu-riscv64", "-L", "/usr/riscv64-linux-gnu", "pair.exe", "one"))
+
+    def test_a_shared_case_links_its_shared_units_into_libcase_and_the_rest_against_it(self):
+        case = self.repo.case(name="pair", mode="shared",
+                              units=[{"path": "unit.s", "shared": True}, {"path": "callee.c", "shared": True},
+                                     "driver.c"])
+        self.assertEqual(step(case, "compile:callee.c").argv[3:5], ("-O2", "-fPIC"))
+        self.assertEqual(step(case, "compile:driver.c").argv[3:5], ("-O2", "-fPIE"))
+        self.assertEqual(step(case, "link:libcase.so").argv, (
+            "riscv64-linux-gnu-gcc-14", "-shared", "obj/unit.o", "obj/callee.o", "-o", "libcase.so"))
+        self.assertEqual(step(case, "link").argv, (
+            "riscv64-linux-gnu-gcc-14", "-pie", "obj/driver.o", "-L.", "-lcase", "-Wl,-rpath,$ORIGIN",
+            "-o", "pair.exe"))
+        self.assertEqual(step(case, "run").argv[:3], ("qemu-riscv64", "-L", "/usr/riscv64-linux-gnu"))
 
     def test_the_container_mounts_only_the_work_directory_without_network(self):
         work = self.repo.root / "target" / "riscv64-lane" / "lane"

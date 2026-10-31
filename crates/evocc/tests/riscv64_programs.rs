@@ -144,41 +144,56 @@ fn programs_end_as_gcc_14_ends_them() {
             .iter()
             .map(|flag| lane::json(flag))
             .collect();
-        let sources: Vec<String> = program
-            .units
-            .iter()
-            .map(|file| {
-                format!(
-                    "{{\"path\": {}, \"flags\": [{}]}}",
-                    lane::json(&path(file)),
-                    flags.join(", ")
-                )
-            })
-            .collect();
-        cases.push(lane::case_linked(
-            &format!("{}-gcc", program.name),
-            (&sources, &[]),
-            program.link,
-            program.expect,
-        ));
         let first = root.join(format!("tests/riscv64/programs/{}", program.units[0]));
         let unit = lane.write(
             &format!("{}.s", program.name),
             &assembly(&first, program.options),
         );
-        for assembler in ["gnu", "llvm"] {
-            let mut units = vec![lane::unit(&unit, assembler, true)];
-            units.extend(
-                program.units[1..]
-                    .iter()
-                    .map(|file| lane::json(&path(file))),
-            );
-            cases.push(lane::case_linked(
-                &format!("{}-evocc-{assembler}", program.name),
-                (&units, &[]),
-                program.link,
-                program.expect,
+        // Static, as a PIE, and as a PIE that loads the units after the first
+        // from a shared object. A single unit has nothing to share.
+        for (mode, suffix) in [("static", ""), ("pie", "-pie"), ("shared", "-shared")] {
+            if mode == "shared" && program.units.len() < 2 {
+                continue;
+            }
+            let sources: Vec<String> = program
+                .units
+                .iter()
+                .enumerate()
+                .map(|(index, file)| {
+                    let shared = mode == "shared" && index > 0;
+                    format!(
+                        "{{\"path\": {}, \"flags\": [{}], \"shared\": {shared}}}",
+                        lane::json(&path(file)),
+                        flags.join(", ")
+                    )
+                })
+                .collect();
+            let run = (program.link, program.expect, 20);
+            cases.push(lane::case_in_mode(
+                &format!("{}-gcc{suffix}", program.name),
+                mode,
+                (&sources, &[]),
+                run,
             ));
+            for assembler in ["gnu", "llvm"] {
+                let mut units = vec![lane::unit(&unit, assembler, true)];
+                units.extend(program.units[1..].iter().map(|file| {
+                    if mode == "shared" {
+                        format!(
+                            "{{\"path\": {}, \"shared\": true}}",
+                            lane::json(&path(file))
+                        )
+                    } else {
+                        lane::json(&path(file))
+                    }
+                }));
+                cases.push(lane::case_in_mode(
+                    &format!("{}-evocc-{assembler}{suffix}", program.name),
+                    mode,
+                    (&units, &[]),
+                    run,
+                ));
+            }
         }
     }
     if let Err(output) = lane.run(&cases) {

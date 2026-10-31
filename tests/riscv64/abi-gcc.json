@@ -140,6 +140,334 @@
       "expect": {
         "stdout_file": "abi/bitfields.expected"
       }
+    },
+    {
+      "name": "args-gcc-pie",
+      "units": [
+        "abi/args_callee.c",
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "args-gcc-shared",
+      "units": [
+        {
+          "path": "abi/args_callee.c",
+          "shared": true
+        },
+        "abi/args_driver.c"
+      ],
+      "headers": [
+        "abi/args.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/args.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "narrow-gcc-pie",
+      "units": [
+        "abi/narrow_callee.c",
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "narrow-gcc-shared",
+      "units": [
+        {
+          "path": "abi/narrow_callee.c",
+          "shared": true
+        },
+        "abi/narrow_driver.c"
+      ],
+      "headers": [
+        "abi/narrow.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/narrow.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "wide-gcc-pie",
+      "units": [
+        "abi/wide_callee.c",
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "wide-gcc-shared",
+      "units": [
+        {
+          "path": "abi/wide_callee.c",
+          "shared": true
+        },
+        "abi/wide_driver.c"
+      ],
+      "headers": [
+        "abi/wide.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/wide.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "saved-gcc-pie",
+      "units": [
+        "abi/saved_callee.c",
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "saved-gcc-shared",
+      "units": [
+        {
+          "path": "abi/saved_callee.c",
+          "shared": true
+        },
+        "abi/saved_driver.c"
+      ],
+      "headers": [
+        "abi/saved.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/saved.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "records-gcc-pie",
+      "units": [
+        "abi/records_callee.c",
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "records-gcc-shared",
+      "units": [
+        {
+          "path": "abi/records_callee.c",
+          "shared": true
+        },
+        "abi/records_driver.c"
+      ],
+      "headers": [
+        "abi/records.h",
+        "abi/records_checks.inc",
+        "abi/records_decl.inc",
+        "abi/records_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/records.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "floats-gcc-pie",
+      "units": [
+        "abi/floats_callee.c",
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "floats-gcc-shared",
+      "units": [
+        {
+          "path": "abi/floats_callee.c",
+          "shared": true
+        },
+        "abi/floats_driver.c"
+      ],
+      "headers": [
+        "abi/floats.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/floats.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "varargs-gcc-pie",
+      "units": [
+        "abi/varargs_callee.c",
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "varargs-gcc-shared",
+      "units": [
+        {
+          "path": "abi/varargs_callee.c",
+          "shared": true
+        },
+        "abi/varargs_driver.c"
+      ],
+      "headers": [
+        "abi/varargs.h",
+        "abi/varargs_checks.inc",
+        "abi/varargs_decl.inc",
+        "abi/varargs_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/varargs.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "mixed-gcc-pie",
+      "units": [
+        "abi/mixed_callee.c",
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "mixed-gcc-shared",
+      "units": [
+        {
+          "path": "abi/mixed_callee.c",
+          "shared": true
+        },
+        "abi/mixed_driver.c"
+      ],
+      "headers": [
+        "abi/mixed.h",
+        "abi/mixed_checks.inc",
+        "abi/mixed_decl.inc",
+        "abi/mixed_calls.inc"
+      ],
+      "expect": {
+        "stdout_file": "abi/mixed.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "quad-gcc-pie",
+      "units": [
+        "abi/quad_callee.c",
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "quad-gcc-shared",
+      "units": [
+        {
+          "path": "abi/quad_callee.c",
+          "shared": true
+        },
+        "abi/quad_driver.c"
+      ],
+      "headers": [
+        "abi/quad.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/quad.expected"
+      },
+      "mode": "shared"
+    },
+    {
+      "name": "bitfields-gcc-pie",
+      "units": [
+        "abi/bitfields_callee.c",
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      },
+      "mode": "pie"
+    },
+    {
+      "name": "bitfields-gcc-shared",
+      "units": [
+        {
+          "path": "abi/bitfields_callee.c",
+          "shared": true
+        },
+        "abi/bitfields_driver.c"
+      ],
+      "headers": [
+        "abi/bitfields.h"
+      ],
+      "expect": {
+        "stdout_file": "abi/bitfields.expected"
+      },
+      "mode": "shared"
     }
   ]
 }

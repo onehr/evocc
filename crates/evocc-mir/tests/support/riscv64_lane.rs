@@ -62,6 +62,34 @@ pub fn unit(path: &str, assembler: &str, audit: bool) -> String {
     )
 }
 
+/// A unit that goes into `libcase.so` when its case is in mode `shared`.
+pub fn shared_unit(path: &str, assembler: &str) -> String {
+    format!(
+        "{{\"path\": {}, \"assembler\": {}, \"audit\": true, \"shared\": true}}",
+        json(path),
+        json(assembler)
+    )
+}
+
+/// A case linked and run in `mode`: `static`, `pie` or `shared`.
+pub fn case_in_mode(
+    name: &str,
+    mode: &str,
+    (units, headers): (&[String], &[String]),
+    (link_flags, expect, timeout): (&[&str], &str, u32),
+) -> String {
+    let headers: Vec<String> = headers.iter().map(|header| json(header)).collect();
+    let flags: Vec<String> = link_flags.iter().map(|flag| json(flag)).collect();
+    format!(
+        "{{\"name\": {}, \"units\": [{}], \"headers\": [{}], \"mode\": {}, \"link_flags\": [{}], \"timeout\": {timeout}, \"expect\": {expect}}}",
+        json(name),
+        units.join(", "),
+        headers.join(", "),
+        json(mode),
+        flags.join(", ")
+    )
+}
+
 /// One case: its name, units, headers, `expect` object and run timeout in
 /// seconds.
 pub fn case(

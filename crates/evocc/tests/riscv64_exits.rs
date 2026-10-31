@@ -32,7 +32,9 @@ fn assembly(source: &std::path::Path) -> String {
 }
 
 /// The callee of each shape is EvoCC's and the driver GCC's. Each callee also
-/// calls back into functions of the driver, so both directions cross.
+/// calls back into functions of the driver, so both directions cross. The
+/// programs are linked static, as a PIE, and with the callee in a shared
+/// object that the PIE driver loads.
 #[test]
 fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
     if let Some(reason) = lane::unavailable() {
@@ -63,20 +65,25 @@ fn integer_abi_cross_calls_agree_with_gcc_14_in_both_directions() {
                 headers.push(lane.repository(&format!("tests/riscv64/abi/{shape}_{include}.inc")));
             }
         }
-        for assembler in ["gnu", "llvm"] {
-            cases.push(lane::case(
-                &format!("{shape}-evocc-{assembler}"),
-                &[
-                    lane::unit(&unit, assembler, true),
-                    lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}_driver.c"))),
-                ],
-                &headers,
-                &format!(
-                    "{{\"stdout_file\": {}}}",
-                    lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}.expected")))
-                ),
-                10,
-            ));
+        let driver = lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}_driver.c")));
+        let expect = format!(
+            "{{\"stdout_file\": {}}}",
+            lane::json(&lane.repository(&format!("tests/riscv64/abi/{shape}.expected")))
+        );
+        for (mode, suffix) in [("static", ""), ("pie", "-pie"), ("shared", "-shared")] {
+            for assembler in ["gnu", "llvm"] {
+                let callee = if mode == "shared" {
+                    lane::shared_unit(&unit, assembler)
+                } else {
+                    lane::unit(&unit, assembler, true)
+                };
+                cases.push(lane::case_in_mode(
+                    &format!("{shape}-evocc-{assembler}{suffix}"),
+                    mode,
+                    (&[callee, driver.clone()], &headers),
+                    (&[], &expect, 10),
+                ));
+            }
         }
     }
     if let Err(output) = lane.run(&cases) {

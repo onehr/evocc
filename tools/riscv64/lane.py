@@ -21,12 +21,14 @@ Manifest: a JSON object with "schema": "evocc-riscv64-lane-v1", an optional
   name          unique; letters, digits, '.', '_' and '-'
   description   optional text
   units         .s and .c files: a path, or {path, compiler, assembler,
-                flags, audit}; paths are relative to the manifest
+                flags, audit, shared}; paths are relative to the manifest
   headers       files copied beside the units for quoted includes
   compiler      default compiler of the .c units: gcc or clang (gcc)
   assembler     default assembler of the .s units: gnu or llvm (gnu)
   link          false stops after the objects and their audit (true)
   link_flags    arguments after the objects in the link command
+  mode          static, pie or shared (static); a pie program is linked -pie
+                and a shared case puts its shared units in libcase.so
   args          program arguments
   timeout       run timeout in seconds (10)
   expect        {exit, signal, stdout, stdout_file, stderr_contains,
@@ -41,13 +43,19 @@ Commands, run in the case directory:
   llvm    clang-19 --target=riscv64-linux-gnu -march=rv64gc -mabi=lp64d
           -c FLAGS
   link    riscv64-linux-gnu-gcc-14 -static OBJECTS LINK_FLAGS -o CASE.exe
+          mode pie: -pie in place of -static
+          mode shared: riscv64-linux-gnu-gcc-14 -shared SHARED_OBJECTS
+          -o libcase.so, then -pie OTHER_OBJECTS -L. -lcase
+          -Wl,-rpath,$ORIGIN LINK_FLAGS -o CASE.exe
   run     qemu-riscv64 CASE.exe ARGS
+          mode pie or shared: qemu-riscv64 -L /usr/riscv64-linux-gnu CASE.exe ARGS
   audit   riscv64-linux-gnu-objdump -d -M no-aliases OBJECT
           riscv64-linux-gnu-readelf -A OBJECT
 
 A .c unit that names an assembler is compiled with -S instead of -c, and
 that assembler assembles the result. The flags of a .c unit follow -O2
-and can override it.
+and can override it. In mode pie or shared a .c unit gets -fPIE, and -fPIC
+when it is shared, before its own flags.
 
 Expectations. Without failing_step, every step must succeed and the run
 must end with exit (default 0) or with signal, a Linux signal name such
@@ -133,6 +141,12 @@ ASSEMBLERS = {
 }
 OPTIMIZATION = ["-O2"]
 LINKER = ["riscv64-linux-gnu-gcc-14", "-static"]
+PIE_LINKER = ["riscv64-linux-gnu-gcc-14", "-pie"]
+SHARED_LINKER = ["riscv64-linux-gnu-gcc-14", "-shared"]
+MODES = ("static", "pie", "shared")
+SHARED_LIBRARY = "libcase.so"
+#: The cross sysroot that holds the dynamic loader and the C library.
+SYSROOT = "/usr/riscv64-linux-gnu"
 DISASSEMBLER = ["riscv64-linux-gnu-objdump", "-d", "-M", "no-aliases"]
 ATTRIBUTES = ["riscv64-linux-gnu-readelf", "-A"]
 EMULATOR = ["qemu-riscv64"]
@@ -163,8 +177,8 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._+-]*")
 TOP_FIELDS = ("schema", "description", "cases")
 CASE_FIELDS = ("name", "description", "units", "headers", "compiler", "assembler",
-               "link", "link_flags", "args", "timeout", "expect")
-UNIT_FIELDS = ("path", "compiler", "assembler", "flags", "audit")
+               "link", "link_flags", "mode", "args", "timeout", "expect")
+UNIT_FIELDS = ("path", "compiler", "assembler", "flags", "audit", "shared")
 EXPECT_FIELDS = ("exit", "signal", "stdout", "stdout_file", "stderr_contains",
                  "failing_step", "offenses")
 
@@ -181,6 +195,7 @@ class Unit(NamedTuple):
     flags: tuple[str, ...]
     audit: bool
     norvc: bool
+    shared: bool = False
 
     @property
     def name(self) -> str:
@@ -305,6 +320,7 @@ def load_unit(where: str, value: object, case: dict, base: Path, root: Path) -> 
     require(kind in ("c", "s"), f"{where} {path.name} is neither a .c nor a .s file")
     flags = strings(f"{where}.flags", value.get("flags", []))
     audit = boolean(f"{where}.audit", value.get("audit", True))
+    shared = boolean(f"{where}.shared", value.get("shared", False))
     if kind == "c":
         compiler = choice(f"{where}.compiler", value.get("compiler", case.get("compiler", "gcc")), COMPILERS)
         assembler = value.get("assembler")
@@ -317,10 +333,11 @@ def load_unit(where: str, value: object, case: dict, base: Path, root: Path) -> 
         assembler = choice(f"{where}.assembler", value.get("assembler", case.get("assembler", "gnu")),
                            ASSEMBLERS)
         norvc = requests_norvc(path.read_text(errors="replace"))
-    return Unit(path, kind, compiler, assembler, flags, audit, norvc)
+    return Unit(path, kind, compiler, assembler, flags, audit, norvc, shared)
 
 
-def plan_steps(name: str, units, link: bool, link_flags, args, timeout) -> tuple[Step, ...]:
+def plan_steps(name: str, units, link: bool, link_flags, args, timeout,
+               mode: str = "static") -> tuple[Step, ...]:
     """The commands of one case, in the order the guest runs them."""
     steps: list[Step] = []
 
@@ -333,15 +350,18 @@ def plan_steps(name: str, units, link: bool, link_flags, args, timeout) -> tuple
     objects = []
     for unit in units:
         source, obj = f"src/{unit.name}", f"obj/{unit.path.stem}.o"
+        position = [] if mode == "static" else ["-fPIC" if unit.shared else "-fPIE"]
         if unit.kind == "s":
             add("assemble", unit.name, [*ASSEMBLERS[unit.assembler], *unit.flags, source, "-o", obj], [obj])
         elif unit.assembler is None:
             add("compile", unit.name,
-                [*COMPILERS[unit.compiler], *OPTIMIZATION, *unit.flags, "-c", source, "-o", obj], [obj])
+                [*COMPILERS[unit.compiler], *OPTIMIZATION, *position, *unit.flags, "-c", source, "-o", obj],
+                [obj])
         else:
             assembly = f"asm/{unit.path.stem}.s"
             add("compile", unit.name,
-                [*COMPILERS[unit.compiler], *OPTIMIZATION, *unit.flags, "-S", source, "-o", assembly],
+                [*COMPILERS[unit.compiler], *OPTIMIZATION, *position, *unit.flags, "-S", source, "-o",
+                 assembly],
                 [assembly])
             add("assemble", Path(assembly).name, [*ASSEMBLERS[unit.assembler], assembly, "-o", obj], [obj])
         objects.append((unit, obj))
@@ -351,9 +371,20 @@ def plan_steps(name: str, units, link: bool, link_flags, args, timeout) -> tuple
             add("attributes", Path(obj).name, [*ATTRIBUTES, obj], unit=unit)
     if link:
         executable = f"{name}.exe"
-        add("link", None, [*LINKER, *(obj for _, obj in objects), *link_flags, "-o", executable],
-            [executable])
-        add("run", None, [*EMULATOR, executable, *args], step_timeout=timeout)
+        if mode == "shared":
+            add("link", SHARED_LIBRARY,
+                [*SHARED_LINKER, *(obj for unit, obj in objects if unit.shared), "-o", SHARED_LIBRARY],
+                [SHARED_LIBRARY])
+            add("link", None,
+                [*PIE_LINKER, *(obj for unit, obj in objects if not unit.shared), "-L.", "-lcase",
+                 "-Wl,-rpath,$ORIGIN", *link_flags, "-o", executable],
+                [executable])
+        else:
+            linker = LINKER if mode == "static" else PIE_LINKER
+            add("link", None, [*linker, *(obj for _, obj in objects), *link_flags, "-o", executable],
+                [executable])
+        emulator = EMULATOR if mode == "static" else [*EMULATOR, "-L", SYSROOT]
+        add("run", None, [*emulator, executable, *args], step_timeout=timeout)
     return tuple(steps)
 
 
@@ -412,11 +443,18 @@ def load_case(where: str, value: object, base: Path, root: Path) -> Case:
     link = boolean(f"{where}.link", value.get("link", True))
     link_flags = strings(f"{where}.link_flags", value.get("link_flags", []))
     args = strings(f"{where}.args", value.get("args", []))
+    mode = choice(f"{where}.mode", value.get("mode", "static"), MODES)
     require(link or not (link_flags or args), f"{where} has link_flags or args but no link")
+    shared = [unit for unit in units if unit.shared]
+    if mode == "shared":
+        require(link and shared and len(shared) < len(units),
+                f"{where} in mode shared needs a link, a shared unit and a unit that is not shared")
+    else:
+        require(not shared, f"{where} has a shared unit and is not in mode shared")
     timeout = value.get("timeout", RUN_TIMEOUT)
     require(isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
             and 0 < timeout <= MAX_TIMEOUT, f"{where}.timeout must be from 0 to {MAX_TIMEOUT} seconds")
-    steps = plan_steps(name, units, link, link_flags, args, timeout)
+    steps = plan_steps(name, units, link, link_flags, args, timeout, mode)
     expect = load_expect(f"{where}.expect", value.get("expect", {}), steps, link, base, root)
     return Case(name, units, headers, link, link_flags, args, timeout, steps, expect)
 
