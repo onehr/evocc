@@ -312,7 +312,9 @@ pub(super) fn emit_addresses(
             let register = name(*dst);
             if symbols.long_block_addresses {
                 let (page, offset) = match target {
-                    Target::Linux => (symbol.clone(), format!(":lo12:{symbol}")),
+                    Target::Linux | Target::LinuxX86_64 => {
+                        (symbol.clone(), format!(":lo12:{symbol}"))
+                    }
                     Target::Darwin => (format!("{symbol}@PAGE"), format!("{symbol}@PAGEOFF")),
                 };
                 let _ = writeln!(text, "    adrp {register}, {page}");
@@ -343,7 +345,7 @@ pub(super) fn emit_addresses(
                 .contains(&(*kind, symbol.as_str()))
             {
                 let operand = match target {
-                    Target::Linux => format!(":got:{symbol}"),
+                    Target::Linux | Target::LinuxX86_64 => format!(":got:{symbol}"),
                     Target::Darwin => format!("_{symbol}@GOTPAGE"),
                 };
                 let _ = writeln!(text, "    adrp {}, {operand}", name(*dst));
@@ -374,7 +376,7 @@ pub(super) fn emit_addresses(
                 .contains(&(*kind, symbol.as_str()))
             {
                 let operand = match target {
-                    Target::Linux => format!("#:got_lo12:{symbol}"),
+                    Target::Linux | Target::LinuxX86_64 => format!("#:got_lo12:{symbol}"),
                     Target::Darwin => format!("_{symbol}@GOTPAGEOFF"),
                 };
                 let _ = writeln!(text, "    ldr {}, [{}, {operand}]", name(*dst), name(*src));
@@ -912,7 +914,7 @@ pub(super) fn emit_frame_addresses(
             }
             crate::FramePlace::RegisterSaveTop => {
                 let top = frame.register_save.map_or(0, |(_, base)| {
-                    base + target.aarch64_abi().general_save_area_bytes()
+                    base + target.abi_facts().variadic_save_area_bytes(general_bank())
                 });
                 emit_frame_address(text, &name(*dst), top, frame);
             }

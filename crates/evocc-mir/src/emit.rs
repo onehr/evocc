@@ -499,7 +499,7 @@ impl Target {
     pub const fn symbol_prefix(self) -> &'static str {
         match self {
             Self::Darwin => "_",
-            Self::Linux => "",
+            Self::Linux | Self::LinuxX86_64 => "",
         }
     }
 
@@ -507,15 +507,11 @@ impl Target {
     const fn label_prefix(self) -> &'static str {
         match self {
             Self::Darwin => "L",
-            Self::Linux => ".L",
+            Self::Linux | Self::LinuxX86_64 => ".L",
         }
     }
 
-    /// The producer note this backend leaves in the object.
-    ///
-    /// ELF keeps `.ident` strings in a `.comment` section that survives into
-    /// a linked image, so an image can be asked which compiler produced the
-    /// code inside it. Mach-O has no counterpart, so Darwin emits none.
+    /// ELF retains the producer note in `.comment`; Mach-O has no counterpart.
     const fn producer_ident(self) -> Option<&'static str> {
         match self {
             Self::Darwin => None,
@@ -524,20 +520,25 @@ impl Target {
                 env!("CARGO_PKG_VERSION"),
                 " aarch64-unknown-linux-gnu\""
             )),
+            Self::LinuxX86_64 => Some(concat!(
+                ".ident \"EvoCC ",
+                env!("CARGO_PKG_VERSION"),
+                " x86_64-unknown-linux-gnu\""
+            )),
         }
     }
 
     const fn text_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __TEXT,__text,regular,pure_instructions",
-            Self::Linux => ".text",
+            Self::Linux | Self::LinuxX86_64 => ".text",
         }
     }
 
     const fn data_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __DATA,__data",
-            Self::Linux => ".data",
+            Self::Linux | Self::LinuxX86_64 => ".data",
         }
     }
 
@@ -546,7 +547,7 @@ impl Target {
             // __cstring can coalesce at embedded NULs; preserve the complete
             // object, including wide code units, in ordinary constant storage.
             Self::Darwin => ".section __TEXT,__const",
-            Self::Linux => ".section .rodata,\"a\",%progbits",
+            Self::Linux | Self::LinuxX86_64 => ".section .rodata,\"a\",%progbits",
         }
     }
 
@@ -560,7 +561,7 @@ impl Target {
     const fn bss_section(self) -> &'static str {
         match self {
             Self::Darwin => ".section __DATA,__bss,zerofill",
-            Self::Linux => ".bss",
+            Self::Linux | Self::LinuxX86_64 => ".bss",
         }
     }
 
@@ -570,6 +571,7 @@ impl Target {
         match self {
             Self::Darwin => "darwin-arm64",
             Self::Linux => "linux-aarch64",
+            Self::LinuxX86_64 => "linux-x86_64",
         }
     }
 
@@ -579,6 +581,7 @@ impl Target {
         match text {
             "darwin-arm64" | "darwin" => Some(Self::Darwin),
             "linux-aarch64" | "linux" => Some(Self::Linux),
+            "linux-x86_64" => Some(Self::LinuxX86_64),
             _ => None,
         }
     }
@@ -590,14 +593,14 @@ impl Target {
     fn adrp_operand(self, symbol: &str, page: &str) -> String {
         match self {
             Self::Darwin => format!("{}{symbol}@{page}", self.symbol_prefix()),
-            Self::Linux => symbol.to_owned(),
+            Self::Linux | Self::LinuxX86_64 => symbol.to_owned(),
         }
     }
 
     fn pageoff_operand(self, symbol: &str) -> String {
         match self {
             Self::Darwin => format!("{}{symbol}@PAGEOFF", self.symbol_prefix()),
-            Self::Linux => format!(":lo12:{symbol}"),
+            Self::Linux | Self::LinuxX86_64 => format!(":lo12:{symbol}"),
         }
     }
 }
@@ -620,16 +623,6 @@ pub fn emit_module_for(
 
 /// Emit one whole unit for `target`: its functions, its globals and its module
 /// assembly table.
-///
-/// Section 8 (revision 0.14): "Every entry of the EvoIR module assembly table
-/// ... is emitted verbatim, in table order, after the last function and the
-/// last global of the unit. Emission does not parse an entry and substitutes
-/// nothing into it; it precedes the first entry with a `.text` directive and
-/// follows the last with one, so an entry that switches sections cannot change
-/// where a later revision's trailing output lands." The directive written here
-/// is the target's own text-section spelling from Section 8's table, which is
-/// what returns a Mach-O assembly to `__TEXT,__text` after an entry has moved
-/// it; a bare `.text` would name the wrong section there.
 #[must_use]
 pub fn emit_module_unit(
     target: Target,
@@ -774,6 +767,9 @@ fn emit_unit(
     options: &CodegenOptions,
 ) -> String {
     let prefix = target.symbol_prefix();
+    if target.isa() == Isa::X86_64 {
+        return ".error \"x86-64 native emission is not available\"\n".into();
+    }
     let mut text = String::new();
     text.push_str(target.text_section());
     text.push('\n');
@@ -916,10 +912,10 @@ fn emit_unit(
     if let Some(module) = module {
         for r in &module.lifecycle {
             let section = match (target, r.phase) {
-                (Target::Linux, evocc_evoir::LifecyclePhase::Constructor) => {
+                (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Constructor) => {
                     format!(".section .init_array.{:05},\"aw\",%init_array", r.priority)
                 }
-                (Target::Linux, evocc_evoir::LifecyclePhase::Destructor) => {
+                (Target::Linux | Target::LinuxX86_64, evocc_evoir::LifecyclePhase::Destructor) => {
                     format!(".section .fini_array.{:05},\"aw\",%fini_array", r.priority)
                 }
                 (Target::Darwin, evocc_evoir::LifecyclePhase::Constructor) => {
@@ -942,7 +938,6 @@ fn emit_unit(
     if !globals.is_empty() {
         let mut ordered: Vec<&GlobalObject> = globals.iter().collect();
         ordered.sort_by_key(|global| global.origin);
-        // A global names its section only when the section changes.
         let mut section = String::new();
         for global in ordered {
             let zero_filled = is_zero_filled(global);
@@ -974,7 +969,7 @@ fn emit_unit(
                 }
             } else if let Some(name) = &global.section {
                 match target {
-                    Target::Linux => format!(
+                    Target::Linux | Target::LinuxX86_64 => format!(
                         ".section {name:?},\"aw\",%{}",
                         if global.has_bss_section() {
                             "nobits"
@@ -996,7 +991,9 @@ fn emit_unit(
                         Target::Linux if options.data_sections => {
                             individual(".data.rel.ro", "aw", "progbits")
                         }
-                        Target::Linux => ".section .data.rel.ro,\"aw\",%progbits".to_owned(),
+                        Target::Linux | Target::LinuxX86_64 => {
+                            ".section .data.rel.ro,\"aw\",%progbits".to_owned()
+                        }
                         Target::Darwin => ".section __DATA_CONST,__const".to_owned(),
                     }
                 } else if options.data_sections {
@@ -1024,8 +1021,6 @@ fn emit_unit(
                 ".p2align {}",
                 global.layout.align_bytes.trailing_zeros()
             );
-            // Section 8 (revision 0.16): an internal object's symbol is local
-            // to the object file, so it is defined and never declared global.
             if global.visibility != GlobalVisibility::Internal {
                 emit_definition_linkage(
                     &mut text,
@@ -1054,9 +1049,7 @@ fn emit_unit(
                 "object",
             );
         }
-        // Leave the assembler where it was before the globals: the trailing
-        // output of Section 8 belongs to the text section, and a unit whose
-        // last global was zero-filled would otherwise leave it in `.bss`.
+        // Do not leave trailing instructions in the last object's BSS section.
         if section == target.bss_section() || options.data_sections {
             let _ = writeln!(text, "\n{}", target.text_section());
         }
@@ -1329,7 +1322,10 @@ fn emit_function(
     options: &CodegenOptions,
     stack_protect: bool,
 ) {
-    let abi = target.aarch64_abi();
+    let Some(abi) = target.aarch64_abi() else {
+        text.push_str(".error \"AArch64 function emitter requires an AArch64 target\"\n");
+        return;
+    };
     let frame = emission_frame(target, allocated, options, patchable_entry, stack_protect);
     let prefix = target.symbol_prefix();
     // Section 8 (revision 0.16): "An EvoIR function or global whose
@@ -1961,7 +1957,9 @@ fn emit_guard_load(text: &mut String, target: Target, guard: &StackGuard) {
             let symbol = format!("{}__stack_chk_guard", target.symbol_prefix());
             let (page, offset) = match target {
                 Target::Darwin => (format!("{symbol}@GOTPAGE"), format!("{symbol}@GOTPAGEOFF")),
-                Target::Linux => (format!(":got:{symbol}"), format!(":got_lo12:{symbol}")),
+                Target::Linux | Target::LinuxX86_64 => {
+                    (format!(":got:{symbol}"), format!(":got_lo12:{symbol}"))
+                }
             };
             let _ = writeln!(text, "    adrp {SCRATCH_X}, {page}\n    ldr {SCRATCH_X}, [{SCRATCH_X}, {offset}]\n    ldr {SCRATCH_X}, [{SCRATCH_X}]");
         }

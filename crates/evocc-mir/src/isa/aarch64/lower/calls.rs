@@ -216,7 +216,7 @@ pub(crate) fn read_apple_stack_argument(
             let destination = slot(lowerer, insts, shape, align);
             // The incoming area starts at `x29 + 16`, which the ABI keeps
             // aligned to the stack alignment.
-            let incoming = lowerer.abi.facts.stack_alignment_bytes;
+            let incoming = lowerer.abi.facts().stack_alignment_bytes;
             let mut within = 0;
             for ((chunk, size), piece) in chunks.iter().enumerate().zip(&pieces) {
                 // `load_chunk` reads up to eight bytes from its offset, so the
@@ -501,11 +501,10 @@ pub(crate) fn call_arguments(
                     registers.push(chunk);
                 }
             }
-            // Above sixteen bytes the pointer to the caller's copy is the
-            // argument, "which is what AAPCS64 does too".
             Passing::Pointer => registers.push(lowerer.reg(value)?),
             Passing::Destination(shape) => {
-                if shape.size > lowerer.abi.record_register_bytes && shape.simd_members().is_none()
+                if shape.size > lowerer.abi.record_register_bytes()
+                    && shape.simd_members().is_none()
                 {
                     // The IR's fixed sret slot can precede anonymous
                     // arguments. Keep it out of their ordinary placement;

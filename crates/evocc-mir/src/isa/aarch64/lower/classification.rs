@@ -185,7 +185,9 @@ pub(crate) fn record_plan(
     anonymous_from: Option<usize>,
     apple: bool,
 ) -> RecordPlan {
-    let abi = target.aarch64_abi();
+    let Some(abi) = target.aarch64_abi() else {
+        return crate::isa::x86_64::lower::scalar_plan(arguments);
+    };
     let general = abi.general_arguments();
     let vectors = abi.vector_arguments();
     let mut items = Vec::new();
@@ -493,9 +495,6 @@ pub(crate) fn record_plan(
                     });
                 } else {
                     let count = usize::from(is_pair(ty)) + 1;
-                    // Section 6.5: a `bits<128>` starts at an even register
-                    // where the ABI table rounds a 16-byte-aligned argument;
-                    // an anonymous one starts at a 16-byte-aligned slot.
                     let fillers = if count == 2
                         && pair_rounding
                         && (abi.aligned_record_pair_rounding || anonymous.is_some())

@@ -84,7 +84,7 @@ fn target_predicates_and_abi_accessors_keep_the_two_platforms_distinct() {
         assert_eq!(target.is_elf(), elf);
         assert_eq!(target.is_linux(), elf);
         assert_eq!(target.is_darwin(), darwin);
-        assert_eq!(*target.abi_facts(), target.aarch64_abi().facts);
+        assert_eq!(*target.abi_facts(), target.aarch64_abi().unwrap().facts);
     }
 }
 

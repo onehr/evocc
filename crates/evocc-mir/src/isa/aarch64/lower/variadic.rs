@@ -42,7 +42,8 @@ impl<'a> VaArgSelection<'a> {
                 .map(|(count, size)| (u64::from(count), size)),
             _ => None,
         };
-        let va_list = lowerer.abi.va_list;
+        let abi = lowerer.abi.aarch64()?;
+        let va_list = abi.va_list;
         let offsets_field = if vector_group.is_some() {
             va_list.vector_offset
         } else {
@@ -53,7 +54,7 @@ impl<'a> VaArgSelection<'a> {
         } else {
             va_list.general_top
         };
-        let vector_save_bytes = lowerer.abi.vector_save_bytes();
+        let vector_save_bytes = abi.vector_save_bytes();
         let register_slot = vector_group.map_or(slot, |(count, _)| count * vector_save_bytes);
         let ap = lowerer.reg(&access.list)?;
         let mut carried = live_across(lowerer, block, index + 1);
@@ -485,7 +486,8 @@ pub(crate) fn named_argument_extent(
     // The Apple convention: the anonymous arguments start after the named
     // stack area, rounded up to eight (Section 6.12).
     if apple {
-        let mut cursor = target.aarch64_abi().argument_cursor();
+        let mut cursor =
+            crate::generic::abi::ArgumentCursor::new(target.abi_facts().argument_banks);
         for (placed, (ty, _)) in plan
             .items
             .iter()
@@ -516,8 +518,8 @@ pub(crate) fn named_argument_extent(
         );
     }
     let marked = marked_types(&declared, &function.param_marks);
-    let abi = target.aarch64_abi();
-    let mut cursor = abi.argument_cursor();
+    let abi = target.abi_facts();
+    let mut cursor = crate::generic::abi::ArgumentCursor::new(abi.argument_banks);
     for ((ty, _), placed) in marked.iter().zip(&plan.items) {
         let mut classes = vec![RegClass::Gpr64; placed.fillers];
         match &placed.passing {
@@ -604,7 +606,7 @@ pub(crate) fn lower_va_start(
         .named_arguments
         .ok_or_else(|| "a va_start outside a variadic function".to_owned())?;
     let ap = lowerer.reg(list)?;
-    let abi = lowerer.abi;
+    let abi = lowerer.abi.aarch64()?;
     let va_list = abi.va_list;
 
     let stack = lowerer.fresh(RegClass::Gpr64);
@@ -704,7 +706,7 @@ pub(crate) fn lower_stack_va_arg(
     slot: u64,
     alignment: u64,
 ) -> Result<(), String> {
-    let field = lowerer.abi.va_list.stack;
+    let field = lowerer.abi.aarch64()?.va_list.stack;
     let ap = lowerer.reg(&access.list)?;
     let raw = lowerer.fresh(RegClass::Gpr64);
     insts.push(MInst::Load {

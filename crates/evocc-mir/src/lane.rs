@@ -103,7 +103,9 @@ pub fn observe_entry_for(
     result_types: &[EvoIRType],
     limits: MirLimits,
 ) -> Result<MirRun, MirError> {
-    let pair_rounding = target.aarch64_abi().aligned_record_pair_rounding;
+    let pair_rounding = target
+        .aarch64_abi()
+        .is_some_and(|abi| abi.aligned_record_pair_rounding);
     let mut arguments = Vec::new();
     for (index, value) in entry_args
         .iter()

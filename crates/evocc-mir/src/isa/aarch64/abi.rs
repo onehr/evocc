@@ -121,20 +121,23 @@ pub fn machine_result_registers(bank: usize) -> usize {
 impl Target {
     /// The generated ABI table of this operating system.
     #[must_use]
-    pub const fn abi(self) -> &'static Aarch64Abi {
+    pub const fn abi(self) -> Option<&'static Aarch64Abi> {
         self.aarch64_abi()
     }
 
     pub const fn abi_facts(self) -> &'static AbiFacts {
         match self {
-            Self::Darwin | Self::Linux => &self.aarch64_abi().facts,
+            Self::Darwin => &DARWIN.facts,
+            Self::Linux => &LINUX.facts,
+            Self::LinuxX86_64 => &crate::isa::x86_64::abi::LINUX.facts,
         }
     }
 
-    pub const fn aarch64_abi(self) -> &'static Aarch64Abi {
+    pub const fn aarch64_abi(self) -> Option<&'static Aarch64Abi> {
         match self {
-            Self::Darwin => &DARWIN,
-            Self::Linux => &LINUX,
+            Self::Darwin => Some(&DARWIN),
+            Self::Linux => Some(&LINUX),
+            Self::LinuxX86_64 => None,
         }
     }
 }
