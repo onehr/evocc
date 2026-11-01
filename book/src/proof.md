@@ -330,14 +330,10 @@ correspondence for the source loop. A loop that the compiler keeps is checked, a
 a refusal, `inputs/` and `checks/` stay for diagnosis, but there is no `output.s` and no
 `record.json`.
 
-Three forms of the subset are still refused:
+Two forms of the subset are still refused:
 
 - A loop under `if (0)`, as above.
 - A left shift of a signed type. It is outside the subset (exit status 6).
-- A conditional with the constants `1` and `0` that EvoCC widens to a 64-bit type, as in
-  `long r = (a < b) ? 1 : 0;`. The compiler drops the sign extension, because the sign bit of the
-  joined constants is clear. The lowering check has no facts about the values of a block parameter,
-  and it refuses the stage `lowering`.
 
 To check a proposal of your own, pass `--proof-proposal=NAME=PATH` to `evocc`. The file replaces the
 proposal that EvoCC writes for `NAME`, and the checker decides it like any other. Here we change one
@@ -366,11 +362,11 @@ A checker with the wrong digest does not run:
 $ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong \
     --proof-checker="$(command -v evoir-sem)" --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 \
     --core-entry=abs -O0 -fno-builtin abs.c; echo "exit status $?"
-error: proof-required compilation refused: checker digest 88a13cf9b6c434af59c019deac6a8329b1e05a54691e394329b63a81e90f9382 is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+error: proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
   --> <command-line>:1:1
    |
  1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 --core-entry=abs -O0 -fno-builtin abs.c
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest 88a13cf9b6c434af59c019deac6a8329b1e05a54691e394329b63a81e90f9382 is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
    |
 exit status 5
 ```

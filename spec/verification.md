@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.1.0** | **Pinned ground truth**
+**Revision 2.1.1** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -224,7 +224,10 @@ theorem check_source_target_refines {source : Source.Program} {target : IR.Progr
 The check compares terms after `Term.foldCast` (`Core/NumericTerm.lean`): a conversion to the same
 width is dropped, an unsigned conversion is `trunc` or `zext` by its widths, and a sign extension
 of a wider zero extension is one zero extension. So `(long)(a < b)`, which the source builds as a
-sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. For the closure request,
+sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. The same holds in a loop: `CutTree.normalizeTrace`
+compares the guards and the branch conditions of a span after `Term.normalizeCasts`, and `checkSuccessor`
+(`Core/CutpointInvariant.lean`) compares the projected scope of the source with the scope of the target
+after `Term.normalizeValue` (`Scope.normalize`). For the closure request,
 `cutMatchUnder` (`Core/PathCondition.lean`) also skips a branch of the target that the path of the
 match has decided, when the source has another branch.
 
@@ -283,7 +286,9 @@ The hypothesis is a typed value list; `sourceArgument` zero-extends to 64 bits.
 The selection check compares a source word and a machine word through their canonical forms
 (`checkTerm`, `MachineSelectionNormal.lean`). The selection puts an immediate second, so the
 canonical form puts a constant second in `add`, `mul`, `and`, `or`, `xor`, `eq` and `ne`
-(`orderedBinary`, `orderedCompare`). When the canonical forms differ, a second proved pass
+(`orderedBinary`, `orderedCompare`). An operation on two constants has its value, because the selection
+may swap them (`orderedBinary`). The machine masks the count of a shift to five or six bits and EvoIR
+keeps the width of the count, so a constant count takes one width (`wideCount`). When the canonical forms differ, a second proved pass
 lifts the unsigned width changes (`zext`, `trunc`) out of each bitwise operator (`liftCasts`,
 `lift_casts_sound`) and compares the lifted forms. The pass runs only after the first comparison
 fails, so every pair that the first comparison accepts stays accepted. It accepts, for example, the
@@ -478,9 +483,13 @@ The driver writes these files to `NEW_DIR/inputs/`; `ENTRY` is an entry, `NNN` a
 | `assembly.s` | `text` | The text that the driver publishes | `assemble` (`crates/evocc/src/main.rs`) | Compared with `Asm.File.print` |
 
 The SSA and post-SSA programs must come from the ordinary backend
-(`evocc_mir::lower_module_for_profile`, checked UB profile, then
+(`evocc_mir::asm_ast::lower_module_for_proof`, checked UB profile, then
 `evocc_mir::regalloc::checked_out_of_ssa`, which validates its SSA input and runs the E4021
-transport check on the result).
+transport check on the result). The proof path keeps the sign extension of a block parameter, which
+the ordinary backend replaces with a move when the bit-width analysis shows that the parameter is
+small (`evocc_mir::asm_ast::with_exact_joins`). The checker has no range fact for a block parameter.
+The SSA, the assembly AST and the published text all come from this lowering, so the text of such a
+program differs from the ordinary output in that instruction.
 Snapshots, hints and proposals are untrusted. The readers are trusted (section 8): they decode,
 refuse unknown forms, and do not repair. They do not refuse every noncanonical spelling. The JSON
 readers parse with Lean's `Json.parse`, which skips spaces, tabs, carriage returns and line feeds
@@ -658,6 +667,9 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.1.1 states the comparisons of a loop (Section 4.2), the constants and the shift counts of the selection
+check (Section 4.4) and the lowering of the proof path (Section 6).
 
 Revision 2.1.0 adds `core-cutpoints-v3` with the unset parameter, and the rows of a head with a local that gets a value on a path to the head. It states the conversions of Section 4.2, the order of Section 4.4, the walk of Section 4.5 and the count view of Section 4.6.
 

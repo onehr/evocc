@@ -170,14 +170,16 @@ through x86-64 and RISC-V, apart from named fixes.
     and a named test for each form that becomes admitted.
 - [x] **V09 — Propose loop cutpoints automatically** — `DONE`, P1. `e53fb43e`.
 - [x] **V10a — Close the gaps of `core-v1` that the reach run found** — `DONE`, P1. `c41ff134`.
+- [x] **V10c — Close four refusals of V10b: a widened comparison in a loop, a conditional of constants, a constant pair and a shifted product** — `DONE`, P1. `ac09727e`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
   - A loop that the lowering removes, under `if (0)` or after `for (;;)`, has no block and no row (25 and 27 of 300 programs in two reach seeds).
   - A signed left shift is outside `core-v1` (exit status 6).
-  - A comparison widened to a 64-bit type inside a loop (`acc += (a < 0)`): `CutTree.normalizeTrace` and `checkSuccessor` compare terms without `Term.foldCast` (4 and 12 programs in two reach seeds).
-  - A conditional of the constants 1 and 0 that widens to a 64-bit type (`long r = (a < b) ? 1 : 0;`): the selector drops the sign extension by a bit-width analysis, and the checker has no range fact for a block parameter.
-  - A commutative operation of two constants (`a + (1 ^ 0)`): the selector swaps them, and `scalarNormal` folds only a closed whole term.
-  - A signed multiplication of a shifted operand (`a * (b >> 7)`): the guard chain of the lowering check does not match. The base refuses it too.
 - [ ] **V10 — `char`, `short`, `_Bool` and `switch` in `core-v2`** — `LATER`, P1.
+  - `IntType` has six constructors and appears in 145 Lean modules. The promotion of `char`, `short` and `_Bool` and the
+    conversion to `_Bool` change the source semantics, the validator and the symbolic source (about 20 modules). The machine,
+    allocation and assembly levels observe only a result of 32 or 64 bits (`observe` in `Machine`, `Alloc` and `Asm`, and the
+    `supported` test of the return boundary in 9 more modules), and `sourceArgumentClass` maps only `int` and `uint` to a
+    32-bit register.
 - [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1.
 - [ ] **V12 — Recursion on the proof-required path** — `LATER`, P2.
 - [ ] **V13 — EvoIR as a standalone Lean library with a conformance suite** — `LATER`, P1.

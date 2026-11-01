@@ -152,11 +152,11 @@ inputs
 exit status 0
 Refusal: STAGE_REJECTED exit=3; no assembly published.
 $ $REPO/target/release/evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=$TMPDIR/evocc-refusals-rkxmk4v7/wrong-digest --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 --core-entry=magnitude --core-entry=main -O0 -fno-builtin $TMPDIR/evocc-refusals-rkxmk4v7/fixed.c
-error: proof-required compilation refused: checker digest 88a13cf9b6c434af59c019deac6a8329b1e05a54691e394329b63a81e90f9382 is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+error: proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
   --> <command-line>:1:1
    |
  1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=$TMPDIR/evocc-refusals-rkxmk4v7/wrong-digest --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 --core-entry=magnitude --core-entry=main -O0 -fno-builtin $TMPDIR/evocc-refusals-rkxmk4v7/fixed.c
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest 88a13cf9b6c434af59c019deac6a8329b1e05a54691e394329b63a81e90f9382 is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
    |
 exit status 5
 $ ls $TMPDIR/evocc-refusals-rkxmk4v7/wrong-digest

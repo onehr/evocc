@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.6.0** | **Pinned ground truth**",
     "spec_sha256": "ca8783e7c3064c792edd6911321d24bdc8915126a88b47c82d97858aeff0b8c2",
-    "lean_commit": "c41ff1347653cbdd437d663864a254ed2b24014d",
+    "lean_commit": "ac09727e8fe19261da8338684840faf7649bbf76",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -8166,7 +8166,7 @@
     {
       "name": "EvoIR.Core.Symbolic.checkSuccessor",
       "type": "(points : List EvoIR.Core.Symbolic.LayoutPoint) → { p // p ∈ points } → (fid : Nat) → (target : EvoIR.Core.IR.Function) → (tokens : Bool) → (type : EvoIR.Core.Source.IntType) → (s : EvoIR.Core.Symbolic.SourceCursor EvoIR.Core.Symbolic.inputWidths) → (t : EvoIR.Core.Symbolic.TargetExit EvoIR.Core.Symbolic.inputWidths) → Option (PLift (EvoIR.Core.Symbolic.CutExitAgreement (List.map EvoIR.Core.Symbolic.LayoutPoint.joint points) fid target tokens type s t))",
-      "sha256": "afdad7ed38dd086dcf6449c5a71e07bd612ad7842166dac9c469518327b3f61c"
+      "sha256": "98f5fab86f4ae19596f8b0458783021f5c2c57bf0814c334b34554f07708946a"
     },
     {
       "name": "EvoIR.Core.Symbolic.checkedSpans",
