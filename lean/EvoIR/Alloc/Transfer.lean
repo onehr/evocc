@@ -741,7 +741,8 @@ theorem transfer (checked : checkHinted pre post hints = true)
     foundG, foundB, foundB', le, le', walked, term⟩, state⟩, stack⟩ | ⟨r, _, haltB⟩
   case inr => simp [step, haltB] at stepped
   -- After the renamed moves before allocation.
-  have settled := fun (as : List Instruction) (h : block'.insts.drop b.pc = as) (nc : NoCopyNext as) =>
+  have settled := fun (as : List Instruction) (h : block'.insts.drop b.pc = as)
+      (nc : CopyReady E as (block.insts.drop a.pc)) =>
     settle progress b.storage fuel s a E X f block as reach runA foundF foundB le (h ▸ walked) nc state
   have moved := fun (a₁ : Machine.Activation) (fn₁ : a₁.function = a.function) (bl₁ : a₁.block = a.block)
       (ow₁ : a₁.owner = a.owner) =>
@@ -757,29 +758,59 @@ theorem transfer (checked : checkHinted pre post hints = true)
       obtain ⟨dst, src⟩ := pair
       obtain ⟨fuel', rfl, done | ⟨os', as', E', found, walked'⟩⟩ := walk_inv walked
       · rw [allocRest] at done
-        simp only [next, isCopy] at done
-        split at done <;> (try split at done) <;> cases done
+        exact absurd done (next_copy_not_done isCopy)
       · rw [allocRest] at found
-        simp only [next, isCopy] at found
-        split at found
-        · rename_i os'' E'' changed
-          cases found
-          obtain ⟨d, src', ld, ls, osEq, instEq, _, general, held, fits, result⟩ := classChange_some changed
+        rcases next_copy_inv isCopy found with
+          ⟨changed, rfl⟩ | ⟨_, defined, rfl, rfl, rfl⟩ | ⟨d, s, os0, osEq, same, after, rfl, rfl, rfl⟩
+        · obtain ⟨d, src', ld, ls, osEq, instEq, _, general, held, fits, result⟩ := classChange_some changed
           subst instEq
           exact .inl (instruction_case reach (.refl _) runA runB mem nf stack fn bl ow foundF foundG
             foundB foundB' osEq allocRest walked' term (by intro _ _ _ h; cases h) (fun _ => ls)
             (fun _ => ld) rfl (by simp [Machine.Instruction.uses, held])
             (by simpa [Machine.Instruction.defs, Loc.fits_iff] using fits) general
             (by simp [Machine.Instruction.defs, defineAll, result]) state stepped)
-        · split at found
-          · rename_i defined
-            cases found
-            exact .inr (copy_case reach runA runB mem nf stack fn bl ow foundF foundG foundB foundB'
-              le allocRest walked' term isCopy defined state stepped)
-          · cases found
+        · exact .inr (copy_case reach runA runB mem nf stack fn bl ow foundF foundG foundB foundB'
+            le allocRest walked' term isCopy defined state stepped)
+        · -- The renames before allocation come first, then the class-changing move.
+          obtain ⟨a₁, E₁, fuel₁, path, fn₁, bl₁, ow₁, _, walked₁, state₁, settledHead, ready⟩ :=
+            settled (inst :: rest) allocRest (by
+              intro i member; simp at member; subst member
+              rw [osEq]
+              exact .inr (class_change_after_of_rename same after))
+          obtain ⟨run₁, fnA, blA, owA, foundF₁, foundG₁, foundB₁, foundB₁', stack₁⟩ := moved a₁ fn₁ bl₁ ow₁
+          obtain ⟨fuel₂, rfl, done | ⟨os₂, as₂, E₂, found₂, walked₂⟩⟩ := walk_inv walked₁
+          · exact absurd done (next_copy_not_done isCopy)
+          · cases preRest : block.insts.drop a₁.pc with
+            | nil =>
+              rcases ready inst (by simp) with copyless | later
+              · rw [isCopy] at copyless; cases copyless
+              · rw [preRest] at later; simp [classChangeAfter] at later
+            | cons o os =>
+              rw [preRest] at found₂ settledHead ready
+              have noRename : renameOf o = none := settledHead o (by simp)
+              rcases next_copy_inv isCopy found₂ with
+                ⟨changed, rfl⟩ | ⟨unchanged, _⟩ | ⟨d', s', os0', osEq', same', _⟩
+              · obtain ⟨d, src', ld, ls, osEq, instEq, _, general, held, fits, result⟩ :=
+                  classChange_some changed
+                subst instEq
+                exact .inl (instruction_case reach path run₁ runB mem nf stack₁ fnA blA owA foundF₁
+                  foundG₁ foundB₁ foundB₁' (preRest.trans osEq) allocRest walked₂ (fn₁ ▸ term)
+                  (by intro _ _ _ h; cases h) (fun _ => ls) (fun _ => ld) rfl
+                  (by simp [Machine.Instruction.uses, held])
+                  (by simpa [Machine.Instruction.defs, Loc.fits_iff] using fits) general
+                  (by simp [Machine.Instruction.defs, defineAll, result]) state₁ stepped)
+              · -- The ready copy has a class change after no rename.
+                rcases ready inst (by simp) with copyless | later
+                · rw [isCopy] at copyless; cases copyless
+                · simp only [classChangeAfter, noRename, Bool.or_eq_true, Bool.false_eq_true,
+                    or_false] at later
+                  rw [unchanged] at later
+                  cases later
+              · cases osEq'
+                simp [renameOf, same'] at noRename
     | none =>
-      obtain ⟨a₁, E₁, fuel₁, path, fn₁, bl₁, ow₁, _, walked₁, state₁, settledHead⟩ :=
-        settled (inst :: rest) allocRest (by simp [NoCopyNext, isCopy])
+      obtain ⟨a₁, E₁, fuel₁, path, fn₁, bl₁, ow₁, _, walked₁, state₁, settledHead, _⟩ :=
+        settled (inst :: rest) allocRest (by intro i member; simp at member; subst member; exact .inl isCopy)
       obtain ⟨run₁, fnA, blA, owA, foundF₁, foundG₁, foundB₁, foundB₁', stack₁⟩ := moved a₁ fn₁ bl₁ ow₁
       obtain ⟨fuel₂, rfl, done | ⟨os', as', E', found, walked'⟩⟩ := walk_inv walked₁
       · cases hd : block.insts.drop a₁.pc with
@@ -807,8 +838,8 @@ theorem transfer (checked : checkHinted pre post hints = true)
                 outputs result state₁ stepped)
           · cases found
   | nil =>
-    obtain ⟨a₁, E₁, fuel₁, path, fn₁, bl₁, ow₁, le₁, walked₁, state₁, settledHead⟩ :=
-      settled [] allocRest (by simp [NoCopyNext])
+    obtain ⟨a₁, E₁, fuel₁, path, fn₁, bl₁, ow₁, le₁, walked₁, state₁, settledHead, _⟩ :=
+      settled [] allocRest (by intro i member; simp at member)
     obtain ⟨run₁, fnA, blA, owA, foundF₁, foundG₁, foundB₁, foundB₁', stack₁⟩ := moved a₁ fn₁ bl₁ ow₁
     obtain ⟨fuel₂, rfl, done | ⟨os', as', E', found, _⟩⟩ := walk_inv walked₁
     · cases preRest : block.insts.drop a₁.pc with

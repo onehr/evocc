@@ -35,4 +35,25 @@ example : sameWord (Γ := widths)
 example : sameWord (Γ := widths)
     ⟨32, .const 32 (0#32)⟩ ⟨64, .const 64 (0#64)⟩ = false := by decide
 
+-- A sign extension of a zero extension that grows the value is one zero extension.
+private def word : Term widths 32 := .var "x" 32 rfl
+private def bit : Term widths 1 := .cmp .ult word word
+example : Term.foldCast .sext 64 (.cast .zext 32 bit) = (.cast .zext 64 bit : Term widths 64) := by
+  simp [Term.foldCast]
+-- The rule needs a spare bit: the sign bit of a 32-bit value may be set.
+example : Term.foldCast .sext 64 (.cast .zext 32 word) =
+    (.cast .sext 64 (.cast .zext 32 word) : Term widths 64) := by
+  simp [Term.foldCast, canonicalCast]
+example : Term.foldCast .sext 32 (.cast .zext 32 bit) = (.cast .zext 32 bit : Term widths 32) := by
+  simp [Term.foldCast]
+-- An unsigned width change has one name, `trunc` for a narrower result.
+example : Term.foldCast .zext 8 word = (.cast .trunc 8 word : Term widths 8) := by
+  simp [Term.foldCast, canonicalCast, word]
+example : Term.foldCast .trunc 64 word = (.cast .zext 64 word : Term widths 64) := by
+  simp [Term.foldCast, canonicalCast, word]
+example : Term.foldCast .sext 64 word = (.cast .sext 64 word : Term widths 64) := by
+  simp [Term.foldCast, canonicalCast, word]
+-- A conversion to the same width is dropped.
+example : Term.foldCast .sext 32 word = word := by simp [Term.foldCast]
+
 end EvoIR.Core.Symbolic.Tests

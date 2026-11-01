@@ -336,11 +336,110 @@ end walk
 
 /-! ## Pre-only moves -/
 
+theorem next_copy_not_done {pre : Machine.Program} {post : Program} {E X : Equations}
+    {inst : Instruction} {rest : List Instruction} {dst src : Loc}
+    {os : List Machine.Instruction} (isCopy : inst.copyOf = some (dst, src)) :
+    next pre post os (inst :: rest) E ≠ .done X := by
+  intro done
+  cases changed : classChange E inst os with
+  | some pair => simp [next, isCopy, changed] at done
+  | none =>
+    cases os with
+    | nil => simp only [next, isCopy, changed] at done; split at done <;> cases done
+    | cons o os0 =>
+      cases renamed : renameOf o with
+      | none => simp only [next, isCopy, changed, renamed] at done; split at done <;> cases done
+      | some pair =>
+        obtain ⟨d, s⟩ := pair
+        simp only [next, isCopy, changed, renamed] at done
+        split at done <;> (try split at done) <;> cases done
+
+/-- The three steps that the walk takes at an inserted copy. -/
+theorem next_copy_inv {pre : Machine.Program} {post : Program} {E E' : Equations}
+    {inst : Instruction} {rest as' : List Instruction} {dst src : Loc}
+    {os os' : List Machine.Instruction}
+    (isCopy : inst.copyOf = some (dst, src))
+    (found : next pre post os (inst :: rest) E = .step os' as' E') :
+    (classChange E inst os = some (os', E') ∧ as' = rest) ∨
+    (classChange E inst os = none ∧ sourceDefined E src = true ∧ os' = os ∧ as' = rest ∧
+      E' = copy E dst src) ∨
+    (∃ d s os0, os = .mov d s :: os0 ∧ d.class = s.class ∧
+      classChangeAfter inst (rename E d s) os0 = true ∧ os' = os0 ∧ as' = inst :: rest ∧
+      E' = rename E d s) := by
+  cases changed : classChange E inst os with
+  | some pair =>
+    obtain ⟨os'', E''⟩ := pair
+    simp only [next, isCopy, changed, Next.step.injEq] at found
+    obtain ⟨rfl, rfl, rfl⟩ := found
+    exact .inl ⟨rfl, rfl⟩
+  | none =>
+    have inserted : (if sourceDefined E src = true then Next.step os rest (copy E dst src)
+        else Next.fail) = Next.step os' as' E' →
+        sourceDefined E src = true ∧ os' = os ∧ as' = rest ∧ E' = copy E dst src := by
+      intro h
+      split at h
+      · rename_i defined
+        simp only [Next.step.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        exact ⟨defined, rfl, rfl, rfl⟩
+      · cases h
+    cases os with
+    | nil =>
+      simp only [next, isCopy, changed] at found
+      exact .inr (.inl ⟨rfl, inserted found⟩)
+    | cons o os0 =>
+      cases renamed : renameOf o with
+      | none =>
+        simp only [next, isCopy, changed, renamed] at found
+        exact .inr (.inl ⟨rfl, inserted found⟩)
+      | some pair =>
+        obtain ⟨d, s⟩ := pair
+        obtain ⟨oEq, same⟩ := renameOf_some renamed
+        subst oEq
+        by_cases later : classChangeAfter inst (rename E d s) os0 = true
+        · simp only [next, isCopy, changed, renamed, later, ↓reduceIte, Next.step.injEq] at found
+          obtain ⟨rfl, rfl, rfl⟩ := found
+          exact .inr (.inr ⟨d, s, os0, rfl, same, later, rfl, rfl, rfl⟩)
+        · simp only [next, isCopy, changed, renamed, later, ↓reduceIte] at found
+          exact .inr (.inl ⟨rfl, inserted found⟩)
+
+theorem classChange_same_class {E : Equations} {a : Instruction} {d s : VReg}
+    {os : List Machine.Instruction} (same : d.class = s.class) :
+    classChange E a (.mov d s :: os) = none := by
+  unfold classChange
+  cases a <;> simp [same]
+
+theorem class_change_after_rename {E : Equations} {a : Instruction} {d s : VReg}
+    {os : List Machine.Instruction} (same : d.class = s.class)
+    (after : classChangeAfter a E (.mov d s :: os) = true) :
+    classChangeAfter a (rename E d s) os = true := by
+  simp only [classChangeAfter, renameOf, same, beq_self_eq_true, ↓reduceIte, Bool.or_eq_true,
+    classChange_same_class same, Option.isSome_none, Bool.false_eq_true, false_or] at after
+  exact after
+
+theorem class_change_after_of_rename {E : Equations} {a : Instruction} {d s : VReg}
+    {os : List Machine.Instruction} (same : d.class = s.class)
+    (after : classChangeAfter a (rename E d s) os = true) :
+    classChangeAfter a E (.mov d s :: os) = true := by
+  simp only [classChangeAfter, renameOf, same, beq_self_eq_true, ↓reduceIte, Bool.or_eq_true,
+    classChange_same_class same, Option.isSome_none, Bool.false_eq_true, false_or]
+  exact after
+
+theorem next_rename_copy {pre : Machine.Program} {post : Program} {E : Equations}
+    {inst : Instruction} {rest : List Instruction} {pair : Loc × Loc} {d s : VReg}
+    {os : List Machine.Instruction} (isCopy : inst.copyOf = some pair) (same : d.class = s.class)
+    (after : classChangeAfter inst (rename E d s) os = true) :
+    next pre post (.mov d s :: os) (inst :: rest) E = .step os (inst :: rest) (rename E d s) := by
+  obtain ⟨dst, src⟩ := pair
+  simp [next, isCopy, classChange_same_class same, renameOf, same, after]
+
 section settle
 variable {pre : Machine.Program} {post : Program} {type : Core.Source.IntType} {entry : Machine.State}
 
-/-- No inserted copy is next in the allocated list. -/
-def NoCopyNext (as : List Instruction) : Prop := ∀ inst ∈ as.head?, inst.copyOf = none
+/-- No inserted copy is next in the allocated list, or the next one is the copy of a
+class-changing move that follows only the renames before allocation. -/
+def CopyReady (E : Equations) (as : List Instruction) (os : List Machine.Instruction) : Prop :=
+  ∀ inst ∈ as.head?, inst.copyOf = none ∨ classChangeAfter inst E os = true
 
 /-- Run the same-class moves before allocation that the walk renames. After
 them, the next instruction before allocation is not such a move. -/
@@ -352,13 +451,14 @@ theorem settle (progress : Machine.ObservedProgress .postSSA pre type entry) (st
       f.blocks.find? (·.id == a.block) = some block →
       a.pc ≤ block.insts.length →
       walk pre post fuel (block.insts.drop a.pc) as E = some X →
-      NoCopyNext as → Holds E a.regs storage →
+      CopyReady E as (block.insts.drop a.pc) → Holds E a.regs storage →
       ∃ a' E' fuel', Reaches (Machine.step .postSSA pre) s {s with control := .running a'} ∧
         a'.function = a.function ∧ a'.block = a.block ∧ a'.owner = a.owner ∧
         a'.pc ≤ block.insts.length ∧
         walk pre post fuel' (block.insts.drop a'.pc) as E' = some X ∧
         Holds E' a'.regs storage ∧
-        (∀ o ∈ (block.insts.drop a'.pc).head?, renameOf o = none) := by
+        (∀ o ∈ (block.insts.drop a'.pc).head?, renameOf o = none) ∧
+        CopyReady E' as (block.insts.drop a'.pc) := by
   intro fuel
   induction fuel with
   | zero =>
@@ -370,22 +470,34 @@ theorem settle (progress : Machine.ObservedProgress .postSSA pre type entry) (st
       rw [state_eta running]; exact .refl _
     cases preRest : block.insts.drop a.pc with
     | nil =>
-      exact ⟨a, E, fuel+1, stay, rfl, rfl, rfl, le, walked, state, by simp [preRest]⟩
+      exact ⟨a, E, fuel+1, stay, rfl, rfl, rfl, le, walked, state, by simp [preRest], nonCopy⟩
     | cons o os =>
       cases renamed : renameOf o with
       | none =>
-        exact ⟨a, E, fuel+1, stay, rfl, rfl, rfl, le, walked, state, by simp [preRest, renamed]⟩
+        exact ⟨a, E, fuel+1, stay, rfl, rfl, rfl, le, walked, state, by simp [preRest, renamed],
+          nonCopy⟩
       | some pair =>
         obtain ⟨d, src⟩ := pair
         obtain ⟨oEq, sameClass⟩ := renameOf_some renamed
         subst oEq
         obtain ⟨foundI, nextDrop, lt⟩ := drop_cons_at preRest
+        have ready : CopyReady (rename E d src) as os := by
+          intro inst member
+          rcases nonCopy inst member with copyless | after
+          · exact .inl copyless
+          · rw [preRest] at after
+            exact .inr (class_change_after_rename sameClass after)
         have stepped : next pre post (.mov d src :: os) as E = .step os as (rename E d src) := by
           cases as with
           | nil => simp [next, renamed]
           | cons inst rest =>
-            have noCopy : inst.copyOf = none := nonCopy inst (by simp)
-            simp [next, noCopy, renamed]
+            cases copyOf : inst.copyOf with
+            | none => simp [next, copyOf, renamed]
+            | some pair =>
+              rcases nonCopy inst (by simp) with noCopy | after
+              · rw [copyOf] at noCopy; cases noCopy
+              · rw [preRest] at after
+                exact next_rename_copy copyOf sameClass (class_change_after_rename sameClass after)
         rw [preRest, walk_step stepped] at walked
         cases readSrc : Machine.read a.regs src with
         | error e =>
@@ -411,7 +523,8 @@ theorem settle (progress : Machine.ObservedProgress .postSSA pre type entry) (st
           have state₁ : Holds (rename E d src) a₁.regs storage := Holds.rename state sameClass slotSrc
           obtain ⟨a', E', fuel', path, fn, bl, ow, le', walked', state', settled⟩ :=
             ih {s with control := .running a₁} a₁ (rename E d src) X f block as reach₁ rfl foundF
-              foundB (by simp [a₁]; omega) (by simpa [a₁, nextDrop] using walked) nonCopy state₁
+              foundB (by simp [a₁]; omega) (by simpa [a₁, nextDrop] using walked)
+              (by simpa [a₁, nextDrop] using ready) state₁
           exact ⟨a', E', fuel', .next edge (by simpa using path), fn, bl, ow, le', walked', state',
             settled⟩
 

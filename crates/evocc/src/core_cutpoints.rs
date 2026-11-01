@@ -10,7 +10,7 @@
 //! and prints the rows. It decides nothing. A row that it cannot print is
 //! missing, and the checker rejects the proposal.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use evocc_chir::core_profile::inspect_core;
 use evocc_chir::initializer::InitAction;
@@ -36,6 +36,8 @@ struct Local {
     ty: &'static str,
     constant: bool,
     initialized: bool,
+    /// Some path to this point may have assigned it, or the loop that holds the point assigns it.
+    touched: bool,
 }
 
 /// The head of a loop in the source tree.
@@ -55,6 +57,11 @@ struct Walk<'u, 'a> {
     /// reverse order, so that the reverse of this list is the Lean store.
     scope: Vec<Local>,
     heads: Vec<LoopHead>,
+    /// The type of every local of the function, also of one that is not in
+    /// scope at a head. A head can carry such a local as unset data.
+    types: BTreeMap<SymbolId, &'static str>,
+    /// The locals that the walk has seen assigned, in order.
+    log: Vec<SymbolId>,
 }
 
 impl Walk<'_, '_> {
@@ -79,15 +86,38 @@ impl Walk<'_, '_> {
         for local in &mut self.scope {
             local.initialized |= found.contains(&local.symbol);
         }
+        self.touch(expression);
+    }
+
+    /// Note the locals that evaluating `expression` may assign.
+    fn touch(&mut self, expression: &CHirExpr<'_>) {
+        let mut found = BTreeSet::new();
+        assigned(expression, &mut found);
+        for local in &mut self.scope {
+            local.touched |= found.contains(&local.symbol);
+        }
+        self.log.extend(found);
+    }
+
+    /// The heads from `first` on lie in a loop that assigned the locals of the log from `start` on.
+    fn touch_heads(&mut self, first: usize, start: usize) {
+        let inside: BTreeSet<_> = self.log[start..].iter().copied().collect();
+        for head in &mut self.heads[first..] {
+            for local in &mut head.shape {
+                local.touched |= inside.contains(&local.symbol);
+            }
+        }
     }
 
     fn push(&mut self, symbol: SymbolId, ty: TypeId, initialized: bool) -> Option<()> {
         let (ty, constant) = qualified_name(self.unit, ty)?;
+        self.types.insert(symbol, ty);
         self.scope.push(Local {
             symbol,
             ty,
             constant,
             initialized,
+            touched: false,
         });
         Some(())
     }
@@ -151,6 +181,7 @@ impl Walk<'_, '_> {
                 yes_reaches || no_reaches
             }
             CHirStmt::While(condition, body, span) => {
+                let (first, start) = (self.heads.len(), self.log.len());
                 let test = self.site;
                 self.site += 1;
                 self.head(*span, test);
@@ -158,17 +189,21 @@ impl Walk<'_, '_> {
                 let saved = self.flags();
                 self.statement(body)?;
                 self.restore(&saved);
+                self.touch_heads(first, start);
                 true
             }
-            CHirStmt::DoWhile(body, _, span) => {
+            CHirStmt::DoWhile(body, condition, span) => {
+                let (first, start) = (self.heads.len(), self.log.len());
                 // The head is the body, which is the next site.
                 self.head(*span, self.site);
                 let saved = self.flags();
                 self.statement(body)?;
                 self.restore(&saved);
+                self.touch(condition);
+                self.touch_heads(first, start);
                 true
             }
-            CHirStmt::For(init, condition, _, body, span) => {
+            CHirStmt::For(init, condition, increment, body, span) => {
                 let depth = self.scope.len();
                 match init {
                     CHirForInit::Empty => {}
@@ -179,6 +214,7 @@ impl Walk<'_, '_> {
                         }
                     }
                 }
+                let (first, start) = (self.heads.len(), self.log.len());
                 let test = self.site;
                 self.site += 1;
                 self.head(*span, test);
@@ -188,6 +224,10 @@ impl Walk<'_, '_> {
                 let saved = self.flags();
                 self.statement(body)?;
                 self.restore(&saved);
+                if let Some(increment) = increment {
+                    self.touch(increment);
+                }
+                self.touch_heads(first, start);
                 self.scope.truncate(depth);
                 true
             }
@@ -234,13 +274,61 @@ fn defined(expression: &CHirExpr<'_>, found: &mut BTreeSet<SymbolId>) {
     }
 }
 
+/// Add to `found` the locals that evaluating `expression` may assign.
+fn assigned(expression: &CHirExpr<'_>, found: &mut BTreeSet<SymbolId>) {
+    match expression {
+        CHirExpr::Assign { place, value, .. } => {
+            assigned(value, found);
+            found.insert(place.symbol());
+        }
+        CHirExpr::Unary(_, operand, _) | CHirExpr::Cast(_, operand, _) => assigned(operand, found),
+        CHirExpr::Binary(_, left, right, _) | CHirExpr::Comma(left, right, _) => {
+            assigned(left, found);
+            assigned(right, found);
+        }
+        CHirExpr::Ternary(condition, yes, no, _) => {
+            assigned(condition, found);
+            assigned(yes, found);
+            assigned(no, found);
+        }
+        CHirExpr::Call(_, arguments, _) => {
+            for argument in arguments {
+                assigned(argument, found);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn list(items: impl Iterator<Item = String>) -> String {
     items.collect::<Vec<_>>().join(",")
 }
 
-/// One row. A link needs an initialized source local: the checker reads its
-/// value. `tokens` says whether the plan has the version with tokens.
-fn row(site: usize, cutpoint: &Cutpoint, shape: &[Local], tokens: bool) -> String {
+/// One row without its tokens. A link needs an initialized source local: the
+/// checker reads its value. A local parameter of the block with no such local
+/// holds unset data, and the row names it so (`core-cutpoints-v3`).
+struct Row {
+    text: String,
+    held: Vec<String>,
+    unset: bool,
+}
+
+impl Row {
+    /// `tokens` says whether the plan has the version with tokens.
+    fn print(&self, tokens: bool) -> String {
+        match tokens {
+            true => format!("{},[{}]]", self.text, self.held.join(",")),
+            false => format!("{}]", self.text),
+        }
+    }
+}
+
+fn row(
+    site: usize,
+    cutpoint: &Cutpoint,
+    shape: &[Local],
+    types: &BTreeMap<SymbolId, &'static str>,
+) -> Row {
     let label = match cutpoint.block {
         0 => "entry".to_owned(),
         block => format!("b{block}"),
@@ -253,6 +341,7 @@ fn row(site: usize, cutpoint: &Cutpoint, shape: &[Local], tokens: bool) -> Strin
     // The checker lists the parameters from the last to the first.
     let mut links = Vec::new();
     let mut held = Vec::new();
+    let mut unset = false;
     for (value, key) in cutpoint.parameters.iter().rev() {
         match key {
             ParameterKey::Local(symbol) => {
@@ -261,6 +350,9 @@ fn row(site: usize, cutpoint: &Cutpoint, shape: &[Local], tokens: bool) -> Strin
                     .find(|local| local.symbol == *symbol && local.initialized);
                 if let Some(local) = local {
                     links.push(format!("[{value},{},\"{}\"]", symbol.raw(), local.ty));
+                } else if let Some(ty) = types.get(symbol) {
+                    unset = true;
+                    links.push(format!("[{value},\"unset\",\"{ty}\"]"));
                 }
             }
             ParameterKey::Memory => held.push(format!("[{value},\"mem\"]")),
@@ -269,12 +361,40 @@ fn row(site: usize, cutpoint: &Cutpoint, shape: &[Local], tokens: bool) -> Strin
         }
     }
     let links = links.join(",");
-    let held = if tokens {
-        format!(",[{}]", held.join(","))
+    Row {
+        text: format!("[{site},\"{label}\",[{locals}],[{links}]"),
+        held,
+        unset,
+    }
+}
+
+/// The most locals of a head that the proposal varies. Each doubles the rows.
+const OPEN_LOCALS: usize = 3;
+
+/// The shapes that a head can have. A local with no value at the head may get one before
+/// the head or in the loop, and the store of an edge shows which. So the head has a row for each
+/// choice of such locals. The first row is the shape of the walk. The checker takes the row that
+/// matches the store.
+fn head_shapes(shape: &[Local]) -> Vec<Vec<Local>> {
+    let open: Vec<usize> = (0..shape.len())
+        .filter(|at| !shape[*at].initialized && shape[*at].touched)
+        .collect();
+    let patterns: Vec<Vec<bool>> = if open.len() <= OPEN_LOCALS {
+        let choice = |mask: usize| (0..open.len()).map(|bit| mask >> bit & 1 == 1).collect();
+        (0..1usize << open.len()).map(choice).collect()
     } else {
-        String::new()
+        vec![vec![false; open.len()], vec![true; open.len()]]
     };
-    format!("[{site},\"{label}\",[{locals}],[{links}]{held}]")
+    patterns
+        .into_iter()
+        .map(|pattern| {
+            let mut shape = shape.to_vec();
+            for (at, set) in open.iter().zip(pattern) {
+                shape[*at].initialized |= set;
+            }
+            shape
+        })
+        .collect()
 }
 
 /// The plan of one function with a loop head: the text. The entry row comes
@@ -296,6 +416,8 @@ fn plan(
         site: 0,
         scope: Vec::new(),
         heads: Vec::new(),
+        types: BTreeMap::new(),
+        log: Vec::new(),
     };
     for parameter in parameters.iter().rev() {
         walk.push(parameter.symbol?, parameter.ty, true)?;
@@ -312,7 +434,7 @@ fn plan(
         .iter()
         .find(|cutpoint| cutpoint.loop_span.is_none())
     {
-        rows.push(row(0, entry, &entry_shape, tokens));
+        rows.push(row(0, entry, &entry_shape, &walk.types));
     }
     let mut used = vec![false; cutpoints.len()];
     for head in &walk.heads {
@@ -321,10 +443,18 @@ fn plan(
         });
         if let Some((at, cutpoint)) = found {
             used[at] = true;
-            rows.push(row(head.site, cutpoint, &head.shape, tokens));
+            for shape in head_shapes(&head.shape) {
+                rows.push(row(head.site, cutpoint, &shape, &walk.types));
+            }
         }
     }
-    let version = if tokens { "v2" } else { "v1" };
+    let unset = rows.iter().any(|row| row.unset);
+    let (tokens, version) = match (unset, tokens) {
+        (true, _) => (true, "v3"),
+        (false, true) => (true, "v2"),
+        (false, false) => (false, "v1"),
+    };
+    let rows = rows.iter().map(|row| row.print(tokens)).collect::<Vec<_>>();
     let rows = rows.join(",\n  ");
     Some(format!(
         "[\"core-cutpoints-{version}\",{BUDGET},[\n  {rows}\n]]"

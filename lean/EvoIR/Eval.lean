@@ -586,6 +586,7 @@ def run (args : List String) : IO UInt32 := do
       let machinePrivateLoops ← EvoIR.Core.Symbolic.MachineSelection.PrivateLoopTests.privateLoopSelfTest
       let machinePrivateGuards ← EvoIR.Core.Symbolic.MachineSelection.PrivateGuardTests.privateGuardSelfTest
       let machinePrivateCalls ← EvoIR.Core.Symbolic.MachineSelection.PrivateCallTests.privateCallSelfTest
+      let loweringText ← EvoIR.Machine.LoweringTests.loweringTextSelfTest
       let arithmetic ← selfTest
       let source ← EvoIR.Core.Source.readerSelfTest
       let wellFormed ← EvoIR.Core.Source.wellFormedSelfTest
@@ -602,6 +603,7 @@ def run (args : List String) : IO UInt32 := do
       let statements ← EvoIR.Core.Symbolic.StatementTests.statementSelfTest
       let statementReturns ← EvoIR.Core.Symbolic.StatementReturnTests.statementReturnSelfTest
       let cutpoints ← EvoIR.Core.Symbolic.CutpointTests.cutpointSelfTest
+      let unsetLocals ← EvoIR.Core.Symbolic.CutpointTests.unsetSelfTest
       let divisions ← EvoIR.Core.Symbolic.DivisionTests.divisionSelfTest
       let calls ← EvoIR.Core.Source.CallTests.callSelfTest
       let callControls ← EvoIR.Core.Source.CallControlTests.callControlSelfTest
@@ -622,10 +624,10 @@ def run (args : List String) : IO UInt32 := do
       let privateStorage ← EvoIR.Core.Symbolic.PrivateStorageTests.privateStorageSelfTest
       let privateLoops ← EvoIR.Core.Symbolic.PrivateLoopTests.privateLoopSelfTest
       let privateCalls ← EvoIR.Core.Symbolic.PrivateCallTests.privateCallSelfTest
-      return if tokenFunctions == 0 && machinePrivateLoops == 0 && machinePrivateGuards == 0 && machinePrivateCalls == 0 && arithmetic == 0 && source == 0 && wellFormed == 0 && execution == 0 &&
+      return if tokenFunctions == 0 && loweringText == 0 && machinePrivateLoops == 0 && machinePrivateGuards == 0 && machinePrivateCalls == 0 && arithmetic == 0 && source == 0 && wellFormed == 0 && execution == 0 &&
         ir == 0 && correspondence == 0 && sourceExpression == 0 && leaf == 0 && bitwise == 0 &&
         operators == 0 && branches == 0 && stateExpressions == 0 && stateReturns == 0 &&
-        statements == 0 && statementReturns == 0 && cutpoints == 0 && divisions == 0 &&
+        statements == 0 && statementReturns == 0 && cutpoints == 0 && unsetLocals == 0 && divisions == 0 &&
         calls == 0 && callControls == 0 && callLoops == 0 && callContexts == 0 &&
         sourceResumes == 0 && sourceFrontiers == 0 && callFrontiers == 0 &&
         callResumptions == 0 && callClosures == 0 && shortRight == 0 && mixedCalls == 0 && nestedCalls == 0 && deepCalls == 0 && constantCalls == 0 && validatorStorage == 0 && sourceTargetCheck == 0 && privateStorage == 0 && privateLoops == 0 && privateCalls == 0 then 0 else 1

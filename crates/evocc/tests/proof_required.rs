@@ -292,31 +292,155 @@ fn a_changed_generated_proposal_is_rejected() {
     }
 }
 
-/// The block of the loop head has a parameter that holds the `uninitialized`
-/// value of `t`. No row can link it, so the row is incomplete and the checker
-/// refuses the loop. `Core.Symbolic.operation` has no case for `uninitialized`.
+/// Accept `text` with every function of it as an entry.
+fn accept_text(text: &str, entries: &[&str]) -> (Scratch, String) {
+    let source = source_file(text);
+    let arguments: Vec<String> = entries
+        .iter()
+        .map(|e| format!("--core-entry={e}"))
+        .collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let (directory, record) = accept(&source, &arguments);
+    for entry in entries {
+        assert!(record.contains(&format!("entry={entry} ")), "{record}");
+    }
+    std::fs::remove_file(source).unwrap();
+    (directory, record)
+}
+
+/// The head of the first loop carries `t`, which is declared after the loop,
+/// as `uninitialized` data. The row names the parameter (`core-cutpoints-v3`).
 #[test]
-fn a_loop_that_carries_an_unset_local_is_still_refused() {
-    let source = source_file(
+fn a_loop_may_carry_a_local_that_is_declared_after_it() {
+    let (directory, _) = accept_text(
+        "int two(int n) {\n    int s = 0;\n    for (int i = 0; i < n; i = i + 1)\n        s = s + i;\n    int t = 1;\n    for (int j = 0; j < n; j = j + 1)\n        t = t + s;\n    return t;\n}\n",
+        &["two"],
+    );
+    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-two.json")).unwrap();
+    assert!(proposal.starts_with("[\"core-cutpoints-v3\""), "{proposal}");
+    assert_eq!(proposal.matches("\"unset\"").count(), 1, "{proposal}");
+}
+
+/// `last` has no value on the way in and has one on the way round. The head
+/// has a row for each case.
+#[test]
+fn a_loop_may_assign_a_local_that_has_no_value_before_it() {
+    let (directory, _) = accept_text(
+        "int inloop(int n) {\n    int last;\n    int s = 0;\n    for (int i = 0; i < n; i = i + 1) {\n        last = i;\n        s = s + last;\n    }\n    return s;\n}\n",
+        &["inloop"],
+    );
+    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-inloop.json")).unwrap();
+    assert_eq!(proposal.matches("\"b1\"").count(), 2, "{proposal}");
+    assert_eq!(proposal.matches("\"unset\"").count(), 1, "{proposal}");
+    accept_text(
         "int last(int n) {\n    int t;\n    for (int i = 0; i < n; i++)\n        t = i;\n    return n;\n}\n",
+        &["last"],
+    );
+    // The first loop assigns `t`, so the head of the second loop has a row with and without it.
+    let (directory, _) = accept_text(
+        "int later(int n) {\n    int t;\n    int s = 0;\n    int i = 0;\n    while (i < n) {\n        t = i;\n        s = s + t;\n        i = i + 1;\n    }\n    for (int j = 0; j < n; j = j + 1)\n        s = s + j;\n    return s;\n}\n",
+        &["later"],
+    );
+    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-later.json")).unwrap();
+    assert_eq!(proposal.matches("\"b4\"").count(), 2, "{proposal}");
+}
+
+/// A read of `x` before its assignment is outside the profile with and
+/// without the new rows.
+#[test]
+fn a_loop_that_reads_an_unset_local_is_still_refused() {
+    let source = source_file(
+        "int stale(int n) {\n    int x;\n    int s = 0;\n    for (int i = 0; i < n; i++) {\n        s = s + x;\n        x = i;\n    }\n    return s;\n}\n",
     );
     let directory = new_directory();
     let output = run_proof(
         &directory,
         &lean_checker(),
-        &["--core-entry=last"],
+        &["--core-entry=stale"],
         &source,
         &[],
     );
     assert_refused(
         &output,
         &directory,
-        REJECTED,
-        "stage source-to-evoir for entry `last`",
+        UNSUPPORTED,
+        "entry `stale` is outside core-v1",
     );
-    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-last.json")).unwrap();
-    assert!(proposal.contains("[2,\"int\",false,false]"), "{proposal}");
     std::fs::remove_file(source).unwrap();
+}
+
+/// Widths of 64 bits: the comparison is an `int`, and EvoIR widens its bit
+/// at once, with `zext.bits<64>`.
+#[test]
+fn a_comparison_widens_to_a_64_bit_type() {
+    accept_text("long f(long a, long b) { return a < b; }\n", &["f"]);
+    accept_text(
+        "unsigned long g(unsigned long a, long b) { return !a && b; }\n",
+        &["g"],
+    );
+}
+
+/// The selection puts the immediate second, so `7u & a` is `and a, #7`.
+#[test]
+fn a_constant_on_the_left_of_a_commutative_operator_is_selected() {
+    accept_text("unsigned f(unsigned a) { return 7u & a; }\n", &["f"]);
+    accept_text("int g(int a) { return 7 == a; }\n", &["g"]);
+}
+
+/// A conversion to `int` and back to a 64-bit type is a truncation and a sign
+/// extension of the low half.
+#[test]
+fn a_64_bit_value_converts_to_int_and_back() {
+    accept_text(
+        "long f(long a, long b) { long r = (int)a; return r; }\n",
+        &["f"],
+    );
+}
+
+/// The count of a shift has the type of its own operand, which may be wider
+/// than the shifted value.
+#[test]
+fn the_count_of_a_32_bit_shift_may_be_a_64_bit_value() {
+    accept_text(
+        "unsigned long f(unsigned long a) { return 7 >> a; }\n",
+        &["f"],
+    );
+}
+
+/// The callee has the plan with an unset parameter. The proposal of its caller holds
+/// that plan inside `core-call-cutpoints-v1`.
+#[test]
+fn a_closure_may_hold_a_plan_with_an_unset_parameter() {
+    let (directory, _) = accept_text(
+        "static int step(int v)\n{\n    int s = 0;\n    for (int i = 0; i < v; i = i + 1)\n        s = s + 2;\n    int t = 1;\n    for (int j = 0; j < v; j = j + 1)\n        t = t + s;\n    return t;\n}\nint caller(int n)\n{\n    int u = 0;\n    for (int k = 0; k < n; k = k + 1)\n        u = u + step(k);\n    return u;\n}\n",
+        &["step", "caller"],
+    );
+    let proposal = std::fs::read_to_string(directory.join("inputs/proposal-caller.json")).unwrap();
+    assert!(
+        proposal.starts_with("[\"core-call-cutpoints-v1\""),
+        "{proposal}"
+    );
+    assert!(proposal.contains("[0,[\"core-cutpoints-v3\""), "{proposal}");
+}
+
+/// The conditional in the test of another conditional has an `int` arm and an
+/// `unsigned` arm. The closure of `f1` checks the loop of `f0` under the branches
+/// that its path has decided.
+#[test]
+fn a_callee_loop_may_decide_a_branch_twice() {
+    accept_text(
+        "unsigned f0(int p0, unsigned p1)\n{\n    int acc = p0;\n    int cf = 0;\n    while (cf < 7) {\n        acc = acc + ((acc < ((acc < p1) ? acc : p1)) ? acc : p1);\n        if ((p1 > 0))\n            cf++;\n    }\n    return 1;\n}\nunsigned f1(unsigned p0, unsigned p1, int p2)\n{\n    unsigned acc = 0;\n    acc = acc + f0(p0, p1);\n    return 0;\n}\n",
+        &["f0", "f1"],
+    );
+}
+
+/// A move that only renames comes before the move that narrows `p0`.
+#[test]
+fn a_narrowing_move_may_follow_a_renaming_move() {
+    accept_text(
+        "long f(long long p0, int p1)\n{\n    int acc = (p1 < p1);\n    int extra = p0;\n    return acc + extra;\n}\n",
+        &["f"],
+    );
 }
 
 #[test]

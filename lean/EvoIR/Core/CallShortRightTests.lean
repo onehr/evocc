@@ -150,7 +150,18 @@ private def premiseTests : List (String × Bool) := Id.run do
     ("stale premise rejected", !treesMatch path (.branch saved one two) one),
     ("fresh result not caller input", !treesMatch path.forReturn (.branch condition one two) one),
     ("nested return renaming", treesMatch path.forReturn.forReturn (.branch twice one two) one),
-    ("one rename insufficient after two calls", !treesMatch path.forReturn (.branch twice one two) one)]
+    ("one rename insufficient after two calls", !treesMatch path.forReturn (.branch twice one two) one),
+    ("decided target branch is skipped", treesMatch []
+      (.branch condition (.branch other one two) two)
+      (.branch condition (.branch condition (.branch other one two) one) two)),
+    ("decided target branch of the false arm is skipped", treesMatch []
+      (.branch condition two (.branch other one two))
+      (.branch condition two (.branch condition one (.branch other one two)))),
+    ("skipped target branch selects its arm", !treesMatch []
+      (.branch condition (.branch other one two) two)
+      (.branch condition (.branch condition one (.branch other one two)) two)),
+    ("undecided target branch is not skipped", !treesMatch []
+      (.branch other one two) (.branch condition (.branch other one two) (.branch other one two)))]
 
 def callShortRightSelfTest : IO UInt32 := do
   let pairs := [(andCall, "and_right_loop_call", false), (orCall, "or_right_loop_call", true)]

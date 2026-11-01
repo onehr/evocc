@@ -51,10 +51,13 @@ theorem body_dispatch {cur : Frame} {st st' : Storage} {t : Asm.State} {owner : 
     exact step_movImm hl fn pos d imm _ (w1 d _ List.mem_cons_self) heval
   | binary op dst lhs rhs w =>
     template_inv ht
-    obtain ⟨d, dv, hd, n, nv, hn, m, mv, hm, ⟨rfl, rfl, rfl⟩, rfl⟩ := ht
+    obtain ⟨d, dv, hd, n, nv, hn, m, mv, hm, ⟨rfl, rfl, view⟩, rfl⟩ := ht
     cases gprOf_eq hd; cases gprOf_eq hn; cases gprOf_eq hm
-    obtain ⟨rfl, h⟩ := step_binary hl op d n m _ (w1 d _ List.mem_cons_self) heval
-    exact ⟨rfl, oneStep_run fn pos h⟩
+    rcases view with rfl | ⟨rfl, rfl⟩
+    · obtain ⟨rfl, h⟩ := step_binary hl op d n m _ (w1 d _ List.mem_cons_self) heval
+      exact ⟨rfl, oneStep_run fn pos h⟩
+    · obtain ⟨rfl, h⟩ := step_binary_count hl op d n m (w1 d _ List.mem_cons_self) heval
+      exact ⟨rfl, oneStep_run fn pos h⟩
   | binaryImm op dst lhs imm w =>
     template_inv ht
     obtain ⟨d, dv, hd, n, nv, hn, ⟨rfl, view⟩, rfl⟩ := ht

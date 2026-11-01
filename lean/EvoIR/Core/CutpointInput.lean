@@ -58,16 +58,21 @@ private def localShape (j : Lean.Json) : Option LocalShape := do
   return ⟨← natural symbol, ⟨← integerType type, ← qualifier.getBool?.toOption⟩,
     ← initialized.getBool?.toOption⟩
 
-private def localLink (j : Lean.Json) : Option LocalLink := do
+/-- `[target, "unset", type]` names an unset parameter. Only `core-cutpoints-v3`
+reads it. -/
+private def localLink (unset : Bool) (j : Lean.Json) : Option LocalLink := do
   let [target, source, type] ← fields j | none
-  return (← natural target, ← natural source, ← integerType type)
+  let type ← integerType type
+  if unset && source.getStr?.toOption == some "unset" then return .unset (← natural target) type
+  return (← natural target, ← natural source, type)
 
 def readCutpoints (source : Source.Function) (text : String) :
     Option (Nat × List CutpointLayout) := do
   let input ← (Lean.Json.parse text).toOption
   let [version, fuel, proposals] ← fields input | none
   let version ← version.getStr?.toOption
-  if version != "core-cutpoints-v1" && version != "core-cutpoints-v2" then none else
+  if version != "core-cutpoints-v1" && version != "core-cutpoints-v2" && version != "core-cutpoints-v3"
+    then none else
   let budget ← natural fuel
   if budget == 0 || budget > 4096 then none else
   let sites := functionSites source
@@ -76,7 +81,8 @@ def readCutpoints (source : Source.Function) (text : String) :
     let row ← fields row
     let (site, label, shape, links, tokens) ← match version, row with
       | "core-cutpoints-v1", [site, label, shape, links] => some (site, label, shape, links, [])
-      | "core-cutpoints-v2", [site, label, shape, links, tokens] => do
+      | "core-cutpoints-v2", [site, label, shape, links, tokens]
+      | "core-cutpoints-v3", [site, label, shape, links, tokens] => do
         let tokens ← (← fields tokens).mapM fun token => do
           let [id, kind] ← fields token | none
           let kind ← kind.getStr?.toOption
@@ -87,7 +93,7 @@ def readCutpoints (source : Source.Function) (text : String) :
     return {
       site := ← sites[← natural site]?, label := ← label.getStr?.toOption,
       shape := ← (← fields shape).mapM localShape,
-      links := ← (← fields links).mapM localLink, tokens : CutpointLayout }
+      links := ← (← fields links).mapM (localLink (version == "core-cutpoints-v3")), tokens : CutpointLayout }
   return (budget, layouts)
 
 /-- A closure proposal names a source function and embeds that function's

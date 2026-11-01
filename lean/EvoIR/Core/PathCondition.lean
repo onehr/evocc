@@ -92,7 +92,16 @@ def cutMatchUnder {Γ : Var → Nat} {α β : Type}
               | true =>
                 have result := yesProof.down σ ⟨truth, holds⟩
                 simpa only [CutTree.eval, ← same, truth, ↓reduceIte] using result⟩
-          else none
+          else match knownTest : path.lookup test with
+            | none => none
+            | some selected => do
+              -- The path decides the branch of the target, so it is not a step of the match.
+              let tail ← cutMatchUnder check budget path (.branch condition yes no) (if selected then first else second)
+              return ⟨by
+                intro σ holds
+                have truth := path.lookup_sound σ test selected knownTest holds
+                have result := tail.down σ holds
+                cases selected <;> simpa only [CutTree.eval, truth, Bool.false_eq_true, ↓reduceIte] using result⟩
         | _ => none
     | sourceRest => match b with
       | .branch condition yes no =>

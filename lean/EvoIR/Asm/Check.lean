@@ -78,7 +78,8 @@ def instTemplate (hint : FrameHint) : Instruction → Option (List Inst)
     let (d, dv) ← gprOf dst
     let (n, nv) ← gprOf lhs
     let (m, mv) ← gprOf rhs
-    if dv = w ∧ nv = w ∧ mv = w then some [.alu op w (.r d) (.r n) (.r m)] else none
+    if dv = w ∧ nv = w ∧ (mv = w ∨ (w = .w ∧ mv = .x)) then some [.alu op w (.r d) (.r n) (.r m)]
+    else none
   | .binaryImm op dst lhs imm w => do
     let (d, dv) ← gprOf dst
     let (n, nv) ← gprOf lhs

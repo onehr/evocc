@@ -47,16 +47,97 @@ def Term.ofP0 {Γ : Var → Nat} : {n : Nat} → EvoIR.Term Γ n → Term Γ n
   | _, .nonzero a => .nonzero (ofP0 a)
   | _, .count s a k => .count s (ofP0 a) (ofP0 k)
 
+theorem denote_cast_same_width (op : CastOp) {n : Nat} (value : BitVec n) :
+    denoteOp (.cast op n n) value = value := by
+  cases op <;> simp [denoteOp, BitVec.truncate_eq_setWidth]
+
+/-- A zero extension leaves the sign bit clear, so a wider sign extension of it
+is the zero extension of the original value. -/
+theorem sext_after_zext {v w n : Nat} (inner : v < w) (_ : w ≤ n) (value : BitVec v) :
+    denoteOp (.cast .sext w n) (denoteOp (.cast .zext v w) value) =
+      denoteOp (.cast .zext v n) value := by
+  change BitVec.signExtend n (BitVec.zeroExtend w value) = BitVec.zeroExtend n value
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_signExtend, BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth,
+    BitVec.msb_eq_getLsbD_last]
+  by_cases small : i < w
+  · simp [small, hi]
+  · have top : value.getLsbD (w - 1) = false := BitVec.getLsbD_of_ge value (w - 1) (by omega)
+    have high : value.getLsbD i = false := BitVec.getLsbD_of_ge value i (by omega)
+    simp [small, hi, top, high]
+
+/-- An unsigned conversion is one width change, `setWidth`. Its canonical name
+is `trunc` when the width shrinks and `zext` otherwise. -/
+def canonicalCast (op : CastOp) (w n : Nat) : CastOp :=
+  if op = .sext then .sext else if n < w then .trunc else .zext
+
+theorem denote_canonical_cast (op : CastOp) (w n : Nat) (value : BitVec w) :
+    denoteOp (.cast (canonicalCast op w n) w n) value = denoteOp (.cast op w n) value := by
+  have same : denoteOp (.cast .trunc w n) value = denoteOp (.cast .zext w n) value := by
+    simp [denoteOp, BitVec.truncate_eq_setWidth]
+  cases op
+  · by_cases shrink : n < w
+    · rw [show canonicalCast .zext w n = .trunc by simp [canonicalCast, shrink]]
+      exact same
+    · rw [show canonicalCast .zext w n = .zext by simp [canonicalCast, shrink]]
+  · rw [show canonicalCast .sext w n = .sext by simp [canonicalCast]]
+  · by_cases shrink : n < w
+    · rw [show canonicalCast .trunc w n = .trunc by simp [canonicalCast, shrink]]
+    · rw [show canonicalCast .trunc w n = .zext by simp [canonicalCast, shrink]]
+      exact same.symm
+
+/-- A conversion to the same width is dropped, a sign extension of a zero
+extension that grows the value is one zero extension, and every other
+unsigned conversion has its canonical name. -/
+def Term.foldCast {Γ : Var → Nat} (op : CastOp) {w : Nat} (n : Nat) (term : Term Γ w) :
+    Term Γ n :=
+  if same : w = n then same ▸ term
+  else match term with
+    | .cast .zext (w := v) _ body =>
+      if op = .sext ∧ v < w ∧ w ≤ n then .cast .zext n body
+      else .cast (canonicalCast op w n) n term
+    | _ => .cast (canonicalCast op w n) n term
+
+theorem Term.fold_cast_sound {Γ : Var → Nat} (σ : Subst Γ)
+    (op : CastOp) {w : Nat} (n : Nat) (term : Term Γ w) :
+    denoteTerm σ (foldCast op n term) = denoteTerm σ (.cast op n term) := by
+  unfold foldCast
+  by_cases same : w = n
+  · subst same
+    simp only [dite_true]
+    exact (denote_cast_same_width op _).symm
+  · simp only [same, dite_false]
+    cases term with
+    | cast o m a =>
+      cases o with
+      | zext =>
+        split
+        · rename_i v body heq
+          cases heq
+          split
+          · rename_i h
+            obtain ⟨rfl, inner, outer⟩ := h
+            exact (sext_after_zext inner outer (denoteTerm σ a)).symm
+          · exact denote_canonical_cast op _ n _
+        · rename_i other
+          exact absurd rfl (other _ _)
+      | sext => exact denote_canonical_cast op _ n _
+      | trunc => exact denote_canonical_cast op _ n _
+    | _ => exact denote_canonical_cast op _ n _
+
 /-- Canonicalize literal width conversions in proof diagrams, not input IR. -/
 def Term.constantCast {Γ : Var → Nat} (op : CastOp) {w : Nat} (n : Nat) :
     Term Γ w → Term Γ n
   | .const _ bits => .const n (denoteOp (.cast op w n) bits)
-  | term => .cast op n term
+  | term => foldCast op n term
 
 theorem Term.constant_cast_sound {Γ : Var → Nat} (σ : Subst Γ)
     (op : CastOp) {w : Nat} (n : Nat) (term : Term Γ w) :
     denoteTerm σ (constantCast op n term) = denoteTerm σ (.cast op n term) := by
-  cases term <;> rfl
+  cases term with
+  | const => rfl
+  | _ => exact fold_cast_sound σ op n _
 
 def Term.normalizeCasts {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
   | _, .var v n h => .var v n h
