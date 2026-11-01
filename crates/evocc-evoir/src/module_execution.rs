@@ -660,12 +660,7 @@ pub(super) fn execute_external_call(
             .collect::<Result<Vec<_>, _>>()?;
     let (next, world, result) = state
         .memory
-        .call_library_with_world(
-            &state.world,
-            evocc_memory::FenvRuntime::Aarch64Glibc,
-            name,
-            &arguments,
-        )
+        .call_library_with_world(&state.world, state.fenv, name, &arguments)
         .map_err(|error| InterpreterError::MemoryAccess { block, error })?;
     state.memory = next;
     state.world = world;

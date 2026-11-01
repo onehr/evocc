@@ -226,7 +226,7 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
             .memory
             .call_library_with_world(
                 &self.world,
-                evocc_memory::FenvRuntime::Aarch64Glibc,
+                evocc_memory::FenvRuntime::for_isa(self.target.isa()),
                 spelling,
                 &arguments,
             )

@@ -71,6 +71,11 @@ pub enum FpModel {
     /// is the positive quiet NaN without payload, INVALID follows a signaling
     /// NaN or an invalid operation, and tininess is detected after rounding.
     Riscv64,
+    /// x86-64 SSE2: the first NaN operand propagates quieted, with its sign and
+    /// payload, and INVALID follows any signaling operand. An invalid operation
+    /// without a NaN operand gives the negative quiet NaN, the real indefinite.
+    /// Tininess is detected after rounding.
+    X86_64,
 }
 
 impl FpModel {
@@ -78,11 +83,9 @@ impl FpModel {
     #[must_use]
     pub const fn for_isa(isa: crate::Isa) -> Self {
         match isa {
-            // The x86-64 backend refuses floating-point operations, so it has
-            // no numerical model yet: its interpreters keep the model that
-            // they used before the RISC-V64 model existed.
-            crate::Isa::Aarch64 | crate::Isa::X86_64 => Self::Aarch64,
+            crate::Isa::Aarch64 => Self::Aarch64,
             crate::Isa::Riscv64 => Self::Riscv64,
+            crate::Isa::X86_64 => Self::X86_64,
         }
     }
 }
@@ -222,24 +225,53 @@ impl FloatBits {
     }
 
     pub(super) fn default_nan(self, model: FpModel) -> Self {
+        // The real indefinite of x86 has the sign bit set.
+        let negative = if model == FpModel::X86_64 {
+            1u128
+                << match self.kind {
+                    FloatKind::F16 | FloatKind::BF16 => 15,
+                    FloatKind::F32 => 31,
+                    FloatKind::F64 => 63,
+                    FloatKind::F128 => 127,
+                    FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+                }
+        } else {
+            0
+        };
         Self {
-            bits: match self.kind {
-                FloatKind::F16 => 0x7e00,
-                FloatKind::BF16 => 0x7fc0,
-                FloatKind::F32 => 0x7fc00000,
-                FloatKind::F64 => 0x7ff8000000000000,
-                // The qualified AArch64 hosted TFmode runtime uses all-one
-                // fraction bits for an invalid operation without NaN inputs;
-                // libgcc on RISC-V returns the quiet NaN with no payload.
-                FloatKind::F128 if model == FpModel::Riscv64 => 0x7fff8000000000000000000000000000,
-                FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
-                FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
-            },
+            bits: negative
+                | match self.kind {
+                    FloatKind::F16 => 0x7e00,
+                    FloatKind::BF16 => 0x7fc0,
+                    FloatKind::F32 => 0x7fc00000,
+                    FloatKind::F64 => 0x7ff8000000000000,
+                    // The qualified AArch64 hosted TFmode runtime uses all-one
+                    // fraction bits for an invalid operation without NaN inputs;
+                    // libgcc on RISC-V and x86-64 returns the quiet NaN with no payload.
+                    FloatKind::F128 if model != FpModel::Aarch64 => {
+                        0x7fff8000000000000000000000000000
+                    }
+                    FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
+                    FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+                },
             ..self
         }
     }
 
     fn target_nan(model: FpModel, operands: &[Self]) -> Option<FpResult<Self>> {
+        if model == FpModel::X86_64 {
+            // The first source operand wins, signaling or not, and a
+            // signaling operand in any position raises INVALID.
+            let first = operands.iter().find(|value| value.is_nan())?;
+            return Some(FpResult {
+                value: first.quieted(),
+                status: if operands.iter().any(|value| value.is_signaling()) {
+                    FpStatus::INVALID
+                } else {
+                    FpStatus::NONE
+                },
+            });
+        }
         if model == FpModel::Riscv64 {
             let first = operands.iter().find(|value| value.is_nan())?;
             return Some(FpResult {
@@ -285,7 +317,7 @@ impl FloatBits {
             ..self
         };
         let mut status = FpStatus::engine(raw.status);
-        if model == FpModel::Riscv64 {
+        if model != FpModel::Aarch64 {
             // The engine rounds into the subnormal range before it decides.
             // IEEE 754 rounds as if the exponent range were unbounded.
             status = status.without(FpStatus::UNDERFLOW);
@@ -406,12 +438,20 @@ impl FloatBits {
         if self.kind != multiplier.kind || self.kind != addend.kind || !self.executable_scalar() {
             return None;
         }
-        if let Some(mut nan) = Self::target_nan(model, &[addend, self, multiplier]) {
+        // The hosted `fma` of x86-64 computes `x * y + z` in SSE2 where it
+        // meets a NaN, so it looks at the operands in that order. A product
+        // of zero and infinity gives the indefinite also beside a NaN addend.
+        let order = if model == FpModel::X86_64 {
+            [self, multiplier, addend]
+        } else {
+            [addend, self, multiplier]
+        };
+        if let Some(mut nan) = Self::target_nan(model, &order) {
             if self.kind == FloatKind::F128 && nan.status == FpStatus::NONE {
                 nan = Self::target_nan(model, &[self, multiplier, addend]).unwrap();
             }
             let infinity = |v: Self| !v.is_finite() && !v.is_nan();
-            if !nan.status.contains(FpStatus::INVALID)
+            if (model == FpModel::X86_64 || !nan.status.contains(FpStatus::INVALID))
                 && ((self.is_zero() && infinity(multiplier))
                     || (multiplier.is_zero() && infinity(self)))
             {

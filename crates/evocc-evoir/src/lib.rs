@@ -1269,6 +1269,8 @@ struct ExecutionState {
     next_activation: u64,
     /// The target's complex helpers are compiler-rt's, which have no model.
     compiler_rt_complex: bool,
+    /// The library that answers `fegetround`, `fetestexcept` and the others.
+    fenv: evocc_memory::FenvRuntime,
 }
 
 /// The two addresses Section 3.7 gives one activation, minted when it begins.
@@ -1317,6 +1319,7 @@ impl ExecutionState {
             next_token: 1,
             next_activation: 1,
             compiler_rt_complex: target.compiler_rt_complex(),
+            fenv: evocc_memory::FenvRuntime::for_isa(target.isa()),
         })
     }
 
