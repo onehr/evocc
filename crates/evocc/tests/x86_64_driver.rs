@@ -416,6 +416,20 @@ fn memory_c_runs_with_dynamic_frames_atomics_and_fences() {
     );
 }
 
+/// An internal function that reads no parameter gets a zero for it at each
+/// call. The zero is made before the marker of the argument placement, which
+/// stays beside the call.
+#[test]
+fn a_zeroed_unused_argument_leaves_the_placement_beside_its_call() {
+    let source = "int printf(const char *, ...);\n\
+                  static void P(unsigned long s) { printf(\"%lu\\n\", s); }\n\
+                  void t0(void) { P(3); }\n";
+    let output = run(&[TARGET, "--emit=asm", "/dev/stdin"], source);
+    assert!(output.status.success(), "{output:?}");
+    let assembly = String::from_utf8(output.stdout).unwrap();
+    assert!(assembly.contains("call printf@PLT"), "{assembly}");
+}
+
 #[test]
 fn symbol_metadata_links_and_runs() {
     run_programs(
