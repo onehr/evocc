@@ -140,7 +140,7 @@ was found in the read-only process check at this planning checkpoint.
 | AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
 | RELEASE | R04 | Target backends. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, E03, R07g | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, R04d, R04e, N06, N06a, N06b, N06c, N06d, N06e, V09, V10, V11, V12, V13, R07g | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -182,9 +182,7 @@ through x86-64 and RISC-V, apart from named fixes.
   interpreters both run in CI.
 - [x] **E01 — One rule registry for the producer, the checker and Lean** — `DONE`, P1. `ad2602dc`, `0e1cd3b4`, `dfd899a8`, `ce61c56f`, `d8d3ee86`, `28ad9c94`, `3c92c8f8`.
 - [x] **E02 — A generic certificate replay checker crate** — `DONE`, P1. `6d577970`, `06b24021`, `2db0c206`, `c736b3c1`.
-- [ ] **E03 — An `egg` saturation producer, measured** — `LATER`, P2.
-  Needs the owner's approval of the download. Exit: certificates that `evocc-checker` accepts,
-  and a ladder size and compile-time comparison against the current producer.
+- [x] **E03 — An `egg` saturation search, measured: it adds nothing** — `DONE`, P2. `d7b0967c`.
 
 ## Diagnostics and command-line product work
 
