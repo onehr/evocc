@@ -627,7 +627,7 @@ def classify_program(row: dict, source: Path, reviewed: dict) -> dict:
 
 
 def riscv64_direct():
-    """The direct builds for RISC-V64 Linux, loaded only when ``--target`` asks for them."""
+    """The direct builds for RISC-V64 and x86-64 Linux, loaded only when ``--target`` asks for them."""
     spec = importlib.util.spec_from_file_location(
         "ladder_riscv64_direct", Path(__file__).with_name("riscv64_direct.py"))
     module = importlib.util.module_from_spec(spec)
@@ -640,10 +640,10 @@ def main() -> int:
     chosen = argparse.ArgumentParser(add_help=False)
     chosen.add_argument("--target", default=TARGET)
     if chosen.parse_known_args()[0].target != TARGET:
-        # Only c-testsuite has a RISC-V64 rung: the torture programs carry
+        # Only c-testsuite has a direct rung: the torture programs carry
         # dg- directives for the AArch64 board.
         direct = riscv64_direct()
-        ap = argparse.ArgumentParser(description="rung E0 for RISC-V64: c-testsuite")
+        ap = argparse.ArgumentParser(description="rung E0 for RISC-V64 and x86-64: c-testsuite")
         ap.add_argument("--suite", default="ctest", choices=["ctest"])
         ap.add_argument("--run-id")
         direct.add_arguments(ap)

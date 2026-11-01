@@ -85,7 +85,7 @@ e0 = _module("ladder_e0", HERE / "e0.py")
 k1_bisect = _module("k1_bisect", ROOT / "tools" / "k1" / "bisect.py")
 ddmin = k1_bisect.ddmin
 
-#: The direct builds for RISC-V64 Linux, selected by ``--target``. The
+#: The direct builds for RISC-V64 and x86-64 Linux, selected by ``--target``. The
 #: AArch64 rungs never reach this module.
 riscv64_direct = _module("ladder_riscv64_direct", HERE / "riscv64_direct.py")
 Direct = riscv64_direct.Direct
@@ -1229,13 +1229,20 @@ def selects_riscv64(argv: list[str] | None = None) -> bool:
                for word in words)
 
 
+def selects_direct(argv: list[str] | None = None) -> bool:
+    """Whether the command line names a target of the direct builds (RISC-V64 or x86-64)."""
+    words = sys.argv[1:] if argv is None else argv
+    return any(word in riscv64_direct.LANES or word.removeprefix("--target=") in riscv64_direct.LANES
+               for word in words)
+
+
 def main(subject: Subject, argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"ladder rung {subject.rung}: {subject.name}")
     parser.add_argument("--evocc", default=str(default_evocc()))
     parser.add_argument("--run-id")
     riscv64_direct.add_arguments(parser)
     args = parser.parse_args(argv)
-    if args.target == riscv64_direct.TARGET:
+    if args.target in riscv64_direct.LANES:
         if subject.direct is None:
             raise SystemExit(f"{subject.name} has no direct build for {args.target}")
         return 0 if riscv64_direct.measure(subject, args)["passed"] else 1

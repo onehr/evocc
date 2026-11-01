@@ -1,28 +1,33 @@
 #!/usr/bin/env python3
-"""Direct builds of the ladder's subjects for RISC-V64 Linux.
+"""Direct builds of the ladder's subjects for the Linux targets that have no AArch64 host.
 
-`--target riscv64-unknown-linux-gnu` of the ladder lanes (docs/design/
-riscv64-linux.md, Sections 5.7 and 6, M4). The AArch64 rungs build a subject
+`--target riscv64-unknown-linux-gnu` and `--target x86_64-unknown-linux-gnu` of
+the ladder lanes (docs/design/riscv64-linux.md and docs/design/x86-64-linux.md,
+Sections 5.7 and 6, M4). The AArch64 rungs build a subject
 with the reference compiler and replace the objects that EvoCC can make. Here
 CC is EvoCC: the subject's own configure and make run with
-`CC="evocc --target=riscv64-unknown-linux-gnu ..."`, EvoCC compiles every unit
+`CC="evocc --target=TARGET ..."`, EvoCC compiles every unit
 the build names, and the subject's own suite judges the result.
 
-Everything runs in one container of evo-riscv64-probe:20261028:
+Everything runs in one container of the image of the target (a `Lane`):
 
   - EvoCC is the Linux ARM64 build of this repository (target
-    aarch64-unknown-linux-musl, linked by rust-lld), so that the compiler runs
-    where the build runs and the assembler and the linker are the image's
-    cross GCC 14.
-  - qemu-riscv64 is the binfmt_misc handler of RISC-V64 ELF files, so that a
-    configure probe, a make recipe or a test that starts what it built runs it
-    in the emulator and never on the host (tools/ladder/riscv64_root).
+    aarch64-unknown-linux-musl, linked by rust-lld), a static executable, so that
+    the compiler runs where the build runs, also in an amd64 container, whose
+    kernel is the ARM64 kernel of the same VM. The assembler and the linker are
+    the GCC 14 of the image.
+  - RISC-V64: qemu-riscv64 is the binfmt_misc handler of RISC-V64 ELF
+    files, so that a configure probe, a make recipe or a test that starts what it
+    built runs it in the emulator and never on the host (tools/ladder/riscv64_root).
+  - x86-64: the amd64 image runs x86-64 programs under Rosetta
+    (tools/ladder/x86_64_root).
   - The image's GCC 14 builds the same subject in the same container as the
     reference. A suite that fails there fails for the environment.
 
 After the suite the lane recompiles every unit that the build log shows, one
-`-c` command each, and audits the objects with tools/riscv64/audit.py: the
-baseline instruction set, no compressed instruction, and EvoCC as the only
+`-c` command each, and audits the objects with the audit tool of the lane
+(tools/riscv64/audit.py, tools/x86_64_isa_audit.py): the
+baseline instruction set and EvoCC as the only
 producer. A receipt of tests/contracts/ names the identities, the
 denominators and the results; the build and capture directories are deleted
 after a pass.
@@ -45,19 +50,94 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
-TARGET = "riscv64-unknown-linux-gnu"
 LINUX_TARGET = "aarch64-unknown-linux-musl"
-IMAGE = "evo-riscv64-probe:20261028"
-IMAGE_DIGEST = "sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79"
 CONTAINER = "/usr/local/bin/container"
 #: The pinned archives that earlier runs fetched; this lane never downloads.
 PINNED = ROOT / ".build" / "ladder"
-RUNS = ROOT / "target" / "ladder" / TARGET
-SYSROOT = ROOT / "sysroot" / TARGET
-SYSROOT_CONTRACT = ROOT / "contracts" / f"sysroot-{TARGET}.json"
 RECEIPTS = ROOT / "tests" / "contracts"
-ISA = ("-march=rv64gc", "-mabi=lp64d")
-REFERENCE_CC = "riscv64-linux-gnu-gcc-14 " + " ".join(ISA)
+
+
+@dataclasses.dataclass(frozen=True)
+class Lane:
+    """What differs between the targets of the direct builds: the image, the
+    reference compiler, the root of the container and the audit tool."""
+
+    target: str
+    image: str
+    image_digest: str
+    platform: str
+    #: The reference compiler of the first build, with the flags of its ISA.
+    reference_cc: str
+    #: The compiler of the harness libraries and of the shared-object launcher.
+    harness_cc: str
+    #: The directory of tools/ladder that holds environment.sh and the shims.
+    root: str
+    #: The audit tool, below the tools/ directory, which the container mounts.
+    audit: str
+    #: Prefix of the receipt files.
+    prefix: str
+    #: The design that holds the rules of the lane.
+    design: str
+    #: The tools whose versions the run records, one shell command each.
+    versions: tuple[str, ...]
+    capabilities: tuple[str, ...] = ()
+
+    @property
+    def evocc_cc(self) -> str:
+        return f"evocc --target={self.target}"
+
+    @property
+    def sysroot(self) -> Path:
+        return ROOT / "sysroot" / self.target
+
+    @property
+    def sysroot_contract(self) -> Path:
+        return ROOT / "contracts" / f"sysroot-{self.target}.json"
+
+    @property
+    def runs(self) -> Path:
+        return ROOT / "target" / "ladder" / self.target
+
+    @property
+    def authority(self) -> str:
+        return f"{self.design}, Sections 5.7 and 6 (M4)"
+
+
+RISCV64 = Lane(
+    target="riscv64-unknown-linux-gnu",
+    image="evo-riscv64-probe:20261028",
+    image_digest="sha256:c9e7d70fb97264c21dd1a3b24657d5fceab0aca88e2a59f92fe876d3f8c09a79",
+    platform="linux/arm64",
+    reference_cc="riscv64-linux-gnu-gcc-14 -march=rv64gc -mabi=lp64d",
+    harness_cc="riscv64-linux-gnu-gcc-14",
+    root="riscv64_root",
+    audit="riscv64/audit.py",
+    prefix="riscv64-ladder",
+    design="docs/design/riscv64-linux.md",
+    versions=("riscv64-linux-gnu-gcc-14 --version | head -1", "riscv64-linux-gnu-as --version | head -1",
+              "qemu-riscv64 --version | head -1"),
+    capabilities=("CAP_SYS_ADMIN",),
+)
+X86_64 = Lane(
+    target="x86_64-unknown-linux-gnu",
+    image="evo-nexlab-amd64:sealed",
+    image_digest="sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac",
+    platform="linux/amd64",
+    reference_cc="gcc-14",
+    harness_cc="gcc-14",
+    root="x86_64_root",
+    audit="x86_64_isa_audit.py",
+    prefix="x86_64-ladder",
+    design="docs/design/x86-64-linux.md",
+    versions=("gcc-14 --version | head -1", "as --version | head -1", "ld --version | head -1"),
+)
+LANES = {lane.target: lane for lane in (RISCV64, X86_64)}
+#: The lane of the earlier names of this module, which the tests of RISC-V64 use.
+TARGET = RISCV64.target
+IMAGE = RISCV64.image
+IMAGE_DIGEST = RISCV64.image_digest
+REFERENCE_CC = RISCV64.reference_cc
+EVOCC_CC = RISCV64.evocc_cc
 #: What each link mode adds to the command that compiles and links a unit. A
 #: unit that is only compiled ignores the link options. Without a mode the
 #: driver links what GCC 14 links by default, a dynamic PIE.
@@ -68,7 +148,13 @@ def command(base: str, args) -> str:
     """`base`, the compiler command of a run, with the link mode of `args`."""
     mode = getattr(args, "link_mode", None)
     return f"{base} {LINK_MODES[mode]}" if mode else base
-EVOCC_CC = f"evocc --target={TARGET}"
+
+
+def lane_of(args) -> Lane:
+    """The lane that the command line names; RISC-V64 when it names none."""
+    return LANES.get(getattr(args, "target", None), RISCV64)
+
+
 #: AGENTS.md: start nothing below 25 GiB of free disk.
 MIN_FREE_BYTES = 25 * 1024 ** 3
 SCHEMA_VERSION = 1
@@ -127,6 +213,12 @@ class Direct:
     #: A shell fragment that runs before each recompiled unit, in its directory,
     #: where the recipe leaves variables for the shell to expand.
     audit_prefix: str = ""
+    #: Fields that replace the ones above for the lane of a target, by target.
+    variants: dict = dataclasses.field(default_factory=dict)
+
+    def for_lane(self, lane: "Lane") -> "Direct":
+        """This build with the fields that the target of `lane` replaces."""
+        return dataclasses.replace(self, **self.variants[lane.target]) if lane.target in self.variants else self
 
 
 def sha256_file(path: Path) -> str:
@@ -155,15 +247,15 @@ def require_free_space() -> None:
         raise SystemExit(f"free disk {free / 1024 ** 3:.1f} GiB is below 25 GiB; start nothing")
 
 
-def image_identity() -> dict:
+def image_identity(lane: Lane = RISCV64) -> dict:
     """The image name and the digest that the runtime reports."""
-    done = run([CONTAINER, "image", "inspect", IMAGE])
+    done = run([CONTAINER, "image", "inspect", lane.image])
     if done.returncode != 0:
-        raise SystemExit(f"load {IMAGE} first")
+        raise SystemExit(f"load {lane.image} first")
     digest = json.loads(done.stdout)[0]["configuration"]["descriptor"]["digest"]
-    if digest != IMAGE_DIGEST:
-        raise SystemExit(f"{IMAGE} has digest {digest}, not the pinned {IMAGE_DIGEST}")
-    return {"name": IMAGE, "digest": digest}
+    if digest != lane.image_digest:
+        raise SystemExit(f"{lane.image} has digest {digest}, not the pinned {lane.image_digest}")
+    return {"name": lane.image, "digest": digest}
 
 
 def linker_wrapper() -> Path:
@@ -230,18 +322,19 @@ def linux_evocc(build: bool = True) -> Path:
     return binary
 
 
-def compiler_identity(binary: Path) -> dict:
+def compiler_identity(binary: Path, lane: Lane = RISCV64) -> dict:
     commit = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).stdout.strip()
     dirty = bool(run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"]).stdout.strip())
+    binary = binary.resolve()
     return {"binary": str(binary.relative_to(ROOT)), "sha256": sha256_file(binary),
             "buildTarget": LINUX_TARGET, "repositoryCommit": commit, "dirtyTree": dirty,
-            "driver": EVOCC_CC}
+            "driver": lane.evocc_cc}
 
 
-def sysroot_identity() -> dict:
-    contract = json.loads(SYSROOT_CONTRACT.read_text())
-    return {"contract": str(SYSROOT_CONTRACT.relative_to(ROOT)),
-            "contractSha256": sha256_file(SYSROOT_CONTRACT),
+def sysroot_identity(lane: Lane = RISCV64) -> dict:
+    contract = json.loads(lane.sysroot_contract.read_text())
+    return {"contract": str(lane.sysroot_contract.relative_to(ROOT)),
+            "contractSha256": sha256_file(lane.sysroot_contract),
             "headers": len(contract["files"]), "imageDigest": contract["image_digest"]}
 
 
@@ -250,26 +343,28 @@ def sysroot_identity() -> dict:
 
 
 def container_run(mounts: dict[Path, tuple[str, bool]], script: str, *, cpus: int, memory: str,
-                  timeout: int) -> subprocess.CompletedProcess:
+                  timeout: int, lane: Lane = RISCV64) -> subprocess.CompletedProcess:
     """One shell script in a fresh container; mounts map a host path to (guest path, read only)."""
-    argv = [CONTAINER, "run", "--rm", "--platform", "linux/arm64", "--network", "none",
-            "--cpus", str(cpus), "--memory", memory, "--cap-add", "CAP_SYS_ADMIN",
-            "--progress", "none"]
+    argv = [CONTAINER, "run", "--rm", "--platform", lane.platform, "--network", "none",
+            "--cpus", str(cpus), "--memory", memory]
+    for capability in lane.capabilities:
+        argv += ["--cap-add", capability]
+    argv += ["--progress", "none"]
     for host, (guest, readonly) in mounts.items():
         argv += ["-v", f"{host}:{guest}" + (":ro" if readonly else "")]
-    argv += [IMAGE, "sh", script]
+    argv += [lane.image, "sh", script]
     try:
         return run(argv, timeout=timeout)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(argv, 124, "", f"the container ran longer than {timeout} s")
 
 
-def base_mounts(evocc: Path) -> dict[Path, tuple[str, bool]]:
+def base_mounts(evocc: Path, lane: Lane = RISCV64) -> dict[Path, tuple[str, bool]]:
     return {
         evocc: ("/opt/evocc/bin/evocc", True),
-        SYSROOT: (f"/opt/evocc/sysroot/{TARGET}", True),
-        HERE / "riscv64_root": ("/opt/lane", True),
-        ROOT / "tools" / "riscv64": ("/opt/lane-tools", True),
+        lane.sysroot: (f"/opt/evocc/sysroot/{lane.target}", True),
+        HERE / lane.root: ("/opt/lane", True),
+        ROOT / "tools": ("/opt/lane-tools", True),
         HERE: ("/opt/ladder", True),
     }
 
@@ -283,24 +378,32 @@ def read_status(path: Path) -> dict[str, str]:
     return values
 
 
-#: The versions of the tools of a run, written beside its status.
-VERSIONS = (
-    "{ evocc --version | head -1; riscv64-linux-gnu-gcc-14 --version | head -1; "
-    "riscv64-linux-gnu-as --version | head -1; qemu-riscv64 --version | head -1; "
-    "uname -sm; } > /work/logs/versions.txt 2>&1"
-)
+def versions(lane: Lane) -> str:
+    """The shell command that writes the versions of the tools of a run beside its status."""
+    return "{ " + "; ".join(("evocc --version | head -1", *lane.versions, "uname -sm")) + \
+        "; } > /work/logs/versions.txt 2>&1"
 
 
-def phase_script(direct: Direct, tree: str, cc: str) -> str:
-    """The script of one build and test, as the container runs it."""
+#: The versions command of RISC-V64, which the tests of that lane use.
+VERSIONS = versions(RISCV64)
+
+
+def phase_script(direct: Direct, tree: str, cc: str, lane: Lane = RISCV64, keep_going: bool = False) -> str:
+    """The script of one build and test, as the container runs it.
+
+    `keep_going` lets make continue after a unit that EvoCC refuses, so that
+    one build log names every refusal; the run then fails as before.
+    """
     steps = [
         "set -u",
         f"LANE_SHIMS='{' '.join(direct.shims)}'",
         "export LANE_SHIMS",
+        f"export HARNESS_CC={shlex.quote(lane.harness_cc)}",
         '. /opt/lane/environment.sh || { echo "environment-status=1" >> /work/logs/status; exit 0; }',
         "export PATH=/opt/evocc/bin:$PATH",
         f"export CC={shlex.quote(cc)}",
-        VERSIONS,
+        *(["export MAKEFLAGS=k"] if keep_going else []),
+        versions(lane),
         "cd /work/src",
     ]
     if direct.prepare:
@@ -498,7 +601,7 @@ def shell_word(token: str) -> str:
 
 
 def audit_commands(run_dir: Path, evocc: Path, sources: str, units: list[dict], tree: str,
-                   prefix: str = "") -> dict:
+                   prefix: str = "", lane: Lane = RISCV64) -> dict:
     """Recompile each unit, alone and with its own options, and audit the objects.
 
     The build leaves the tree as it is. `sources` names the directory of the
@@ -522,15 +625,15 @@ def audit_commands(run_dir: Path, evocc: Path, sources: str, units: list[dict], 
     (audit_dir / "audit.sh").write_text(
         "set -u\nLANE_SHIMS=''\nexport LANE_SHIMS\n. /opt/lane/environment.sh || exit 1\n"
         "export PATH=/opt/evocc/bin:$PATH\n"
-        "python3 -I -B /opt/lane-tools/audit.py units /work/audit/commands.json "
+        f"python3 -I -B /opt/lane-tools/{lane.audit} units /work/audit/commands.json "
         "--out /work/audit/report.json 2> /work/audit/summary.txt\n"
         'echo "audit-status=$?" > /work/audit/status\n')
-    mounts = base_mounts(evocc)
+    mounts = base_mounts(evocc, lane)
     mounts[run_dir / sources] = ("/work/src", False)
     mounts[audit_dir] = ("/work/audit", False)
     if (run_dir / "harness").is_dir():
         mounts[run_dir / "harness"] = ("/work/harness", True)
-    done = container_run(mounts, "/work/audit/audit.sh", cpus=2, memory="4G", timeout=3600)
+    done = container_run(mounts, "/work/audit/audit.sh", cpus=2, memory="4G", timeout=3600, lane=lane)
     report_path = audit_dir / "report.json"
     report = json.loads(report_path.read_text()) if report_path.is_file() else {}
     summary = audit_dir / "summary.txt"
@@ -541,15 +644,16 @@ def audit_commands(run_dir: Path, evocc: Path, sources: str, units: list[dict], 
 
 def measure(subject, args) -> dict:
     """One complete direct measurement of a subject, from the pinned archive to the receipt."""
-    direct: Direct = subject.direct
+    lane = lane_of(args)
+    direct: Direct = subject.direct.for_lane(lane)
     if getattr(args, "link_mode", None) == "shared":
         raise SystemExit(f"{subject.name} has no shared-object form; only ctest runs as shared objects")
     if getattr(args, "link_mode", None) == "static" and not direct.static:
         raise SystemExit(f"{subject.name} links shared objects in its own build, which -static refuses")
     require_free_space()
-    image = image_identity()
+    image = image_identity(lane)
     run_id = args.run_id or now()
-    run_dir = RUNS / subject.name / run_id
+    run_dir = lane.runs / subject.name / run_id
     if run_dir.exists():
         raise SystemExit(f"{run_dir} exists")
     evocc = Path(args.linux_evocc) if getattr(args, "linux_evocc", None) else linux_evocc()
@@ -570,16 +674,17 @@ def measure(subject, args) -> dict:
     results = {}
     modes = ("evocc",) if getattr(args, "no_reference", False) else ("reference", "evocc")
     for mode in modes:
-        compiler = command(EVOCC_CC if mode == "evocc" else REFERENCE_CC, args)
-        mounts = base_mounts(evocc)
+        compiler = command(lane.evocc_cc if mode == "evocc" else lane.reference_cc, args)
+        mounts = base_mounts(evocc, lane)
         mounts[sources[mode]] = ("/work/src", False)
         mounts[run_dir / "harness"] = ("/work/harness", False)
         mounts[run_dir / f"logs-{mode}"] = ("/work/logs", False)
         script = run_dir / f"logs-{mode}" / "run.sh"
-        script.write_text(phase_script(direct, subject.tree, compiler))
+        script.write_text(phase_script(direct, subject.tree, compiler, lane,
+                                       mode == "evocc" and getattr(args, "keep_going", False)))
         started = time.monotonic()
         done = container_run(mounts, "/work/logs/run.sh", cpus=direct.cpus, memory=direct.memory,
-                             timeout=direct.timeout)
+                             timeout=direct.timeout, lane=lane)
         status = read_status(run_dir / f"logs-{mode}" / "status")
         results[mode] = {
             "compiler": compiler, "status": status, "seconds": round(time.monotonic() - started),
@@ -592,35 +697,39 @@ def measure(subject, args) -> dict:
             "containerStderr": tail(done.stderr, 600),
         }
         print(f"{subject.name} {mode}: {status}", flush=True)
-    receipt = receipt_of(subject, direct, run_id, image, evocc, results, run_dir)
+    receipt = receipt_of(subject, direct, run_id, image, evocc, results, run_dir, lane)
     receipt["linkMode"] = getattr(args, "link_mode", None)
-    return finish(subject, receipt, run_dir, results.get("evocc", {}).get("passed", False), args)
+    return finish(subject, receipt, run_dir, results.get("evocc", {}).get("passed", False), args, lane)
+
+
+def container_flags(lane: Lane, cpus: int, memory: str) -> list[str]:
+    """The options of the container that the receipt records."""
+    return ["--platform", lane.platform, "--network none", f"--cpus {cpus}", f"--memory {memory}",
+            *(f"--cap-add {capability}" for capability in lane.capabilities)]
 
 
 def receipt_of(subject, direct: Direct, run_id: str, image: dict, evocc: Path, results: dict,
-               run_dir: Path) -> dict:
+               run_dir: Path, lane: Lane = RISCV64) -> dict:
     evocc_log = read_log(run_dir / "logs-evocc" / "build.log")
     commands = commands_of(evocc_log)
     units = unit_commands(commands, subject.tree)
     audit = None
     if results.get("evocc", {}).get("passed"):
-        audit = audit_commands(run_dir, evocc, "src-evocc", units, subject.tree, direct.audit_prefix)
+        audit = audit_commands(run_dir, evocc, "src-evocc", units, subject.tree, direct.audit_prefix, lane)
     return {
         "schemaVersion": SCHEMA_VERSION,
         "rung": "M4",
         "subject": subject.name,
-        "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
+        "authority": lane.authority,
         "run": run_id,
-        "target": TARGET,
+        "target": lane.target,
         "pin": subject.pin,
         "url": subject.url,
         "tarballSha256": subject.sha256,
-        "compiler": compiler_identity(evocc),
-        "environment": {"image": image, "sysroot": sysroot_identity(),
-                        "containerFlags": ["--platform", "linux/arm64", "--network none",
-                                           f"--cpus {direct.cpus}", f"--memory {direct.memory}",
-                                           "--cap-add CAP_SYS_ADMIN"],
-                        "root": "tools/ladder/riscv64_root/environment.sh",
+        "compiler": compiler_identity(evocc, lane),
+        "environment": {"image": image, "sysroot": sysroot_identity(lane),
+                        "containerFlags": container_flags(lane, direct.cpus, direct.memory),
+                        "root": f"tools/ladder/{lane.root}/environment.sh",
                         "shims": list(direct.shims)},
         "commands": {"prepare": direct.prepare, "build": direct.build, "test": direct.test},
         "units": {"compileCommands": len(commands), "sources": len(units),
@@ -633,7 +742,7 @@ def receipt_of(subject, direct: Direct, run_id: str, image: dict, evocc: Path, r
     }
 
 
-def finish(subject, receipt: dict, run_dir: Path, passed: bool, args) -> dict:
+def finish(subject, receipt: dict, run_dir: Path, passed: bool, args, lane: Lane = RISCV64) -> dict:
     audit = receipt["audit"] or {}
     totals = audit.get("totals") or {}
     clean = bool(passed and totals and totals.get("offenses") == 0
@@ -643,11 +752,11 @@ def finish(subject, receipt: dict, run_dir: Path, passed: bool, args) -> dict:
     receipt["passed"] = clean and (reference is None or reference["passed"])
     receipt["summaryLine"] = (
         f"{subject.name}: {receipt['units']['sources']} units by EvoCC in a "
-        f"{'passing' if passed else 'failing'} direct build for {TARGET}; "
+        f"{'passing' if passed else 'failing'} direct build for {lane.target}; "
         f"{totals.get('objects', 0)} objects audited, {totals.get('offenses', 'no')} offenses")
     (run_dir / "receipt.json").write_text(json.dumps(receipt, indent=1) + "\n")
     link_mode = f"-{receipt['linkMode']}" if receipt.get("linkMode") else ""
-    stem = f"riscv64-ladder-{subject.name}{link_mode}-{receipt['run'][:8]}"
+    stem = f"{lane.prefix}-{subject.name}{link_mode}-{receipt['run'][:8]}"
     path = RECEIPTS / f"{stem}-receipt.json"
     if args.write_receipt and receipt["passed"]:
         number = 1
@@ -677,6 +786,8 @@ CTEST_SCRIPT = r"""
 set -u
 LANE_SHIMS=''
 export LANE_SHIMS
+HARNESS_CC=%(harness)s
+export HARNESS_CC
 . /opt/lane/environment.sh || { echo "environment-status=1" >> /work/logs/status; exit 0; }
 export PATH=/opt/evocc/bin:$PATH
 CC=%(cc)s
@@ -719,7 +830,7 @@ int main(int argc, char **argv)
     return entry(argc - 1, argv + 1);
 }
 SOURCE
-riscv64-linux-gnu-gcc-14 -O2 /work/bin/launcher.c -o /work/bin/launcher -ldl || echo "launcher-status=1" >> /work/logs/status
+$HARNESS_CC -O2 /work/bin/launcher.c -o /work/bin/launcher -ldl || echo "launcher-status=1" >> /work/logs/status
 """
 
 
@@ -734,24 +845,40 @@ class Ctest:
     tree: str = "single-exec"
 
 
+DIAGNOSTIC = re.compile(r"error\[(?P<code>E\d+)\]: (?P<message>[^\n]*)")
+
+
+def refusals_of(logs: Path, failures: dict) -> dict:
+    """The first diagnostic of each program that EvoCC refused: code, message and the programs."""
+    found: dict = {}
+    for name, verdict in sorted(failures.items()):
+        if verdict != "compile-fail":
+            continue
+        match = DIAGNOSTIC.search(read_log(logs / f"{name}.cc"))
+        key = f"{match['code']} {match['message'][:120]}" if match else "no diagnostic"
+        found.setdefault(key, []).append(name)
+    return {key: {"count": len(names), "programs": names} for key, names in found.items()}
+
+
 def ctest(args) -> dict:
-    """c-testsuite for RISC-V64: every program compiled by EvoCC and run under QEMU."""
+    """c-testsuite: every program compiled by EvoCC and run in the container of the lane."""
+    lane = lane_of(args)
     require_free_space()
-    image = image_identity()
+    image = image_identity(lane)
     source = PINNED / "ctest"
     head = run(["git", "-C", str(source), "rev-parse", "HEAD"]).stdout.strip()
     if not head.startswith(CTEST_COMMIT):
         raise SystemExit(f"c-testsuite is at {head}, not {CTEST_COMMIT}")
     programs = sorted((source / "tests" / "single-exec").glob("*.c"))
     run_id = args.run_id or now()
-    run_dir = RUNS / "ctest" / run_id
+    run_dir = lane.runs / "ctest" / run_id
     if run_dir.exists():
         raise SystemExit(f"{run_dir} exists")
     evocc = Path(args.linux_evocc) if getattr(args, "linux_evocc", None) else linux_evocc()
     modes = ("evocc",) if getattr(args, "no_reference", False) else ("reference", "evocc")
     results = {}
     for mode in modes:
-        base = EVOCC_CC if mode == "evocc" else REFERENCE_CC
+        base = lane.evocc_cc if mode == "evocc" else lane.reference_cc
         shared = getattr(args, "link_mode", None) == "shared"
         compiler = f"{base} -fPIC -shared" if shared else command(base, args)
         sources = run_dir / f"src-{mode}"
@@ -767,17 +894,18 @@ def ctest(args) -> dict:
             CTEST_SCRIPT
             % {
                 "cc": shlex.quote(compiler),
-                "versions": VERSIONS,
+                "harness": shlex.quote(lane.harness_cc),
+                "versions": versions(lane),
                 "launcher": LAUNCHER if shared else "",
                 "suffix": ".so" if shared else "",
                 "launch": "/work/bin/launcher " if shared else "",
             }
         )
-        mounts = base_mounts(evocc)
+        mounts = base_mounts(evocc, lane)
         mounts[sources] = ("/work/src", False)
         mounts[logs] = ("/work/logs", False)
         started = time.monotonic()
-        done = container_run(mounts, "/work/logs/run.sh", cpus=2, memory="4G", timeout=7200)
+        done = container_run(mounts, "/work/logs/run.sh", cpus=2, memory="4G", timeout=7200, lane=lane)
         rows = {}
         for line in read_log(logs / "results").splitlines():
             name, _, verdict = line.partition(" ")
@@ -792,23 +920,24 @@ def ctest(args) -> dict:
             "programs": len(programs), "passed": len(passed) == len(programs) and not failures,
             "passCount": len(passed), "failures": failures,
             "passingProgramsWithEmptyStderr": silent,
+            "refusals": refusals_of(logs, failures),
             "containerStderr": tail(done.stderr, 600),
         }
         print(f"ctest {mode}: {len(passed)} of {len(programs)} pass", flush=True)
     subject = Ctest()
     # One compile command for each program, as the run made them.
-    units = [{"directory": "/work/src", "source": path.name, "flags": EVOCC_CC.split()}
+    units = [{"directory": "/work/src", "source": path.name, "flags": lane.evocc_cc.split()}
              for path in programs]
-    audit = audit_commands(run_dir, evocc, "src-evocc", units, "") if results["evocc"]["passed"] else None
+    audit = (audit_commands(run_dir, evocc, "src-evocc", units, "", lane=lane)
+             if results["evocc"]["passed"] else None)
     receipt = {
         "schemaVersion": SCHEMA_VERSION, "rung": "M4", "subject": "ctest",
-        "authority": "docs/design/riscv64-linux.md, Sections 5.7 and 6 (M4)",
-        "run": run_id, "target": TARGET, "pin": subject.pin, "url": subject.url,
-        "sourceCommit": head, "compiler": compiler_identity(evocc),
-        "environment": {"image": image, "sysroot": sysroot_identity(),
-                        "containerFlags": ["--platform", "linux/arm64", "--network none",
-                                           "--cpus 2", "--memory 4G", "--cap-add CAP_SYS_ADMIN"],
-                        "root": "tools/ladder/riscv64_root/environment.sh", "shims": []},
+        "authority": lane.authority,
+        "run": run_id, "target": lane.target, "pin": subject.pin, "url": subject.url,
+        "sourceCommit": head, "compiler": compiler_identity(evocc, lane),
+        "environment": {"image": image, "sysroot": sysroot_identity(lane),
+                        "containerFlags": container_flags(lane, 2, "4G"),
+                        "root": f"tools/ladder/{lane.root}/environment.sh", "shims": []},
         "commands": {"build": "$CC $program.c -o $program -lm",
                      "test": "timeout 60 ./$program; exit 0 and stdout equal to $program.c.expected"},
         "units": {"compileCommands": len(programs), "sources": len(programs),
@@ -821,20 +950,23 @@ def ctest(args) -> dict:
             "passingProgramsWithEmptyStderr counts the programs for which that is the same."],
     }
     receipt["linkMode"] = getattr(args, "link_mode", None)
-    return finish(subject, receipt, run_dir, results["evocc"]["passed"], args)
+    return finish(subject, receipt, run_dir, results["evocc"]["passed"], args, lane)
 
 
 def add_arguments(parser) -> None:
     parser.add_argument("--target", default="aarch64-unknown-linux-gnu",
-                        choices=("aarch64-unknown-linux-gnu", TARGET))
-    parser.add_argument("--linux-evocc", help="the Linux ARM64 build of the compiler (RISC-V64 only)")
+                        choices=("aarch64-unknown-linux-gnu", *LANES))
+    parser.add_argument("--linux-evocc", help="the Linux ARM64 build of the compiler (direct builds only)")
     parser.add_argument("--no-reference", action="store_true",
-                        help="skip the build and the suite of the reference compiler (RISC-V64 only)")
+                        help="skip the build and the suite of the reference compiler (direct builds only)")
     parser.add_argument("--link-mode", choices=sorted(LINK_MODES),
                         help="link every program of both builds static or as a PIE; shared makes each "
-                        "c-testsuite program a shared object that a launcher loads (RISC-V64 only); "
+                        "c-testsuite program a shared object that a launcher loads (direct builds only); "
                         "the default is the driver's own PIE")
     parser.add_argument("--keep", action="store_true",
-                        help="keep the run directory after a pass (RISC-V64 only)")
+                        help="keep the run directory after a pass (direct builds only)")
+    parser.add_argument("--keep-going", action="store_true",
+                        help="run make of the EvoCC build with -k, so that its log names every refusal "
+                        "(direct builds only; never for a receipt)")
     parser.add_argument("--no-receipt", dest="write_receipt", action="store_false",
-                        help="do not write a receipt under tests/contracts/ (RISC-V64 only)")
+                        help="do not write a receipt under tests/contracts/ (direct builds only)")

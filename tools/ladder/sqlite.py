@@ -34,11 +34,11 @@ SQLITE = ladder.Subject(
           '--test-verdict /tmp/sqlite-test/testrunner.db "$runner_status")'),
     test_objects=('fixture-objects/085-sqlite3.o',),
     direct=ladder.Direct(
-        # Tcl and zlib are dependencies of the harness, built by the reference compiler for RISC-V64.
+        # Tcl and zlib are dependencies of the harness, built by the reference compiler of the target.
         prepare=('(cd /work/harness/tcl8.6.16/unix && ./configure --prefix=/work/harness/tcl --disable-shared '
-                 'CC=riscv64-linux-gnu-gcc-14 && make -j2 binaries libraries && '
+                 'CC=$HARNESS_CC && make -j2 binaries libraries && '
                  'make install-binaries install-libraries install-headers) && '
-                 '(cd /work/harness/zlib-1.3.2 && CC=riscv64-linux-gnu-gcc-14 ./configure '
+                 '(cd /work/harness/zlib-1.3.2 && CC=$HARNESS_CC ./configure '
                  '--prefix=/work/harness/zlib --static && make -j2 && make install)'),
         build=('./configure CC="$CC" CFLAGS="-g -O2 -I/work/harness/zlib/include" '
                '--with-tcl=/work/harness/tcl/lib --disable-shared LDFLAGS="-L/work/harness/zlib/lib" && '
@@ -55,6 +55,11 @@ SQLITE = ladder.Subject(
                'of the built tree, as in the AArch64 rung; the verdict reads upstream testrunner.db.',
                'The default CFLAGS of configure, -g -O2, reach the compiler; zlib comes from the harness '
                'prefix because the image has no RISC-V zlib.'),
+        variants={'x86_64-unknown-linux-gnu': {'notes': (
+            'The public veryquick permutation through upstream testrunner.tcl, run as nobody on a copy '
+            'of the built tree, as in the AArch64 rung; the verdict reads upstream testrunner.db.',
+            'The default CFLAGS of configure, -g -O2, reach the compiler; Tcl and zlib come from the '
+            'harness prefix, as for RISC-V64, and are built by the reference GCC.')}},
     ),
     notes=(
         'Official canonical source of the roadmap release; the autoconf archive omits the Tcl tests.',
@@ -89,6 +94,6 @@ def prepare_tcl():
 
 
 if __name__ == '__main__':
-    if not ladder.selects_riscv64():
+    if not ladder.selects_direct():
         prepare_tcl()
     sys.exit(ladder.main(SQLITE))

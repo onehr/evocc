@@ -355,5 +355,126 @@ class Aarch64RungsAreUnchanged(unittest.TestCase):
         self.assertFalse(ladder.selects_riscv64([]))
 
 
+class X86_64Lane(unittest.TestCase):
+    lane = direct.X86_64
+
+    def test_the_lane_runs_the_amd64_image_and_needs_no_emulator_capability(self) -> None:
+        seen = {}
+
+        def capture(argv, **_):
+            seen["argv"] = argv
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with mock.patch.object(direct, "run", side_effect=capture):
+            direct.container_run({Path("/host/a"): ("/work/a", True)}, "/work/a/run.sh", cpus=2, memory="4G",
+                                 timeout=9, lane=self.lane)
+        argv = seen["argv"]
+        self.assertEqual(argv[argv.index("--platform") + 1], "linux/amd64")
+        self.assertNotIn("--cap-add", argv)
+        self.assertEqual(argv[-3:], ["evo-nexlab-amd64:sealed", "sh", "/work/a/run.sh"])
+
+    def test_the_lane_has_its_own_target_compiler_sysroot_and_receipts(self) -> None:
+        self.assertEqual(self.lane.evocc_cc, "evocc --target=x86_64-unknown-linux-gnu")
+        self.assertEqual(self.lane.reference_cc, "gcc-14")
+        self.assertEqual(self.lane.sysroot.name, "x86_64-unknown-linux-gnu")
+        self.assertTrue(self.lane.sysroot_contract.is_file())
+        self.assertEqual(direct.LANES[self.lane.target], self.lane)
+        self.assertEqual(direct.lane_of(types.SimpleNamespace(target=self.lane.target)), self.lane)
+        self.assertEqual(direct.lane_of(types.SimpleNamespace()), direct.RISCV64)
+
+    def test_the_container_gets_the_environment_and_the_audit_tool_of_the_lane(self) -> None:
+        mounts = direct.base_mounts(Path("/bin/evocc"), self.lane)
+        self.assertEqual(mounts[direct.HERE / "x86_64_root"], ("/opt/lane", True))
+        self.assertEqual(mounts[self.lane.sysroot], ("/opt/evocc/sysroot/x86_64-unknown-linux-gnu", True))
+        self.assertTrue((direct.ROOT / "tools" / self.lane.audit).is_file())
+        self.assertTrue((direct.ROOT / "tools" / direct.RISCV64.audit).is_file())
+
+    def test_the_environment_script_of_each_lane_is_valid_shell(self) -> None:
+        for lane in direct.LANES.values():
+            with self.subTest(lane=lane.target):
+                path = direct.HERE / lane.root / "environment.sh"
+                checked = subprocess.run(["sh", "-n", str(path)], capture_output=True, text=True)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_the_script_exports_the_harness_compiler_and_keeps_going_only_when_asked(self) -> None:
+        spec = direct.Direct(build="make", test="make test")
+        script = direct.phase_script(spec, "tree", "evocc", self.lane)
+        self.assertIn("export HARNESS_CC=gcc-14", script)
+        self.assertIn("gcc-14 --version | head -1", script)
+        self.assertNotIn("MAKEFLAGS", script)
+        self.assertIn("export MAKEFLAGS=k", direct.phase_script(spec, "tree", "evocc", self.lane, True))
+        riscv = direct.phase_script(spec, "tree", "evocc")
+        self.assertIn("export HARNESS_CC=riscv64-linux-gnu-gcc-14", riscv)
+        checked = subprocess.run(["sh", "-n"], input=script, text=True, capture_output=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_a_variant_replaces_the_fields_it_names_for_its_target_only(self) -> None:
+        spec = direct.Direct(build="b", test="t", shims=("errno", "readline"), notes=("riscv",),
+                             variants={self.lane.target: {"shims": ("readline",), "notes": ("x86",)}})
+        self.assertEqual(spec.for_lane(self.lane).shims, ("readline",))
+        self.assertEqual(spec.for_lane(self.lane).notes, ("x86",))
+        self.assertEqual(spec.for_lane(self.lane).build, "b")
+        self.assertIs(spec.for_lane(direct.RISCV64), spec)
+
+    def test_the_adapters_name_the_x86_64_variants_they_need(self) -> None:
+        for name in ("lua", "sqlite"):
+            with self.subTest(adapter=name):
+                subject = getattr(load(f"adapter_x86_{name}", f"{name}.py"), name.upper())
+                self.assertIn(self.lane.target, subject.direct.variants)
+                for text in subject.direct.for_lane(self.lane).notes:
+                    self.assertNotIn("riscv64-linux", text)
+        self.assertNotIn("riscv64", load("adapter_x86_sqlite", "sqlite.py").SQLITE.direct.prepare)
+
+    def test_a_receipt_of_the_lane_carries_its_prefix(self) -> None:
+        subject = mock.Mock()
+        subject.name = "probe"
+        receipt = {"run": "20261101T000000Z", "linkMode": "static",
+                   "audit": {"totals": {"offenses": 0, "failed_commands": 0, "producers": {"evocc": 1},
+                                        "objects": 1}},
+                   "units": {"sources": 1, "files": ["a.c"]}, "reference": {"passed": True}}
+        with tempfile.TemporaryDirectory() as tmp:
+            args = mock.Mock(write_receipt=True, keep=False)
+            run_dir = Path(tmp) / "run"
+            run_dir.mkdir()
+            with mock.patch.object(direct, "RECEIPTS", Path(tmp)), mock.patch.object(direct, "ROOT", Path(tmp)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = direct.finish(subject, receipt, run_dir, True, args, self.lane)
+            self.assertTrue(result["passed"])
+            self.assertIn("direct build for x86_64-unknown-linux-gnu", result["summaryLine"])
+            self.assertEqual([path.name for path in Path(tmp).glob("*-receipt.json")],
+                             ["x86_64-ladder-probe-static-20261101-receipt.json"])
+
+    def test_the_refusals_of_a_run_are_counted_by_their_first_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            first = "error[E2970]: x87-long-double-value-unsupported\n  --> 1.c:1:1\n"
+            (logs / "a.cc").write_text(first + "error[E4009]: later\n")
+            (logs / "b.cc").write_text(first)
+            (logs / "c.cc").write_text("cc: internal failure\n")
+            failures = {"a": "compile-fail", "b": "compile-fail", "c": "compile-fail", "d": "fail rc=1"}
+            found = direct.refusals_of(logs, failures)
+        self.assertEqual(found["E2970 x87-long-double-value-unsupported"], {"count": 2, "programs": ["a", "b"]})
+        self.assertEqual(found["no diagnostic"], {"count": 1, "programs": ["c"]})
+        self.assertEqual(len(found), 2)
+
+    def test_the_command_line_selects_the_direct_builds_in_both_spellings(self) -> None:
+        for word in ("x86_64-unknown-linux-gnu", "--target=x86_64-unknown-linux-gnu", "riscv64-unknown-linux-gnu"):
+            self.assertTrue(ladder.selects_direct(["--target", word] if "=" not in word else [word]))
+        self.assertFalse(ladder.selects_direct(["--target", "aarch64-unknown-linux-gnu"]))
+        self.assertFalse(ladder.selects_direct([]))
+
+    def test_the_target_option_takes_both_lanes_and_the_dispatch_reaches_the_direct_build(self) -> None:
+        parser = ladder.argparse.ArgumentParser()
+        direct.add_arguments(parser)
+        self.assertEqual(parser.parse_args(["--target", self.lane.target, "--keep-going"]).keep_going, True)
+        subject = ladder.Subject(name="probe", rung="E0", pin="", url="", sha256="", tree="t",
+                                 build="true", test="true", relink="true", direct=direct.Direct("true", "true"))
+        with mock.patch.object(ladder, "measure") as aarch64, \
+                mock.patch.object(direct, "measure", return_value={"passed": True}) as measured:
+            self.assertEqual(ladder.main(subject, ["--target", self.lane.target]), 0)
+        measured.assert_called_once()
+        aarch64.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,16 @@ LUA = ladder.Subject(
                   'source': 'tools/ladder/riscv64_root/readline_shim.c', 'builtBy': 'reference GCC'},
                  {'name': 'libqemu-errno.so', 'role': 'restores errno after system and popen under qemu-user',
                   'source': 'tools/ladder/riscv64_root/errno_shim.c', 'builtBy': 'reference GCC'}),
+        variants={'x86_64-unknown-linux-gnu': {'shims': ('errno', 'readline'), 'harness': (
+            {'name': 'libqemu-errno.so', 'role': 'restores errno after system and popen under Rosetta',
+             'source': 'tools/ladder/riscv64_root/errno_shim.c', 'builtBy': 'reference GCC'},), 'notes': (
+            'The unmodified public all.lua with the build of the release Makefile; the five dlopen '
+            'helper libraries are built by the compiler under test.',
+            'Rosetta has no clone3, which leaves errno at ENOSYS after system and popen and fails '
+            'files.lua with GCC as well; the errno shim of the container root restores it, for both compilers.',
+            'The sealed image has libreadline.so.8 only; the shim links it under its development '
+            'dlopen name, which the REPL test opens, as in the AArch64 rung.',
+            'Standard input is an empty pipe, as in the AArch64 rung.')}},
     ),
     notes=('Unmodified public all.lua, no _U, _soft or _port overrides; optional internal T module not built.',
            'Expose the sealed runtime libreadline.so.8 under its development dlopen name libreadline.so; '
@@ -67,6 +77,6 @@ def prepare_tests():
 
 
 if __name__ == '__main__':
-    if not ladder.selects_riscv64():
+    if not ladder.selects_direct():
         prepare_tests()
     sys.exit(ladder.main(LUA))
