@@ -276,6 +276,29 @@ theorem step_binary {cur : Frame} {st st' : Storage} {t : Asm.State} {owner : Na
   rw [view_eq, alu_eq, evalBinary_normalize]
   rfl
 
+/-- The count of a 32-bit shift may sit in a register that the allocation reads
+at 64 bits: the instruction reads its low half, as `evalBinary` does. -/
+theorem step_binary_count {cur : Frame} {st st' : Storage} {t : Asm.State} {owner : Nat}
+    {mem mem' : Machine.Memory} (hl : Local cur st t) (op : Machine.BinOp) (d n m : Nat)
+    (dw : Writable cur d)
+    (heval : Alloc.evalInstruction owner (.binary op (.gpr d .w) (.gpr n .w) (.gpr m .x) .w) st mem =
+      .ok (st', mem')) :
+    mem' = mem ∧ OneStep cur st' t (.alu op .w (.r d) (.r n) (.r m)) := by
+  obtain ⟨writes, he, rfl⟩ := eval_inv heval
+  simp only [Instruction.toMachine, Machine.evalInstructionOperands] at he
+  obtain ⟨left, hleft, he⟩ := bind_ok he
+  obtain ⟨right, hright, he⟩ := bind_ok he
+  rw [value_gpr hl.shape hl.regs hleft, value_gpr hl.shape hl.regs hright] at he
+  simp only [Machine.evalBinaryValue, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  refine ⟨rfl, _, rfl, ?_⟩
+  simp only [Machine.valueWrite, applyWrites_cons, applyWrites_nil]
+  apply local_set_gpr hl d dw .w .w
+  rw [view_eq, alu_eq, show Machine.normalizeAt .x (t.regs m) = t.regs m by
+    simp [Machine.normalizeAt, Machine.Width.bits], evalBinary_normalize_left]
+  rfl
+
 end EvoIR.Asm.Proof
 
 namespace EvoIR.Asm.Proof

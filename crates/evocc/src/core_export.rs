@@ -90,6 +90,20 @@ fn integer_name(integer: CIntegerType) -> Option<&'static str> {
     })
 }
 
+/// The name of an integer type of `core-v1` and its `const` flag.
+pub(crate) fn qualified_name(unit: &CHirUnit<'_>, ty: TypeId) -> Option<(&'static str, bool)> {
+    let canonical = unit.types().get(ty)?;
+    let TypeKind::Int(rank) = canonical.kind else {
+        return None;
+    };
+    let name = integer_name(evocc_chir::integer::integer_type_for_rank(rank))?;
+    let qualifiers = &canonical.qualifiers;
+    if qualifiers.is_volatile || qualifiers.is_atomic || qualifiers.aligned.is_some() {
+        return None;
+    }
+    Some((name, qualifiers.is_const))
+}
+
 fn storage(storage: StorageClass) -> Option<&'static str> {
     Some(match storage {
         StorageClass::None => "none",
@@ -185,26 +199,9 @@ impl<'u, 'a> Exporter<'u, 'a> {
     }
 
     fn qualified_type(&self, ty: TypeId, span: SourceSpan) -> Result<Node> {
-        let canonical = self
-            .unit
-            .types()
-            .get(ty)
-            .ok_or(refusal(CoreRefusal::Type, span))?;
-        let TypeKind::Int(rank) = canonical.kind else {
-            return Err(refusal(CoreRefusal::Type, span));
-        };
-        let name = integer_name(evocc_chir::integer::integer_type_for_rank(rank))
-            .ok_or(refusal(CoreRefusal::Type, span))?;
-        if canonical.qualifiers.is_volatile
-            || canonical.qualifiers.is_atomic
-            || canonical.qualifiers.aligned.is_some()
-        {
-            return Err(refusal(CoreRefusal::Type, span));
-        }
-        Ok(Node::Array(vec![
-            Node::text(name),
-            Node::Flag(canonical.qualifiers.is_const),
-        ]))
+        let (name, constant) =
+            qualified_name(self.unit, ty).ok_or(refusal(CoreRefusal::Type, span))?;
+        Ok(Node::Array(vec![Node::text(name), Node::Flag(constant)]))
     }
 
     fn expression(&self, expression: &CHirExpr<'_>) -> Result<Node> {

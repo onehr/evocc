@@ -55,6 +55,7 @@ impl<'a> FunctionLowerer<'a> {
             fenv_access: false,
             source_span: info.span,
             source_values: None,
+            loop_heads: None,
         }
     }
 
@@ -65,7 +66,7 @@ impl<'a> FunctionLowerer<'a> {
         locations: &mut Option<SourceLocations>,
     ) -> Result<(Function, BTreeMap<usize, String>), LowerError> {
         self.optimize = optimize;
-        self.source_values = locations.as_ref().map(|_| BTreeMap::new());
+        self.begin_records(locations);
         let body = declaration
             .body
             .ok_or_else(|| LowerError::MalformedFunction {
@@ -438,7 +439,7 @@ impl<'a> FunctionLowerer<'a> {
             self.info.span,
         )?;
         let source_span = self.info.span;
-        let source_values = self.source_values.take();
+        let records = self.take_records();
         let mut function = Function {
             section: self.info.section.clone(),
             patchable_entry: self.info.patchable_entry,
@@ -473,15 +474,7 @@ impl<'a> FunctionLowerer<'a> {
             private_memory::promote(&mut function);
         }
         let value_map = renumber_function(&mut function)?;
-        if let (Some(locations), Some(values)) = (locations, source_values) {
-            let values = values
-                .into_iter()
-                .filter_map(|(id, span)| value_map.get(&id).map(|new| (*new, span)))
-                .collect();
-            locations
-                .functions
-                .insert(function.name.clone(), (source_span, values));
-        }
+        records.keep(locations, &function.name, source_span, &value_map);
         Ok((function, label_addresses))
     }
 

@@ -548,6 +548,27 @@ fn incoming_place(index: usize) -> Place {
     }
 }
 
+/// The moves of `pre` from `at` are renames, then the class-changing move that
+/// the allocated move `ld <- ls` implements (`classChangeAfter` of the Lean
+/// `walk`). The renames come first.
+fn class_change_after(pre: &[MInst], at: usize, state: &Equations, ld: Loc, ls: Loc) -> bool {
+    let mut trial = state.clone();
+    for inst in &pre[at..] {
+        let MInst::Mov { dst, src } = inst else {
+            return false;
+        };
+        if dst.class == src.class {
+            rename(&mut trial, *dst, *src);
+            continue;
+        }
+        return dst.class != RegClass::Flags
+            && trial.contains(&(ls.place, *src))
+            && ls.fits(src.class)
+            && ld.fits(dst.class);
+    }
+    false
+}
+
 /// The transfer of one block, in the order of the Lean `walk`. It is a
 /// proposal aid only; the Lean checker repeats every step and check.
 fn walk(pre: &[MInst], post: &[MInst], locs: &Locations<'_>, state: &mut Equations) -> Result<()> {
@@ -573,6 +594,14 @@ fn walk(pre: &[MInst], post: &[MInst], locs: &Locations<'_>, state: &mut Equatio
                         define(state, ld, *d);
                         i += 1;
                         j += 1;
+                        continue;
+                    }
+                }
+                if let Some(MInst::Mov { dst, src }) = pre.get(i) {
+                    let (ld, ls) = (locs.of(*ld)?, locs.of(*ls)?);
+                    if dst.class == src.class && class_change_after(pre, i, state, ld, ls) {
+                        rename(state, *dst, *src);
+                        i += 1;
                         continue;
                     }
                 }

@@ -62,7 +62,7 @@ theorem project_cutpoint_congr {Γ Δ : Var → Nat} (σ : Subst Γ) (τ : Subst
         simp only [admitted] at right
         cases Option.some.inj left
         cases right
-        have words := project_locals_congr σ τ callTokens callTokens a b layout.links
+        have words := project_locals_congr σ τ callTokens a b layout.links
           ascope bscope ha hb same
         simp only [Scope.denote, List.map_append, List.map_map, Function.comp_def, Slot.denote]
         exact congrArg (List.append _) words

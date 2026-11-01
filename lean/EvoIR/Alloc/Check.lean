@@ -235,6 +235,16 @@ def classChange (E : Equations) (a : Instruction) :
     | _ => none
   | _ => none
 
+/-- An allocated move implements a class-changing move that follows only
+renames before allocation. The walk first runs the renames. -/
+def classChangeAfter (a : Instruction) : Equations → List Machine.Instruction → Bool
+  | _, [] => false
+  | E, o :: os =>
+    (classChange E a (o :: os)).isSome ||
+      match renameOf o with
+      | some (d, s) => classChangeAfter a (rename E d s) os
+      | none => false
+
 /-- An original instruction and its allocated form. -/
 def matchStep (pre : Machine.Program) (post : Program) (E : Equations) :
     Machine.Instruction → Instruction → Option Equations
@@ -250,7 +260,8 @@ inductive Next where
   | fail
 
 /-- The next action of the walk. Inserted copies come first. A rename of the
-program before allocation comes before a matched instruction. -/
+program before allocation comes before a matched instruction, and before the
+copy that implements a class-changing move behind it. -/
 def next (pre : Machine.Program) (post : Program) (os : List Machine.Instruction) :
     List Instruction → Equations → Next
   | a :: as, E =>
@@ -258,7 +269,16 @@ def next (pre : Machine.Program) (post : Program) (os : List Machine.Instruction
     | some (dst, src) =>
       match classChange E a os with
       | some (os', E') => .step os' as E'
-      | none => if sourceDefined E src then .step os as (copy E dst src) else .fail
+      | none =>
+        let inserted := if sourceDefined E src then .step os as (copy E dst src) else .fail
+        match os with
+        | o :: os' =>
+          match renameOf o with
+          | some (d, s) =>
+            if classChangeAfter a (rename E d s) os' then .step os' (a :: as) (rename E d s)
+            else inserted
+          | none => inserted
+        | [] => inserted
     | none =>
       match os with
       | o :: os' =>

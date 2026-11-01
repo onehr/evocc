@@ -154,7 +154,7 @@ impl<'a> FunctionLowerer<'a> {
         collect_symbols_expr(condition, &mut carried);
         collect_symbols_stmt(body, &mut carried);
         let carried_keys = self.keys_for(&state, &carried, &[]);
-        let header = self.new_block_from(&state, &carried_keys, BlockRole::Ordinary)?;
+        let header = self.new_block_from(&state, &carried_keys, BlockRole::LoopHeader)?;
         self.branch(&state, header.block, &carried_keys)?;
         let mut header_after_condition = header.clone();
         let known_truth = constant_truth(self.unit, self.target, condition);
@@ -257,7 +257,7 @@ impl<'a> FunctionLowerer<'a> {
         }
         collect_symbols_stmt(body, &mut carried);
         let carried_keys = self.keys_for(&state, &carried, &init_symbols);
-        let header = self.new_block_from(&state, &carried_keys, BlockRole::Ordinary)?;
+        let header = self.new_block_from(&state, &carried_keys, BlockRole::LoopHeader)?;
         self.branch(&state, header.block, &carried_keys)?;
         let mut header_condition = header.clone();
         let known_truth =
@@ -381,7 +381,7 @@ impl<'a> FunctionLowerer<'a> {
         collect_symbols_stmt(body, &mut carried);
         collect_symbols_expr(condition, &mut carried);
         let carried_keys = self.keys_for(&state, &carried, &[]);
-        let body_state = self.new_block_from(&state, &carried_keys, BlockRole::Ordinary)?;
+        let body_state = self.new_block_from(&state, &carried_keys, BlockRole::LoopHeader)?;
         let body_block = body_state.block;
         self.branch(&state, body_state.block, &carried_keys)?;
         let condition_placeholder = self.fresh_placeholder();

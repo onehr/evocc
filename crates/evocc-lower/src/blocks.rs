@@ -464,6 +464,9 @@ impl<'a> FunctionLowerer<'a> {
             terminator: None,
             role,
         });
+        if role == BlockRole::LoopHeader {
+            self.note_loop_head(id);
+        }
         Ok(State {
             block: id,
             env,

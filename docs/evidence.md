@@ -312,9 +312,13 @@ function of each output was an entry. Each loop entry had its proposal file.
 | `control.c` (`loop_join`, `short_circuit`), `-Oeq-scalar` | Accepted. One P0 replacement (`p0_107_fold_icmp_ne`) through the complete pipeline. |
 
 In `source-execution.c`, the functions `loop_join` and `control` are also entries. Their proposals
-are the elements for symbols 7 and 56 of
+were the elements for symbols 7 and 56 of
 `tests/fixtures/verification/source-execution.cutpoints.json`. Without these proposals, the stage
-`source-to-evoir` refuses the module with exit 3. This is a missing input, not a defect of the mode.
+`source-to-evoir` refused the module with exit 3. Since `e53fb43e`, the driver writes the
+proposal of each loop (V09): the sweep passes with no `--proof-proposal`
+(`proof_native.py produce --no-proposals`), the 48 generated proposals of the 19 cases equal the
+hand-written ones apart from whitespace and the budget, and the 19 `output.s` files are
+byte-identical to the run with the hand-written proposals.
 The acceptance run binds implementation commit `eed7f2f3`. At that commit, the full workspace gate
 passes (407 suites, 3,102 passed, 0 failed, 5 ignored; Clippy and formatting pass), and the Lean
 gate passes (receipt Lean commit `b64931fb`). The

@@ -52,6 +52,34 @@ private def closureRoute : Option SourceTargetRoute := do
     (.closure (fun id => if id == 2 then some (budget, layouts) else none) budget)
   return route
 
+/-! A comparison is an `int`. EvoIR widens its bit to a 64-bit result at once, which the
+checker equates with the conversion of the `int`: a sign extension of a zero extension. -/
+private def widenedCompare := r#"["core-v1","aarch64-unknown-linux-gnu","checked",[0],[["function",0,"cmpl",["long",false],false,[["parameter",1,["long",false],"none"],["parameter",2,["long",false],"none"]],["compound",[["return",["long",false],["binary","int","lt",["ident","long",1],["ident","long",2]]]]]]]]"#
+private def widenedCompareTarget := r#"func @cmpl(%arg0: bits<64>, %arg1: bits<64>) -> (bits<64>) cc = target_default
+    effects { reads={}, writes={}, volatile=false, atomic=false, io=false, fenv=false, may_trap=false, may_unwind=false }
+{
+^entry(%v0: bits<64>, %v1: bits<64>):
+    %v2 = icmp.slt %v0, %v1
+    %v3 = zext.bits<64> %v2
+    ret %v3
+}"#
+private def widenedNot := r#"["core-v1","aarch64-unknown-linux-gnu","checked",[0],[["function",0,"f",["long",false],false,[["parameter",1,["long",false],"none"]],["compound",[["return",["long",false],["unary","int","not",["ident","long",1]]]]]]]]"#
+private def widenedNotTarget := r#"func @f(%arg0: bits<64>) -> (bits<64>) cc = target_default
+    effects { reads={}, writes={}, volatile=false, atomic=false, io=false, fenv=false, may_trap=false, may_unwind=false }
+{
+^entry(%v0: bits<64>):
+    %v1 = const.bits<64> 0
+    %v2 = icmp.eq %v0, %v1
+    %v3 = zext.bits<64> %v2
+    ret %v3
+}"#
+
+private def finiteRoute (source target : String) : Option SourceTargetRoute := do
+  let source ← (Source.readProgram source).toOption
+  let target ← (IR.Reader.readProgram target).toOption
+  let (route, _) ← checkSourceTargetPair source target .finite
+  return route
+
 private def privateSource : Source.Program :=
   ⟨[0], [⟨0, "stored", ⟨.int, false⟩, false, [⟨1, ⟨.int, false⟩, .none⟩],
     .compound [
@@ -108,7 +136,17 @@ def sourceTargetCheckSelfTest : IO UInt32 := do
         (.closure (fun _ => none) 0)).isNone),
     ("duplicate selected entry refuses",
       (checkSourceTargetPair {AbsCorrespondence.source with entries := [0, 0]}
-        AbsCorrespondence.target .finite).isNone)]
+        AbsCorrespondence.target .finite).isNone),
+    ("comparison widened to 64 bits at once", decide (finiteRoute widenedCompare widenedCompareTarget = some .leaf)),
+    ("negation widened to 64 bits at once", decide (finiteRoute widenedNot widenedNotTarget = some .leaf)),
+    ("widened comparison with a sign extension refuses",
+      (finiteRoute widenedCompare (widenedCompareTarget.replace "zext.bits<64>" "sext.bits<64>")).isNone),
+    ("widened comparison with another predicate refuses",
+      (finiteRoute widenedCompare (widenedCompareTarget.replace "icmp.slt" "icmp.sle")).isNone),
+    ("widened comparison with a 32-bit result refuses",
+      (finiteRoute widenedCompare (widenedCompareTarget.replace "zext.bits<64>" "zext.bits<32>")).isNone),
+    ("widened negation with another predicate refuses",
+      (finiteRoute widenedNot (widenedNotTarget.replace "icmp.eq" "icmp.ne")).isNone)]
   let mut failures : UInt32 := 0
   for (name, passed) in controls do
     if !passed then

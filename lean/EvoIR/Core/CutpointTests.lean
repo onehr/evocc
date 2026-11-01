@@ -345,4 +345,155 @@ def cutpointSelfTest : IO UInt32 := do
   if failures == 0 then IO.println "Finite and divergent whole-loop pairs pass; 4 frozen cyclic spans close; 6 zero-step roots and 30 mutations refuse"
   return if failures == 0 then 0 else 1
 
+/-! Unset parameters. The lowering gives each local of the function a parameter of
+every loop head, and a local without a value holds `uninitialized` data. A row of
+`core-cutpoints-v3` names such a parameter and relates it to no source local. -/
+
+private def passSource := r#"["core-v1","aarch64-unknown-linux-gnu","checked",[0],[["function",0,"pass",["int",false],false,[["parameter",1,["int",false],"none"],["parameter",2,["int",false],"none"]],["compound",[["object",3,"s",["int",false],"none",["store_scalar",["int",false],["lit","int","00000000"]]],["for",["declarations",[["object",4,"i",["int",false],"none",["store_scalar",["int",false],["lit","int","00000000"]]]]],["binary","int","lt",["ident","int",4],["ident","int",1]],["assign","int","set",4,["int",false],["ident","int",4],["binary","int","add",["ident","int",4],["lit","int","00000001"]]],["expr",["assign","int","set",3,["int",false],["ident","int",3],["binary","int","add",["ident","int",3],["ident","int",4]]]]],["object",5,"t",["int",false],"none",["store_scalar",["int",false],["ident","int",2]]],["for",["declarations",[["object",6,"j",["int",false],"none",["store_scalar",["int",false],["lit","int","00000000"]]]]],["binary","int","lt",["ident","int",6],["ident","int",1]],["assign","int","set",6,["int",false],["ident","int",6],["binary","int","add",["ident","int",6],["lit","int","00000001"]]],["expr",["assign","int","set",5,["int",false],["ident","int",5],["binary","int","add",["ident","int",5],["ident","int",3]]]]],["return",["int",false],["ident","int",5]]]]]]]"#
+private def passTarget := r#"func @pass(%arg0: bits<32>, %arg1: bits<32>) -> (bits<32>) cc = target_default
+    effects { reads={}, writes={}, volatile=false, atomic=false, io=false, fenv=false, may_trap=true, may_unwind=false }
+{
+^entry(%v0: bits<32>, %v1: bits<32>):
+    %v2 = const.bits<32> 0
+    %v3 = const.bits<32> 0
+    %v4 = uninitialized.bits<32>
+    br ^b1(%v3, %v0, %v1, %v2, %v4)
+
+^b1(%v5: bits<32>, %v6: bits<32>, %v7: bits<32>, %v8: bits<32>, %v9: bits<32>):
+    %v10 = icmp.slt %v5, %v6
+    cond_br %v10, ^b3(%v5, %v6, %v7, %v8, %v9), ^b4(%v6, %v7, %v8, %v9)
+
+^b2(%v11: bits<32>, %v12: bits<32>, %v13: bits<32>, %v14: bits<32>, %v15: bits<32>):
+    %v16 = const.bits<32> 1
+    %v17 = signed_add_defined %v11, %v16
+    ub.assume.signed_overflow %v17
+    %v18 = add.bits<32> %v11, %v16
+    br ^b1(%v18, %v12, %v13, %v14, %v15)
+
+^b3(%v19: bits<32>, %v20: bits<32>, %v21: bits<32>, %v22: bits<32>, %v23: bits<32>):
+    %v24 = signed_add_defined %v22, %v19
+    ub.assume.signed_overflow %v24
+    %v25 = add.bits<32> %v22, %v19
+    br ^b2(%v19, %v20, %v21, %v25, %v23)
+
+^b4(%v26: bits<32>, %v27: bits<32>, %v28: bits<32>, %v29: bits<32>):
+    %v30 = const.bits<32> 0
+    br ^b5(%v30, %v26, %v27, %v28)
+
+^b5(%v31: bits<32>, %v32: bits<32>, %v33: bits<32>, %v34: bits<32>):
+    %v35 = icmp.slt %v31, %v32
+    cond_br %v35, ^b7(%v31, %v32, %v33, %v34), ^b8(%v33)
+
+^b6(%v36: bits<32>, %v37: bits<32>, %v38: bits<32>, %v39: bits<32>):
+    %v40 = const.bits<32> 1
+    %v41 = signed_add_defined %v36, %v40
+    ub.assume.signed_overflow %v41
+    %v42 = add.bits<32> %v36, %v40
+    br ^b5(%v42, %v37, %v38, %v39)
+
+^b7(%v43: bits<32>, %v44: bits<32>, %v45: bits<32>, %v46: bits<32>):
+    %v47 = signed_add_defined %v45, %v46
+    ub.assume.signed_overflow %v47
+    %v48 = add.bits<32> %v45, %v46
+    br ^b6(%v43, %v44, %v48, %v46)
+
+^b8(%v49: bits<32>):
+    ret %v49
+}"#
+private def passProposal := r#"["core-cutpoints-v3",1024,[
+  [0,"entry",[[1,"int",false,true],[2,"int",false,true]],[[1,2,"int"],[0,1,"int"]],[]],
+  [2,"b1",[[4,"int",false,true],[3,"int",false,true],[1,"int",false,true],[2,"int",false,true]],[[9,"unset","int"],[8,3,"int"],[7,2,"int"],[6,1,"int"],[5,4,"int"]],[]],
+  [5,"b5",[[6,"int",false,true],[5,"int",false,true],[3,"int",false,true],[1,"int",false,true],[2,"int",false,true]],[[34,3,"int"],[33,5,"int"],[32,1,"int"],[31,6,"int"]],[]]
+]]"#
+
+private def inloopSource := r#"["core-v1","aarch64-unknown-linux-gnu","checked",[0],[["function",0,"inloop",["int",false],false,[["parameter",1,["int",false],"none"]],["compound",[["object",2,"last",["int",false],"none",null],["object",3,"s",["int",false],"none",["store_scalar",["int",false],["lit","int","00000000"]]],["for",["declarations",[["object",4,"i",["int",false],"none",["store_scalar",["int",false],["lit","int","00000000"]]]]],["binary","int","lt",["ident","int",4],["ident","int",1]],["assign","int","set",4,["int",false],["ident","int",4],["binary","int","add",["ident","int",4],["lit","int","00000001"]]],["compound",[["expr",["assign","int","set",2,["int",false],["ident","int",2],["ident","int",4]]],["expr",["assign","int","set",3,["int",false],["ident","int",3],["binary","int","add",["ident","int",3],["ident","int",2]]]]]]],["return",["int",false],["ident","int",3]]]]]]]"#
+private def inloopTarget := r#"func @inloop(%arg0: bits<32>) -> (bits<32>) cc = target_default
+    effects { reads={}, writes={}, volatile=false, atomic=false, io=false, fenv=false, may_trap=true, may_unwind=false }
+{
+^entry(%v0: bits<32>):
+    %v1 = const.bits<32> 0
+    %v2 = const.bits<32> 0
+    %v3 = uninitialized.bits<32>
+    br ^b1(%v2, %v0, %v1, %v3)
+
+^b1(%v4: bits<32>, %v5: bits<32>, %v6: bits<32>, %v7: bits<32>):
+    %v8 = icmp.slt %v4, %v5
+    cond_br %v8, ^b3(%v4, %v5, %v6, %v7), ^b4(%v6)
+
+^b2(%v9: bits<32>, %v10: bits<32>, %v11: bits<32>, %v12: bits<32>):
+    %v13 = const.bits<32> 1
+    %v14 = signed_add_defined %v9, %v13
+    ub.assume.signed_overflow %v14
+    %v15 = add.bits<32> %v9, %v13
+    br ^b1(%v15, %v10, %v11, %v12)
+
+^b3(%v16: bits<32>, %v17: bits<32>, %v18: bits<32>, %v19: bits<32>):
+    %v20 = signed_add_defined %v18, %v16
+    ub.assume.signed_overflow %v20
+    %v21 = add.bits<32> %v18, %v16
+    br ^b2(%v16, %v17, %v21, %v16)
+
+^b4(%v22: bits<32>):
+    ret %v22
+}"#
+
+private def inloopRows (rows : List String) : String :=
+  "[\"core-cutpoints-v3\",1024,[" ++ ",".intercalate rows ++ "]]"
+
+private def inloopEntry := "[0,\"entry\",[[1,\"int\",false,true]],[[0,1,\"int\"]],[]]"
+private def inloopUnset := "[2,\"b1\",[[4,\"int\",false,true],[3,\"int\",false,true],[2,\"int\",false,false],[1,\"int\",false,true]],[[7,\"unset\",\"int\"],[6,3,\"int\"],[5,1,\"int\"],[4,4,\"int\"]],[]]"
+private def inloopSet := "[2,\"b1\",[[4,\"int\",false,true],[3,\"int\",false,true],[2,\"int\",false,true],[1,\"int\",false,true]],[[7,2,\"int\"],[6,3,\"int\"],[5,1,\"int\"],[4,4,\"int\"]],[]]"
+
+def unsetSelfTest : IO UInt32 := do
+  let .ok pass := Source.readProgram passSource | IO.eprintln "pass source decode failed"; return 1
+  let .ok passIR := IR.Reader.readProgram passTarget | IO.eprintln "pass target decode failed"; return 1
+  let .ok inloop := Source.readProgram inloopSource | IO.eprintln "inloop source decode failed"; return 1
+  let .ok inloopIR := IR.Reader.readProgram inloopTarget | IO.eprintln "inloop target decode failed"; return 1
+  let mut failures := 0
+  if !wirePair pass passIR passProposal then
+    IO.eprintln "unset proposal refused"
+    failures := failures+1
+  if !wirePair inloop inloopIR (inloopRows [inloopEntry, inloopUnset, inloopSet]) then
+    IO.eprintln "two-row head refused"
+    failures := failures+1
+  -- Each change is a mutation of the accepted proposal. Each is refused.
+  let proposalMutations := [
+    ("unset parameter dropped", "[9,\"unset\",\"int\"],", ""),
+    ("unset parameter linked", "[9,\"unset\",\"int\"]", "[9,3,\"int\"]"),
+    ("unset parameter with a local that is out of scope", "[9,\"unset\",\"int\"]", "[9,5,\"int\"]"),
+    ("unset parameter of the wrong width", "[9,\"unset\",\"int\"]", "[9,\"unset\",\"long\"]"),
+    ("unset parameter that the body reads", "[8,3,\"int\"]", "[8,\"unset\",\"int\"]"),
+    ("unset parameter that the next row needs", "[7,2,\"int\"]", "[7,\"unset\",\"int\"]"),
+    ("unset parameter in the entry row", "[[1,2,\"int\"],[0,1,\"int\"]]", "[[1,2,\"int\"],[0,\"unset\",\"int\"]]"),
+    ("unset parameter in a version 2 proposal", "core-cutpoints-v3", "core-cutpoints-v2")]
+  for (name, before, after) in proposalMutations do
+    if !passProposal.contains before || wirePair pass passIR (passProposal.replace before after) then
+      IO.eprintln s!"unset wire mutation escaped: {name}"
+      failures := failures+1
+  let rowMutations := [
+    ("head without the row with the value", [inloopEntry, inloopUnset]),
+    ("head without the row without the value", [inloopEntry, inloopSet]),
+    ("row with the value and a flag that says no value",
+      [inloopEntry, inloopUnset, inloopSet.replace "[2,\"int\",false,true]" "[2,\"int\",false,false]"])]
+  for (name, rows) in rowMutations do
+    if wirePair inloop inloopIR (inloopRows rows) then
+      IO.eprintln s!"unset row mutation escaped: {name}"
+      failures := failures+1
+  -- An instruction of the target reads the unset value.
+  let targetMutations := [
+    ("operand of an addition", "%v25 = add.bits<32> %v22, %v19", "%v25 = add.bits<32> %v22, %v23"),
+    ("passed to the join of the next loop", "br ^b5(%v30, %v26, %v27, %v28)", "br ^b5(%v30, %v26, %v27, %v29)")]
+  for (name, before, after) in targetMutations do
+    if !passTarget.contains before then
+      IO.eprintln s!"unset mutation has no target: {name}"
+      failures := failures+1
+    else
+      let .ok changed := IR.Reader.readProgram (passTarget.replace before after) | continue
+      if wirePair pass changed passProposal then
+        IO.eprintln s!"unset target mutation escaped: {name}"
+        failures := failures+1
+  if failures == 0 then
+    IO.println "Unset parameters pass in two rows and in a row for a head with two cases; 13 mutations refuse"
+  return if failures == 0 then 0 else 1
+
 end EvoIR.Core.Symbolic.CutpointTests

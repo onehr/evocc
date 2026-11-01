@@ -50,11 +50,71 @@ theorem simplify_binary_sound {Γ : Var → Nat} {n : Nat} (σ : Subst Γ)
       (congrArg (fun mask => denoteTerm σ left &&& mask) count.property.symm)
   · rfl
 
+def isConstant {Γ : Var → Nat} {n : Nat} : Term Γ n → Bool
+  | .const .. => true
+  | _ => false
+
+def commutative : BinOp → Bool
+  | .sub => false
+  | _ => true
+
+theorem swap_binary_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (op : BinOp)
+    (commutes : commutative op = true) (a b : Term Γ n) :
+    denoteTerm σ (.bin op b a) = denoteTerm σ (.bin op a b) := by
+  cases op
+  · exact BitVec.add_comm _ _
+  · simp [commutative] at commutes
+  · exact BitVec.mul_comm _ _
+  · exact BitVec.and_comm _ _
+  · exact BitVec.or_comm _ _
+  · exact BitVec.xor_comm _ _
+
+/-- The selection puts an immediate second, so it commutes the operands of an
+operation that allows it. Terms that differ only in that order are equal. -/
+def orderedBinary {Γ : Var → Nat} {n : Nat} (op : BinOp) (left right : Term Γ n) : Term Γ n :=
+  if commutative op && isConstant left && !isConstant right then simplifyBinary op right left
+  else simplifyBinary op left right
+
+theorem ordered_binary_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat}
+    (op : BinOp) (left right : Term Γ n) :
+    denoteTerm σ (orderedBinary op left right) = denoteTerm σ (.bin op left right) := by
+  unfold orderedBinary
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    rw [simplify_binary_sound]
+    exact swap_binary_sound σ op h.1.1 _ _
+  · exact simplify_binary_sound σ op left right
+
+def symmetric : CmpOp → Bool
+  | .eq | .ne => true
+  | _ => false
+
+/-- The same order for the comparisons that do not depend on it. -/
+def orderedCompare {Γ : Var → Nat} {n : Nat} (op : CmpOp) (left right : Term Γ n) : Term Γ 1 :=
+  if symmetric op && isConstant left && !isConstant right then .cmp op right left
+  else .cmp op left right
+
+theorem ordered_compare_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat}
+    (op : CmpOp) (left right : Term Γ n) :
+    denoteTerm σ (orderedCompare op left right) = denoteTerm σ (.cmp op left right) := by
+  unfold orderedCompare
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    cases op
+    · simp only [denoteTerm, denoteOp]
+      rw [BEq.comm]
+    · simp only [denoteTerm, denoteOp, bne]
+      rw [BEq.comm]
+    all_goals simp [symmetric] at h
+  · rfl
+
 def scalarNormal {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
   | _, .var v n h => .var v n h
   | _, .const n c => .const n c
-  | _, .bin op a b => simplifyBinary op (scalarNormal a) (scalarNormal b)
-  | _, .cmp op a b => .cmp op (scalarNormal a) (scalarNormal b)
+  | _, .bin op a b => orderedBinary op (scalarNormal a) (scalarNormal b)
+  | _, .cmp op a b => orderedCompare op (scalarNormal a) (scalarNormal b)
   | _, .shift op a b => .shift op (scalarNormal a) (scalarNormal b)
   | _, .cast op n a => simplifyCast op n (scalarNormal a)
   | _, .guard (n := n) op a b =>
@@ -85,8 +145,9 @@ theorem scalar_normal_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (term :
     denoteTerm σ (scalarNormal term) = denoteTerm σ term := by
   induction term with
   | var | const => rfl
-  | bin => simp_all only [scalarNormal, simplify_binary_sound, denoteTerm]
-  | cmp | shift => simp_all only [scalarNormal, denoteTerm]
+  | bin => simp_all only [scalarNormal, ordered_binary_sound, denoteTerm]
+  | cmp => simp_all only [scalarNormal, ordered_compare_sound, denoteTerm]
+  | shift => simp_all only [scalarNormal, denoteTerm]
   | cast op width a ih => simp only [scalarNormal, simplify_cast_sound, denoteTerm, ih]
   | nonzero a ih =>
     simp only [scalarNormal, denoteTerm, ih]

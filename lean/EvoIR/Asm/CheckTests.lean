@@ -115,6 +115,14 @@ def run : IO Unit := do
   expect "zero extension mask accepted" (mask .and 4294967295) true
   expect "mask with a high bit and a 32-bit source refused" (mask .and 4294967296) false
   expect "orr with a 32-bit source refused" (mask .orr 4294967295) false
+  -- The count of a 32-bit operation may be read at 64 bits. No other operand may.
+  let count (w destination first second : Machine.Width) : Bool :=
+    (Check.instTemplate hint (.binary .lsr (.gpr 1 destination) (.gpr 2 first) (.gpr 3 second) w)).isSome
+  expect "count of a 32-bit shift read at 64 bits accepted" (count .w .w .w .x) true
+  expect "count read at the width of the shift accepted" (count .w .w .w .w) true
+  expect "32-bit count of a 64-bit shift refused" (count .x .x .x .w) false
+  expect "64-bit shifted value of a 32-bit shift refused" (count .w .w .x .w) false
+  expect "64-bit destination of a 32-bit shift refused" (count .w .x .w .w) false
   let (q, privateFile, privateHints, privateText) ← load "machine-private"
   expect "machine-private prints the actual text" (printMatches privateFile privateText) true
   -- Private frame objects are outside the proved forms: the checker refuses them.

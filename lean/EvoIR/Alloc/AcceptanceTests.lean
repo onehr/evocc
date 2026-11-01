@@ -347,4 +347,40 @@ theorem dead_parameter_refines (type : Core.Source.IntType) (args : List Machine
 
 #print axioms dead_parameter_refines
 
+/-! A move before allocation that only renames comes before a class-changing move.
+The allocator keeps the class change and drops the rename, so the walk runs the
+rename first. -/
+
+private def wide : Machine.VReg := ⟨0, .gpr64⟩
+
+/-- `f(x) = 5 + (int)x`, with a copy of the constant. -/
+private def renamedBefore : Machine.Program := ⟨[⟨"f", [⟨0, [wide],
+  [.movImm (r 1) 5, .mov (r 2) (r 1), .mov (r 3) wide, .binary .add (r 4) (r 2) (r 3) .w],
+  .ret [r 4]⟩]⟩]⟩
+
+private def renamedAfter (source : Nat := 0) : Program := ⟨[⟨"f", [⟨0,
+  [.movImm (.gpr 1 .w) 5, .mov (.gpr 2 .w) (.gpr source .x),
+   .binary .add (.gpr 0 .w) (.gpr 1 .w) (.gpr 2 .w) .w], .ret [.gpr 0 .w]⟩]⟩]⟩
+
+private def renamedHints : Hints := [("f", [(0, [(.gpr 0, wide)])])]
+
+example : checkHinted renamedBefore (renamedAfter) renamedHints = true := by decide
+-- The class change reads the wrong register.
+example : checkHinted renamedBefore (renamedAfter 1) renamedHints = false := by decide
+-- The class change is missing.
+example : checkHinted renamedBefore ⟨[⟨"f", [⟨0,
+  [.movImm (.gpr 1 .w) 5, .binary .add (.gpr 0 .w) (.gpr 1 .w) (.gpr 2 .w) .w],
+  .ret [.gpr 0 .w]⟩]⟩]⟩ renamedHints = false := by decide
+
+/-- The accepted shape refines its source for every argument vector. -/
+theorem renamed_before_class_change_refines (type : Core.Source.IntType) (args : List Machine.Value)
+    (preEntry : Machine.State) (started : Machine.initial renamedBefore "f" args = .ok preEntry)
+    (progress : Machine.ObservedProgress .postSSA renamedBefore type preEntry) :
+    ∃ postEntry, initial (renamedAfter) "f" args = .ok postEntry ∧
+      AllocationRefines renamedBefore (renamedAfter) type preEntry postEntry :=
+  checkAllocation_sound renamedBefore (renamedAfter) renamedHints (by decide) type "f" args _
+    preEntry started progress
+
+#print axioms renamed_before_class_change_refines
+
 end EvoIR.Alloc.AcceptanceTests
