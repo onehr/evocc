@@ -84,6 +84,26 @@ fn record_marks_keep_eightbyte_classes_padding_and_memory() {
             "integer",
         ),
         ("struct { }", 0, 1, "empty"),
+        // GCC 14 checks the alignment of a scalar only, and a bit-field imposes
+        // none: an unaligned union or struct around one stays in registers.
+        (
+            "struct __attribute__((packed)) { char a; _Bool b; union { unsigned f : 7; char g; } c[1]; short d; }",
+            8,
+            1,
+            "integer",
+        ),
+        (
+            "struct __attribute__((packed)) { char a; struct { int f : 7; char g; } n; }",
+            5,
+            1,
+            "integer",
+        ),
+        (
+            "struct __attribute__((packed)) { char a; union { int f; char g; } c[1]; }",
+            5,
+            1,
+            "memory",
+        ),
     ] {
         let source = format!("typedef {declaration} S; S echo(S a) {{ return a; }}");
         let module = lower(&source, TargetDataLayout::x86_64_unknown_linux_gnu());
@@ -202,7 +222,7 @@ fn grammar_names_the_record_classes_and_excludes_combined_marks() {
         .split_once("#### 9.3.1 Canonical Shapes")
         .unwrap()
         .0;
-    assert!(grammar.contains("[hva_mark | hfa_mark | sysv_mark | lp64d_mark]"));
+    assert!(grammar.contains("[hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark]"));
     assert!(grammar.contains(
         "sysv_mark       := \", sysv=\" (\"empty\" | \"memory\" | sysv_class [\".\" sysv_class])"
     ));

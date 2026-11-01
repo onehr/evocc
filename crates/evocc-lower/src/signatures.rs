@@ -707,9 +707,13 @@ pub(super) fn homogeneous_vector_aggregate(
                 else {
                     return None;
                 };
+                let union = matches!(types.get(ty)?.kind, TypeKind::Union(_));
                 let mut shape: Option<evocc_types::VectorAggregate> = None;
                 for field in fields {
-                    if field.bit_field.is_some() {
+                    if let Some(spec) = field.bit_field {
+                        if target.hfa_skips_bit_field(spec, union) {
+                            continue;
+                        }
                         return None;
                     }
                     let member = visit(types, target, field.ty, visiting)?;
@@ -720,7 +724,7 @@ pub(super) fn homogeneous_vector_aggregate(
                         if size(old) != size(&member) {
                             return None;
                         }
-                        old.count = if matches!(types.get(ty)?.kind, TypeKind::Union(_)) {
+                        old.count = if union {
                             old.count.max(member.count)
                         } else {
                             old.count.checked_add(member.count)?

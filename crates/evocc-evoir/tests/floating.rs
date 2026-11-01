@@ -52,3 +52,26 @@ fn hfa_abi_alignment_roundtrips_independently_of_object_alignment() {
     }
     assert!(parse_section9_module(aligned.replace("32, 32,", "32, 8,").as_bytes()).is_err());
 }
+
+#[test]
+fn record_abi_alignment_roundtrips_only_on_an_aligned_record_with_less_aligned_members() {
+    let base = NUMBERS
+        .replace("@main()", "@main(%arg0: ptr<generic> byval(16, 16))")
+        .replace("^entry()", "^entry(%v4: ptr<generic>)");
+    let ordinary = parse_section9_module(base.as_bytes()).unwrap();
+    assert_eq!(render_module(&ordinary), base);
+    let marked = base.replace("byval(16, 16)", "byval(16, 16, abi_align=8)");
+    let module = parse_section9_module(marked.as_bytes()).unwrap();
+    assert_ne!(ordinary, module);
+    assert_eq!(render_module(&module), marked);
+    for invalid in [
+        "byval(16, 8, abi_align=8)",
+        "byval(16, 16, abi_align=16)",
+        "byval(16, 16, abi_align=4)",
+        "byval(16, 16, hfa=2xf64, abi_align=16, abi_align=8)",
+        "byval(8, 16, sysv=integer, abi_align=8)",
+    ] {
+        let text = base.replace("byval(16, 16)", invalid);
+        assert!(parse_section9_module(text.as_bytes()).is_err(), "{invalid}");
+    }
+}

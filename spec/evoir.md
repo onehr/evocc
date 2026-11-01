@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.7.0** | **Pinned ground truth**
+**Revision 3.8.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1669,10 +1669,13 @@ HFA records of one to four equal f16/f32/f64/f128 members carry
 attributes. Classification is recursive over completed layout: array elements
 count individually and a union counts its largest member; size must equal
 member count times the base size, and alignment-induced padding uses the
-composite ABI. A record with floating members that is not an HFA passes through
-the general-register composite ABI as an object representation, also as an
-anonymous argument: copying its floating or padding bytes is not floating
-arithmetic, initializes nothing and reads no scalar.
+composite ABI. A bit-field with a width is no HFA or HVA member. A zero-width
+bit-field adds no member in a struct on both AArch64 targets. In a union it adds
+none on `aarch64-apple-darwin`; on `aarch64-unknown-linux-gnu` it makes the
+union no HFA or HVA, as GCC 14 does. A record with floating members that is not
+an HFA passes through the general-register composite ABI as an object
+representation, also as an anonymous argument: copying its floating or padding
+bytes is not floating arithmetic, initializes nothing and reads no scalar.
 Scalar FP and HFA arguments share AAPCS64's SIMD argument cursor,
 independent of GPRs, with one shared stack cursor and packed HFA stack objects;
 float anonymous arguments promote to double. No object-layout substitution or
@@ -1684,6 +1687,16 @@ independent of any explicit alignment of the complete object. The mark
 Calls, entries and `va_arg` use the recorded alignment, and a packed stack copy
 must not claim the destination's stronger alignment for its source. Object
 layout is unchanged, and the mark is part of text, validation and proof identity.
+
+On `aarch64-unknown-linux-gnu`, a record that is no HFA travels at the largest
+alignment of its members, and an `aligned(16)` on the record itself does not
+change that. A bit-field counts with the alignment of its type unless packed,
+and a zero-width bit-field counts. A `byval` or `sret` record of alignment 16
+whose members are less aligned carries `, abi_align=8` after its size and
+alignment. Such a record starts at the next register or 8-byte slot. A record
+with a 16-byte member starts at an even register or a 16-byte slot, also on the
+stack behind a register that stays free. No other record carries the mark. On `aarch64-apple-darwin` an HFA on the stack is
+aligned to one member, whatever the record is aligned to.
 
 **Translation-time evaluation.** A floating literal, decimal or hexadecimal,
 rounds once to its source format: binary32 with suffix `f`, binary64 without a
@@ -3545,9 +3558,9 @@ The state is created for exactly one translation unit and target layout. The
 translation-unit identity is the lowercase SHA-256 of the canonical Section 9
 bytes first accepted by `ingest_module`; it remains the identity after legal
 extraction changes those bytes. The target-layout identity is the SHA-256 of
-the ASCII string `aarch64-unknown-linux-gnu/evoir-layout-v4-hfa-natural-alignment` followed by one LF
+the ASCII string `aarch64-unknown-linux-gnu/evoir-layout-v5-bit-field-references` followed by one LF
 byte, namely
-`9460b084c6b110935328ced6acded2c869d6718a6fdbfa69516b989cc1d59798`.
+`36254f433c0da4d3168d61af59f980370ccf8603d0d8adcfd8a4927f73f6929b`.
 Changing any layout rule requires a new version string before a state can be
 reused. Reuse with another identity is rejected before mutation. `EClassId` is an append-only
 arena handle and is never recycled; union chooses the numerically smaller
@@ -3979,9 +3992,10 @@ signature       := "(" sig_param_list ")->(" type_list ")"
 sig_param_list  := ε | sig_param_item (", " sig_param_item)*
 sig_param_item  := sig_param | "..."
 sig_param       := type [record_mark | " sext"]
-record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] ")"
-byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] ")"
+record_mark     := byval_mark | " sret(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark] ")"
+byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark] ")"
 hfa_mark        := ", hfa=" integer "x" ("f16" | "f32" | "f64" | "f128") [", abi_align=16"]
+abi_mark        := ", abi_align=8"
 hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive_int ">>"
 sysv_mark       := ", sysv=" ("empty" | "memory" | sysv_class ["." sysv_class])
 sysv_class      := "none" | "integer" | "sse"
@@ -4094,7 +4108,7 @@ inst_body :=
   | "(" result_list ") = va_start " value_name ", " value_name ", " value_name
   | "(" result_list ") = va_arg." type " " value_name ", " value_name ", " value_name
   | "(" result_list ") = va_arg.byval " value_name ", " value_name ", " value_name
-        ", " value_name " [size=" integer ", align=" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark] "]"
+        ", " value_name " [size=" integer ", align=" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark] "]"
   | "(" result_list ") = va_end " value_name ", " value_name ", " value_name
   | "(" result_list ") = asm" volatile_marker " " asm_payload
 
@@ -4799,8 +4813,10 @@ signature; the attribute is part of the signature for equality. `size` and
 alignment-filler registers. The machine maps these to the platform
 convention (EvoMIR Section 6), which can keep a small record in registers.
 
-A record mark carries at most one of the keys `hva=`, `hfa=`, `sysv=` and
-`lp64d=`.
+A record mark carries at most one of the keys `hva=`, `hfa=`, `sysv=`, `lp64d=`
+and `abi_align=`. The key `abi_align=8` marks a record of alignment 16 on
+`aarch64-unknown-linux-gnu` whose members are less aligned, and no other record
+(Section 3.13).
 
 For `x86_64-unknown-linux-gnu`, each record mark must carry `sysv=`. `empty`
 requires size zero. `memory` requires nonzero size. Otherwise one class
@@ -4818,13 +4834,34 @@ members contribute `integer`; binary floating members contribute `sse`.
 element; unions overlay all members; nested records retain member offsets.
 A bit-field contributes `integer` to each eightbyte containing its bits.
 Zero-width bit-fields and zero-sized members contribute no class.
-An unaligned member is one whose offset is not a multiple of its type's
-ABI alignment, without a typedef alignment adjustment; bit-fields do not
-impose this check.
+An unaligned member is a scalar whose offset is not a multiple of its type's
+ABI alignment, without a typedef alignment adjustment. A bit-field imposes no
+check, and neither does the array, struct or union around a scalar: GCC 14
+checks the scalar only, and Clang 19 differs.
 
-On every target, an explicit member alignment sets the bit position of a
-bit-field, and a packed or unnamed union bit-field occupies its width rounded
-up to bytes, before record tail padding. An unnamed bit-field raises the
+**Bit-field layout.** These rules hold on the four targets. A rule that names a
+target holds there only. Let `T` be the declared type of a bit-field.
+
+A bit-field starts at the first free bit when it fits in the unit of `sizeof(T)`
+bytes that holds that bit. Otherwise it starts at the next unit. A zero-width
+bit-field moves the first free bit to the next unit and adds no bit.
+
+`packed` on the member or on the record places a bit-field at the first free
+bit. `#pragma pack` does the same. The access then reads the bytes that hold the
+bit-field. A union bit-field occupies its width rounded up to bytes when it is
+unnamed, packed or under `#pragma pack`, and `sizeof(T)` bytes otherwise.
+
+`aligned(N)` on a bit-field moves the first free bit to a multiple of `N` bytes,
+also when `N` is less than the alignment of `T`. GCC 14 does so before the unit
+rule. Apple clang does so after it, so on `aarch64-apple-darwin` a bit-field can
+straddle its unit. Under `#pragma pack(M)` with `N` above `M`, GCC 14 uses `M`,
+and Apple clang ignores `N`. A zero-width bit-field keeps `N`.
+
+A bit-field raises the alignment of its record to the alignment of `T` or to its
+`N`, whichever is larger, limited by `#pragma pack`. `packed` removes the
+contribution of `T`, but under `#pragma pack` it changes no alignment. A
+zero-width bit-field has the alignment of `T` whatever `packed` and `#pragma
+pack` say. An unnamed bit-field raises the
 alignment of its record on `aarch64-unknown-linux-gnu` only. On
 `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and
 `riscv64-unknown-linux-gnu` it does not.
@@ -9073,6 +9110,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.8.0, 2026-11-01.** Record layout and record transport agree with the reference compilers on random records, not on 30 chosen shapes only (10.1.3, 3.13). A bit-field with `aligned(N)` below the alignment of its type starts at a multiple of `N` bytes. A zero-width bit-field ignores `packed` and `#pragma pack` in the alignment of its record. `#pragma pack` places bit-fields as `packed` does, and `packed` no longer lowers their alignment there. A zero-width bit-field adds no member to an HFA in a struct on both AArch64 targets and in a union on `aarch64-apple-darwin`. On `aarch64-unknown-linux-gnu` a record that is no HFA travels at the alignment of its members, and the new mark `abi_align=8` records an `aligned(16)` record with less aligned members. On `aarch64-apple-darwin` an HFA on the stack aligns to one member. On `x86_64-unknown-linux-gnu` only a scalar member makes a record unaligned (10.1.3). The layout identity of each target changes; the AArch64 Linux digest is in Section 8.9. The grammar gains `abi_mark`. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.7.0, 2026-11-01.** On `aarch64-apple-darwin` an unnamed bit-field no longer raises record alignment. On both AArch64 targets an explicit member alignment sets the bit position of a bit-field, and a packed or unnamed union bit-field takes its width in bytes, as on the two other targets (10.1.3). Apple clang 21 lays out the Darwin records so, and GCC 14 and Clang 19 the Linux records. Of the 30 probe shapes of `crates/evocc/tests/bit_field_layout.rs`, 13 agreed on Darwin and 26 on AArch64 Linux before the change; all 30 agree on each of the four targets after it. No registry, grammar production, row of the Section 6.3 table or proved Core domain changes.
 

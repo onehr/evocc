@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.23.0** | **Pinned ground truth**
+**Revision 1.24.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -1102,9 +1102,12 @@ returns one through a pointer marked `sret(size, align)` (EvoIR Section
 10.1.3). The machine applies AAPCS64 to those marks, so an EvoCC object
 agrees with a GCC or Clang object. A `byval` record of at most 16 bytes is
 loaded into the next one or two general registers as 8-byte chunks (with
-alignment 16 from an even register under Linux, from the next register under
-Darwin), never split between the last register and the stack, and the callee
-stores it into a fixed object. A larger `byval` record stays a pointer to the
+transport alignment 16 from an even register under Linux, from the next
+register under Darwin), never split between the last register and the stack,
+and the callee stores it into a fixed object. Under Linux the transport
+alignment of a record is its object alignment, except that `abi_align=8` in the
+mark (EvoIR Section 3.13) lowers 16 to 8: such a record starts at the next
+register or 8-byte slot. A larger `byval` record stays a pointer to the
 caller's copy. An `sret` result of at most 16 bytes returns in `x0` and `x1`;
 above 16 bytes, the destination pointer travels in `x8` (`indirect.result`).
 Every load and store of a chunk carries the ` [transport]` suffix (Section
@@ -1160,7 +1163,7 @@ next offset that is a multiple of its alignment:
 | Integer vector of 1, 2 or 4 bytes | 4, its integer image | 4 |
 | `bits<128>` | 16 | 16 |
 | Record of at most 16 bytes that is no HFA or HVA | its size rounded up to 8 | 8, or 16 for a record aligned to 16 |
-| HFA or HVA | its members, contiguous | the record's alignment, at least a member's, at most 16 |
+| HFA or HVA | its members, contiguous | one member's size, whatever the record is aligned to |
 | Record above 16 bytes | the pointer to the caller's copy, 8 | 8 |
 
 An argument that does not fit its bank takes no register, and that bank stays
@@ -2224,6 +2227,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.24.0, 2026-11-01.** Under Linux a record of at most 16 bytes rounds to an even register pair or a 16-byte stack slot by the alignment of its members, and `abi_align=8` in its mark lowers an object alignment of 16 (6.4). Under the Apple convention an HFA or HVA on the stack aligns to one member, as Apple clang passes it (6.6). No other AArch64 rule or emitted byte changes.
 
 **Revision 1.23.0, 2026-11-01.** The x86-64 target emits records that SysV
 passes in memory, register pairs, atomics, dynamic frames, the canary at

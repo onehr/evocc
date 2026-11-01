@@ -102,8 +102,9 @@ pub(crate) fn uses_vector_bank(ty: &EvoIRType, mark: &ParamMark) -> bool {
 /// convention (Section 6.6). A scalar takes its natural size and alignment.
 /// A record of at most sixteen bytes takes its eight-byte chunks, aligned to
 /// eight or, for a record aligned to sixteen, to sixteen. An HFA or HVA takes
-/// its members contiguously, aligned to the record's alignment up to sixteen.
-/// A larger record is the pointer to the caller's copy.
+/// its members contiguously, aligned to one member: Apple clang passes the
+/// array of members, whatever the record is aligned to. A larger record is the
+/// pointer to the caller's copy.
 pub(crate) fn apple_pieces(
     ty: &EvoIRType,
     mark: &ParamMark,
@@ -161,7 +162,7 @@ pub(crate) fn apple_pieces(
                 (0..u64::from(count))
                     .map(|member| piece(member * size, size, simd_class(size)))
                     .collect(),
-                u64::from(shape.align).clamp(size.min(16), 16),
+                size.min(16),
             ))
         }
         Passing::Destination(_) => None,
@@ -443,33 +444,8 @@ pub(crate) fn record_plan(
             }
             ParamMark::ByVal(shape) if shape.size <= abi.record_register_bytes => {
                 let chunks = record_chunks(shape.size);
-                let mut fillers = 0;
-                // Section 6: "a record whose alignment is 16 starts at an even
-                // register on Linux, as a `bits<128>` does"; Apple does not
-                // round (measured: `after_one_16a16` takes `x1`:`x2` under
-                // clang and `x2`:`x3` under GCC-14,
-                // `.evidence/builtin-probes/20260906-b10/`).
-                if shape.size != 0
-                    && (abi.aligned_record_pair_rounding || anonymous.is_some())
-                    && shape.align == 16
-                    && cursor.pair_padding(general_bank()) != 0
-                {
-                    fillers += 1;
-                }
-                // AAPCS64 never splits a record between the last register and
-                // the stack: when the chunks do not all fit, the whole record
-                // goes to the stack and the remaining register is unused
-                // (measured: `after_seven_16` reads `ldp ..., [sp]` and leaves
-                // `x7` alone under both oracles).
-                if next + fillers + chunks.len() > general && next + fillers < general {
-                    fillers = general - next;
-                    if abi.aligned_record_pair_rounding
-                        && shape.align == 16
-                        && (next + fillers) % 2 == 1
-                    {
-                        fillers += 1;
-                    }
-                }
+                let rounds = abi.aligned_record_pair_rounding || anonymous.is_some();
+                let fillers = chunk_fillers(rounds, shape, &cursor, (next, general), chunks.len());
                 next += fillers + chunks.len();
                 items.push(Placed {
                     fillers,
@@ -554,6 +530,46 @@ pub(crate) fn record_plan(
         apple_fill,
         refused,
     }
+}
+
+/// The positions a `byval` record of at most sixteen bytes skips before its
+/// chunks. `next` and `general` are the next general position and the number
+/// of general registers. `rounds` tells whether a record of alignment 16
+/// starts at an even position.
+fn chunk_fillers(
+    rounds: bool,
+    shape: &RecordShape,
+    cursor: &crate::generic::abi::ArgumentCursor<'_>,
+    (next, general): (usize, usize),
+    chunks: usize,
+) -> usize {
+    let wide = shape.size != 0 && rounds && shape.argument_align() == 16;
+    let mut fillers = 0;
+    // Section 6: "a record whose alignment is 16 starts at an even register on
+    // Linux, as a `bits<128>` does"; Apple does not round (measured:
+    // `after_one_16a16` takes `x1`:`x2` under clang and `x2`:`x3` under
+    // GCC-14, `.evidence/builtin-probes/20260906-b10/`).
+    if wide && cursor.pair_padding(general_bank()) != 0 {
+        fillers += 1;
+    }
+    // AAPCS64 never splits a record between the last register and the stack:
+    // when the chunks do not all fit, the whole record goes to the stack and
+    // the remaining register is unused (measured: `after_seven_16` reads
+    // `ldp ..., [sp]` and leaves `x7` alone under both oracles).
+    if next + fillers + chunks > general && next + fillers < general {
+        fillers = general - next;
+    }
+    // A record of alignment 16 that goes to the stack starts at a 16-byte slot,
+    // whatever else the stack holds (AAPCS64 C.16; measured: seven integers and
+    // nine doubles before it).
+    let spilled = (next + fillers).saturating_sub(general.max(next));
+    if wide
+        && next + fillers + chunks > general
+        && (cursor.stack_words() as usize + spilled) % 2 == 1
+    {
+        fillers += 1;
+    }
+    fillers
 }
 
 /// The classes of the eight-byte words of the Apple named stack area, in

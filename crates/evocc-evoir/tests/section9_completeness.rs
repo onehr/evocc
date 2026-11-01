@@ -83,6 +83,7 @@ fn sentinel_types() -> Vec<EvoIRType> {
                     vector: None,
                     floating: None,
                     lp64d: None,
+                    abi_align: None,
                 }),
                 ParamMark::None,
                 ParamMark::None,
@@ -139,6 +140,7 @@ fn sentinel_module() -> Module {
         }),
         floating: None,
         lp64d: None,
+        abi_align: None,
     });
     let mut module = Module {
         tls: vec![evocc_evoir::TlsSymbol {
@@ -349,6 +351,7 @@ fn sentinel_module() -> Module {
             abi_align: 16,
         }),
         lp64d: None,
+        abi_align: None,
     })];
     module.functions.push(hfa);
     let mut lp64d = module.functions[0].clone();
@@ -373,6 +376,17 @@ fn sentinel_module() -> Module {
         ..RecordShape::new(8, 4)
     })];
     module.functions.push(lp64d);
+    let mut abi = module.functions[0].clone();
+    abi.name = "sentinel_abi_align".into();
+    abi.params = vec![FunctionParam {
+        name: "abi".into(),
+        ty: EvoIRType::Ptr(AddressSpace::Generic),
+    }];
+    abi.param_marks = vec![ParamMark::ByVal(RecordShape {
+        abi_align: Some(8),
+        ..RecordShape::new(16, 16)
+    })];
+    module.functions.push(abi);
     module
 }
 
@@ -1030,10 +1044,14 @@ fn structural_schema(module: &Module) -> BTreeSet<&'static str> {
                 vector,
                 floating,
                 lp64d,
+                abi_align,
             }) = mark.shape()
             {
                 assert_eq!(sysv, None);
                 let _ = (size, align);
+                if abi_align.is_some() {
+                    keys.insert("RecordShape.abi_align");
+                }
                 keys.insert("RecordShape(size,align,vector,floating)");
                 if let Some(pieces) = lp64d {
                     keys.insert("RecordShape.lp64d");
@@ -1229,6 +1247,7 @@ fn enum_schema_keys() -> BTreeSet<&'static str> {
             vector: None,
             floating: None,
             lp64d: None,
+            abi_align: None,
         }),
         ParamMark::SignExtend,
     ];

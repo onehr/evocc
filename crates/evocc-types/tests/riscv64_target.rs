@@ -88,7 +88,7 @@ fn characters_and_calls_follow_the_riscv_psabi() {
 #[test]
 fn the_evoir_layout_identity_differs_from_every_aarch64_layout() {
     let key = TargetPlatform::Riscv64UnknownLinuxGnu.evoir_layout_key();
-    assert!(key.starts_with("riscv64-unknown-linux-gnu/evoir-layout-v1-"));
+    assert!(key.starts_with("riscv64-unknown-linux-gnu/evoir-layout-v2-"));
     assert!(key.ends_with('\n'));
     for other in [
         TargetPlatform::Aarch64UnknownLinuxGnu,

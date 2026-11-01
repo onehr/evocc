@@ -2578,12 +2578,7 @@ impl<'a> Cursor<'a> {
                 self.expect("x")?;
                 let kind =
                     crate::floating_kind(&self.ty()?).ok_or("invalid homogeneous float element")?;
-                let abi_align = if self.at(", abi_align=") {
-                    self.expect(", abi_align=")?;
-                    u8::try_from(self.index()?).map_err(|_| "invalid HFA ABI alignment")?
-                } else {
-                    8
-                };
+                let abi_align = self.abi_align()?.unwrap_or(8);
                 Some(evocc_types::FloatAggregate {
                     kind,
                     count,
@@ -2599,6 +2594,7 @@ impl<'a> Cursor<'a> {
                 None
             };
             let lp64d = self.lp64d()?;
+            let abi_align = self.abi_align()?;
             self.expect(")")?;
             let shape = RecordShape {
                 size,
@@ -2607,6 +2603,7 @@ impl<'a> Cursor<'a> {
                 floating,
                 sysv,
                 lp64d,
+                abi_align,
             };
             if !shape.valid() {
                 return Err(ModuleParseError::Invalid("invalid record ABI shape".into()));

@@ -229,6 +229,7 @@ pub fn sentinel_instructions() -> Vec<Inst> {
                     abi_align: 16,
                 }),
                 lp64d: None,
+                abi_align: None,
             },
         })),
         Inst::VaAccess(sentinel_varargs(evocc_evoir::VariadicOp::End)),

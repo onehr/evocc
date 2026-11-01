@@ -2,7 +2,7 @@
 //! it for the registers.
 
 use super::*;
-use evocc_types::{Isa, Lp64dPiece, Lp64dPieces};
+use evocc_types::{Isa, Lp64dPiece, Lp64dPieces, TargetPlatform};
 
 /// The shape of the record `ty`. On AArch64 it carries the homogeneous
 /// aggregate class. On x86-64 it carries the SysV class of each eightbyte. On
@@ -24,6 +24,24 @@ pub(super) fn mark_shape(
         Isa::Aarch64 => {
             shape.vector = homogeneous_vector_aggregate(types, target, ty);
             shape.floating = evocc_chir::homogeneous_floating_aggregate(types, target, ty);
+            // GCC 14 on AArch64 Linux places a record by the alignment of its
+            // members, whatever `aligned` says of the record (AAPCS64 C.8 as
+            // `aarch64_function_arg_alignment` reads it).
+            if target.platform() == TargetPlatform::Aarch64UnknownLinuxGnu
+                && layout.align_bytes == 16
+                && shape.vector.is_none()
+                && shape.floating.is_none()
+            {
+                if let Some(TypeKind::Struct(tag) | TypeKind::Union(tag)) =
+                    types.get(ty).map(|ty| &ty.kind)
+                {
+                    let members = target
+                        .record_layout(types, *tag)
+                        .map_err(|source| LowerError::Layout { ty, span, source })?
+                        .member_align_bytes();
+                    shape.abi_align = (members < 16).then_some(8);
+                }
+            }
         }
         Isa::X86_64 => {
             shape.sysv = Some(

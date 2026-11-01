@@ -279,10 +279,10 @@ fn floating_aggregate(
                 active.push(*tag);
                 let mut result = Shape::Empty;
                 for field in fields {
-                    let member = if field.bit_field.is_some() {
-                        Shape::General
-                    } else {
-                        shape(types, target, field.ty, join_halves, active)
+                    let member = match field.bit_field {
+                        Some(spec) if target.hfa_skips_bit_field(spec, union) => Shape::Empty,
+                        Some(_) => Shape::General,
+                        None => shape(types, target, field.ty, join_halves, active),
                     };
                     result = match (result, member) {
                         (Shape::Empty, right) => right,
@@ -321,14 +321,9 @@ fn floating_aggregate(
             // the whole record. A first aligned member can change transport
             // alignment even when neither its offsets nor size change.
             let natural_align = match types.get(ty).map(|ty| &ty.kind) {
-                Some(TypeKind::Struct(tag) | TypeKind::Union(tag)) => target
-                    .record_layout(types, *tag)
-                    .ok()?
-                    .fields
-                    .iter()
-                    .map(|field| field.layout.align_bytes)
-                    .max()
-                    .unwrap_or(1),
+                Some(TypeKind::Struct(tag) | TypeKind::Union(tag)) => {
+                    target.record_layout(types, *tag).ok()?.member_align_bytes()
+                }
                 _ => layout.align_bytes,
             };
             // Counting floating members alone misses padding introduced by an

@@ -432,10 +432,26 @@ impl RecordShape {
             floating: None,
             sysv: None,
             lp64d: None,
+            abi_align: None,
         }
     }
+
+    /// The alignment that places the record in an argument list: the object
+    /// alignment, or the lower alignment of its members.
+    pub fn argument_align(self) -> u32 {
+        self.abi_align.map_or(self.align, u32::from)
+    }
+
     pub fn valid(self) -> bool {
         self.align.is_power_of_two()
+            && self.abi_align.is_none_or(|align| {
+                align == 8
+                    && self.align == 16
+                    && self.vector.is_none()
+                    && self.floating.is_none()
+                    && self.sysv.is_none()
+                    && self.lp64d.is_none()
+            })
             && !(self.sysv.is_some() && self.lp64d.is_some())
             && self.sysv.is_none_or(|s| {
                 s.valid(self.size) && self.vector.is_none() && self.floating.is_none()
@@ -551,15 +567,17 @@ impl TargetPlatform {
     pub const fn evoir_layout_key(self) -> &'static str {
         match self {
             Self::Aarch64UnknownLinuxGnu => {
-                "aarch64-unknown-linux-gnu/evoir-layout-v4-hfa-natural-alignment\n"
+                "aarch64-unknown-linux-gnu/evoir-layout-v5-bit-field-references\n"
             }
             Self::Aarch64AppleDarwin => {
-                "aarch64-apple-darwin/evoir-layout-v1-long-double-binary64\n"
+                "aarch64-apple-darwin/evoir-layout-v2-bit-field-references\n"
             }
             Self::Riscv64UnknownLinuxGnu => {
-                "riscv64-unknown-linux-gnu/evoir-layout-v1-lp64d-pointer-va-list\n"
+                "riscv64-unknown-linux-gnu/evoir-layout-v2-bit-field-references\n"
             }
-            Self::X86_64UnknownLinuxGnu => "x86_64-unknown-linux-gnu/evoir-layout-v1-sysv-x87\n",
+            Self::X86_64UnknownLinuxGnu => {
+                "x86_64-unknown-linux-gnu/evoir-layout-v2-bit-field-references\n"
+            }
         }
     }
 }
@@ -575,6 +593,25 @@ impl TargetDataLayout {
 
     pub const fn anonymous_bit_fields_align(&self) -> bool {
         self.platform.anonymous_bit_fields_align()
+    }
+
+    /// Whether `aligned(N)` on a bit-field follows Apple clang and not GCC 14
+    /// (EvoIR 10.1.3). Apple clang fits the bit-field into the storage unit of
+    /// its type first and rounds its start to `N` after, so a bit-field can
+    /// straddle the unit. Under `#pragma pack(M)` it ignores an `N` above `M`,
+    /// where GCC 14 rounds to `M`.
+    pub const fn clang_bit_field_alignment(&self) -> bool {
+        matches!(self.platform, TargetPlatform::Aarch64AppleDarwin)
+    }
+
+    /// Whether a bit-field adds no member to a homogeneous floating or vector
+    /// aggregate (GCC `aapcs_vfp_sub_candidate`; EvoIR 10.1.3). A zero-width
+    /// bit-field adds none in a struct on both AArch64 targets. In a union
+    /// Apple clang skips it and GCC 14 counts it, so that union is no HFA or
+    /// HVA on Linux.
+    pub const fn hfa_skips_bit_field(&self, spec: BitFieldSpec, union: bool) -> bool {
+        spec.width_bits == 0
+            && (!union || matches!(self.platform, TargetPlatform::Aarch64AppleDarwin))
     }
 
     pub const fn anonymous_arguments_on_stack(&self) -> bool {
@@ -670,5 +707,108 @@ impl std::str::FromStr for SysvClasses {
                 None => Ok(Self::One(class(text)?)),
             },
         }
+    }
+}
+
+/// The alignment of a bit-field member. A zero-width bit-field takes the
+/// alignment of its type whatever `packed` and `#pragma pack` say, because GCC
+/// `layout_decl` does not let packing influence it. Under `#pragma pack` the
+/// other bit-fields ignore `packed` and keep the cap: GCC 14, Clang 19 and
+/// Apple clang give `{ int f : 17 __attribute__((packed)); }` alignment 4
+/// there, and 1 without the pragma.
+pub(crate) fn bit_field_layout(
+    base: TypeLayout,
+    record: TagLayoutAttributes,
+    field: &RecordField,
+) -> TypeLayout {
+    let zero_width = field.bit_field.is_some_and(|spec| spec.width_bits == 0);
+    if !zero_width && record.max_align.is_none() {
+        return member_layout(base, record, field.layout);
+    }
+    let unpacked = FieldLayoutAttributes {
+        packed: false,
+        ..field.layout
+    };
+    let record = if zero_width {
+        TagLayoutAttributes::default()
+    } else {
+        TagLayoutAttributes {
+            packed: false,
+            ..record
+        }
+    };
+    member_layout(base, record, unpacked)
+}
+
+/// Whether a bit-field takes the next free bit: `packed` on the member or the
+/// record, or `#pragma pack`, which GCC 14, Clang 19 and Apple clang treat alike.
+pub(crate) fn packs_bit_field(record: TagLayoutAttributes, field: &RecordField) -> bool {
+    record.packed || field.layout.packed || record.max_align.is_some()
+}
+
+/// Where a bit-field starts, and whether it needs a window of bytes instead of
+/// the storage unit of its type. `cursor_bits` and `unit_bits` are the first
+/// free bit and the size of that unit. GCC 14 rounds the cursor to the stated
+/// alignment before it fits the bit-field into the unit; Apple clang rounds
+/// the start after, so it can straddle the unit.
+pub(crate) fn place_bit_field(
+    target: &TargetDataLayout,
+    (cursor_bits, unit_bits): (u64, u64),
+    spec: BitFieldSpec,
+    packed: bool,
+    explicit: Option<u32>,
+) -> Result<(u64, bool), LayoutError> {
+    let explicit = explicit.map(|bytes| u64::from(bytes) * 8);
+    let after = target.clang_bit_field_alignment();
+    let mut cursor = cursor_bits;
+    if let Some(bits) = explicit.filter(|_| !after) {
+        cursor = checked_align_up(cursor, bits)?;
+    }
+    let width = u64::from(spec.width_bits);
+    let mut start = if width == 0 {
+        checked_align_up(cursor, unit_bits)?
+    } else if packed || cursor % unit_bits + width <= unit_bits {
+        cursor
+    } else {
+        checked_align_up(cursor, unit_bits)?
+    };
+    if let Some(bits) = explicit.filter(|_| after) {
+        start = checked_align_up(start, bits)?;
+    }
+    Ok((
+        start,
+        width != 0 && (packed || start % unit_bits + width > unit_bits),
+    ))
+}
+
+/// The alignment a bit-field's `aligned` attribute gives its bit position: the
+/// stated value, not the larger alignment of the type (GCC `place_field`
+/// rounds to `DECL_ALIGN`). Under `#pragma pack(M)` GCC 14 caps it at `M`.
+/// Apple clang ignores a value above `M`. A zero-width bit-field keeps it.
+pub(crate) fn explicit_alignment(
+    target: &TargetDataLayout,
+    record: TagLayoutAttributes,
+    field: &RecordField,
+) -> Option<u32> {
+    let stated = field.layout.aligned?;
+    let zero_width = field.bit_field.is_some_and(|spec| spec.width_bits == 0);
+    match record.max_align {
+        Some(cap) if stated > cap && !zero_width => {
+            (!target.clang_bit_field_alignment()).then_some(cap)
+        }
+        _ => Some(stated),
+    }
+}
+
+impl RecordLayout {
+    /// The largest alignment among the members, before any `aligned` on the
+    /// record itself. AAPCS64 places a record argument by it.
+    #[must_use]
+    pub fn member_align_bytes(&self) -> u32 {
+        self.fields
+            .iter()
+            .map(|field| field.layout.align_bytes)
+            .max()
+            .unwrap_or(1)
     }
 }

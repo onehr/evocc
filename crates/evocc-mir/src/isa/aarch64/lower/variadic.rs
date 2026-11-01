@@ -568,7 +568,7 @@ pub(crate) fn variadic_access_slot(op: &VariadicOp) -> Option<(u64, u64)> {
             shape.size.div_ceil(8) * 8,
             shape
                 .floating
-                .map_or(u64::from(shape.align).clamp(8, 16), |f| {
+                .map_or(u64::from(shape.argument_align()).clamp(8, 16), |f| {
                     u64::from(f.abi_align)
                 }),
         )),

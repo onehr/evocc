@@ -968,8 +968,8 @@ mod tests {
             "ee1edc5535aaf75577005b534e9ac87bb7dbb34626aef3586987b2720523d905"
         );
         assert_eq!(
-            sha256_hex(b"aarch64-unknown-linux-gnu/evoir-layout-v4-hfa-natural-alignment\n"),
-            "9460b084c6b110935328ced6acded2c869d6718a6fdbfa69516b989cc1d59798"
+            sha256_hex(b"aarch64-unknown-linux-gnu/evoir-layout-v5-bit-field-references\n"),
+            "36254f433c0da4d3168d61af59f980370ccf8603d0d8adcfd8a4927f73f6929b"
         );
     }
 

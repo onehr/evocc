@@ -1135,6 +1135,9 @@ fn render_mark(mark: ParamMark) -> String {
             if let Some(pieces) = shape.lp64d {
                 extra = format!(", lp64d={pieces}");
             }
+            if let Some(align) = shape.abi_align {
+                extra = format!(", abi_align={align}");
+            }
             format!(
                 " {}({}, {}{extra})",
                 if mark.is_sret() { "sret" } else { "byval" },

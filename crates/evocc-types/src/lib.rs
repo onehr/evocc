@@ -23,6 +23,7 @@ pub mod floating;
 mod lp64d;
 mod target;
 pub use lp64d::{Lp64dPiece, Lp64dPieces};
+use target::{bit_field_layout, explicit_alignment, packs_bit_field, place_bit_field};
 pub use target::{
     Isa, ObjectFormat, OperatingSystem, SysvClass, SysvClasses, TargetPlatform, VaListKind,
 };
@@ -1579,6 +1580,10 @@ pub struct RecordShape {
     pub sysv: Option<SysvClasses>,
     /// RISC-V LP64D: the scalars that travel in floating-point registers.
     pub lp64d: Option<Lp64dPieces>,
+    /// AArch64 Linux: the alignment of a record of alignment 16 whose members
+    /// are less aligned. Only 8 occurs. Without it the record travels at its
+    /// own alignment. An HFA records its alignment in `floating`.
+    pub abi_align: Option<u8>,
 }
 
 /// AAPCS64 homogeneous floating aggregate, distinct from a short vector.
@@ -2109,8 +2114,8 @@ impl<'a> LayoutContext<'a> {
         for (field_index, field) in fields.iter().enumerate() {
             if let Some(spec) = field.bit_field {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
-                let packed = attributes.packed || field.layout.packed;
-                let effective_layout = member_layout(base_layout, attributes, field.layout);
+                let packed = packs_bit_field(attributes, field);
+                let effective_layout = bit_field_layout(base_layout, attributes, field);
                 if self.target.anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }
@@ -2130,34 +2135,19 @@ impl<'a> LayoutContext<'a> {
                     .size_bytes
                     .checked_mul(8)
                     .ok_or(LayoutError::ArithmeticOverflow)?;
-                // An explicit alignment sets the bit position on every target.
-                if field.layout.aligned.is_some() {
-                    cursor_bits =
-                        checked_align_up(cursor_bits, u64::from(effective_layout.align_bytes) * 8)?;
-                }
-                let start_bits = if spec.width_bits == 0 {
-                    checked_align_up(cursor_bits, unit_bits)?
-                } else if packed {
-                    cursor_bits
-                } else {
-                    let container_start = (cursor_bits / unit_bits) * unit_bits;
-                    let container_end = container_start
-                        .checked_add(unit_bits)
-                        .ok_or(LayoutError::ArithmeticOverflow)?;
-                    let tentative_end = cursor_bits
-                        .checked_add(u64::from(spec.width_bits))
-                        .ok_or(LayoutError::ArithmeticOverflow)?;
-                    if tentative_end <= container_end {
-                        cursor_bits
-                    } else {
-                        checked_align_up(cursor_bits, unit_bits)?
-                    }
-                };
+                let explicit = explicit_alignment(self.target, attributes, field);
+                let (start_bits, windowed) = place_bit_field(
+                    self.target,
+                    (cursor_bits, unit_bits),
+                    spec,
+                    packed,
+                    explicit,
+                )?;
                 let end_bits = start_bits
                     .checked_add(u64::from(spec.width_bits))
                     .ok_or(LayoutError::ArithmeticOverflow)?;
                 // The declared type's storage unit can read past a packed record.
-                let (storage_bits, storage_size_bytes) = if packed && spec.width_bits != 0 {
+                let (storage_bits, storage_size_bytes) = if windowed {
                     let first = (start_bits / 8) * 8;
                     let last = checked_align_up(end_bits, 8)?;
                     (
@@ -2274,9 +2264,9 @@ impl<'a> LayoutContext<'a> {
         for (field_index, field) in fields.iter().enumerate() {
             if let Some(spec) = field.bit_field {
                 let (base_layout, type_bits) = self.bit_field_base(tag, field_index, field.ty)?;
-                let effective_layout = member_layout(base_layout, attributes, field.layout);
+                let effective_layout = bit_field_layout(base_layout, attributes, field);
                 // A packed or unnamed member takes its width in bytes.
-                let compact = field.name.is_none() || attributes.packed || field.layout.packed;
+                let compact = field.name.is_none() || packs_bit_field(attributes, field);
                 if self.target.anonymous_bit_fields_align() || field.name.is_some() {
                     record_align = record_align.max(effective_layout.align_bytes);
                 }

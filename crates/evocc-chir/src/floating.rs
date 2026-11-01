@@ -58,11 +58,19 @@ impl SysvClassifier<'_> {
         if layout.size_bytes == 0 {
             return Ok(true);
         }
-        let alignment = self.target.abi_alignment_of(self.types, ty)?;
-        if !offset.is_multiple_of(u64::from(alignment)) {
-            return Ok(false);
-        }
         let kind = &self.types.get(ty).ok_or(LayoutError::UnknownType(ty))?.kind;
+        // GCC 14 checks the alignment of a scalar, not of the array, struct or
+        // union around it (`classify_argument`).
+        let scalar = !matches!(
+            kind,
+            TypeKind::Array { .. } | TypeKind::Struct(_) | TypeKind::Union(_)
+        );
+        if scalar {
+            let alignment = self.target.abi_alignment_of(self.types, ty)?;
+            if !offset.is_multiple_of(u64::from(alignment)) {
+                return Ok(false);
+            }
+        }
         match kind {
             TypeKind::Int(_)
             | TypeKind::Enum(_)
