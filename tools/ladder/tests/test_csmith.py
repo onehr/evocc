@@ -240,5 +240,38 @@ class DiagnosticTest(unittest.TestCase):
         self.assertEqual(csmith.diagnostic_code("")[0], "other")
 
 
+class TargetTest(unittest.TestCase):
+    def tearDown(self):
+        csmith.select_target("aarch64-unknown-linux-gnu")
+
+    def test_the_default_is_the_aarch64_rung_that_it_was(self):
+        csmith.select_target("aarch64-unknown-linux-gnu")
+        self.assertEqual((csmith.TARGET, csmith.IMAGE, csmith.PLATFORM, csmith.TRAP_EXIT),
+                         ("aarch64-unknown-linux-gnu", "evo-nexlab:sealed", "linux/arm64", 133))
+        self.assertEqual(csmith.EVOCC_FLAGS, [])
+        self.assertEqual(csmith.WORK, csmith.BUILD)
+        self.assertEqual(csmith.RECEIPT.name, "ladder-csmith-receipt.json")
+
+    def test_x86_64_runs_in_the_amd64_image_and_traps_with_sigill(self):
+        csmith.select_target("x86_64-unknown-linux-gnu", "O2")
+        self.assertEqual((csmith.IMAGE, csmith.PLATFORM, csmith.TRAP_EXIT),
+                         ("evo-nexlab-amd64:sealed", "linux/amd64", 132))
+        self.assertEqual(csmith.EVOCC_FLAGS, ["-O2"])
+
+    def test_x86_64_leaves_the_pinned_sources_and_the_aarch64_receipt_alone(self):
+        csmith.select_target("x86_64-unknown-linux-gnu", "O0")
+        self.assertNotEqual(csmith.WORK, csmith.BUILD)
+        self.assertEqual((csmith.WORK.parent.name, csmith.WORK.name), ("ladder", "x86_64-unknown-linux-gnu"))
+        self.assertTrue(csmith.RECEIPT.name.startswith("x86_64-ladder-csmith-O0-"))
+        self.assertNotEqual(csmith.RECEIPT.name, "ladder-csmith-receipt.json")
+
+    def test_the_trap_status_names_the_target_in_the_reading(self):
+        row = {"program": "s1", "outcome": "run-fail", "runs": {"evocc": {"exit": 132}}}
+        csmith.select_target("x86_64-unknown-linux-gnu")
+        self.assertEqual(csmith.summarise("base", [row])["trapExit132Programs"], ["s1"])
+        csmith.select_target("aarch64-unknown-linux-gnu")
+        self.assertEqual(csmith.summarise("base", [row])["trapExit133Programs"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

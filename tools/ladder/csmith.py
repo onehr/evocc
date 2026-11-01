@@ -57,11 +57,24 @@ e0 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(e0)
 
 BUILD = ROOT / ".build" / "ladder"
-EVIDENCE = ROOT / ".evidence" / "ladder" / "csmith"
-RECEIPT = ROOT / "tests" / "contracts" / "ladder-csmith-receipt.json"
+EVIDENCE = AARCH64_EVIDENCE = ROOT / ".evidence" / "ladder" / "csmith"
+RECEIPT = AARCH64_RECEIPT = ROOT / "tests" / "contracts" / "ladder-csmith-receipt.json"
 REDUCTIONS = ROOT / "tests" / "fixtures" / "csmith-reductions"
 IMAGE = "evo-nexlab:sealed"
 TARGET = "aarch64-unknown-linux-gnu"
+PLATFORM = "linux/arm64"
+#: Where a run writes its programs. The AArch64 rung writes beside the pinned
+#: sources; another target writes below target/ and leaves .build/ladder alone.
+WORK = BUILD
+#: Options that every EvoCC emission gets, such as the optimization level.
+EVOCC_FLAGS: list[str] = []
+
+#: The image, the container platform and the status of a trap (128 plus the
+#: signal: SIGTRAP of `brk` on AArch64, SIGILL of `ud1` on x86-64) of each target.
+TARGETS = {
+    "aarch64-unknown-linux-gnu": {"image": "evo-nexlab:sealed", "platform": "linux/arm64", "trap": 133},
+    "x86_64-unknown-linux-gnu": {"image": "evo-nexlab-amd64:sealed", "platform": "linux/amd64", "trap": 132},
+}
 
 PIN = {
     "repo": "https://github.com/csmith-project/csmith.git",
@@ -195,7 +208,7 @@ def emit_by_stem(evocc: Path, work: Path, names: list[str], inc: list[str]) -> d
         src = work / "src" / f"{name}.c"
         try:
             p = e0.sh(
-                [str(evocc), f"--target={TARGET}", *RUNTIME_DEFINES, *flags, "--emit=asm", str(src)],
+                [str(evocc), f"--target={TARGET}", *EVOCC_FLAGS, *RUNTIME_DEFINES, *flags, "--emit=asm", str(src)],
                 timeout=120,
             )
         except subprocess.TimeoutExpired:
@@ -257,7 +270,7 @@ def run_in_container(work: Path, names: list[str], timeout: int = 7200) -> dict[
     (work / "names.txt").write_text("".join(n + "\n" for n in names))
     p = e0.sh(
         [
-            "container", "run", "--rm", "--platform", "linux/arm64", "--network", "none",
+            "container", "run", "--rm", "--platform", PLATFORM, "--network", "none",
             "-v", f"{work}:/work/run", IMAGE, "sh", "/work/run/drive.sh", str(WORKERS),
         ],
         timeout=timeout,
@@ -356,7 +369,7 @@ def reduce_program(evocc: Path, source: Path, inc: list[str], budget: float) -> 
     compiling, that stop being emitted, or whose oracles stop agreeing are not
     interesting. Oracle agreement is not itself proof of defined behavior.
     """
-    work = BUILD / "run-csmith-reduce"
+    work = WORK / "run-csmith-reduce"
     shutil.rmtree(work, ignore_errors=True)
     runtime = prepare_runtime(work)
     lines = source.read_text().splitlines(keepends=True)
@@ -403,7 +416,7 @@ def reduce_program(evocc: Path, source: Path, inc: list[str], budget: float) -> 
 # disagree. A trap is tracked separately: the check itself or its lowering
 # can be wrong, so the signal alone establishes neither UB nor correctness.
 MISCOMPILE = ("mismatch",)
-TRAP_EXIT = 133  # 128 + SIGTRAP
+TRAP_EXIT = 133  # 128 + SIGTRAP; select_target() sets the status of another target
 # What reduction preserves: EvoCC's binary did not produce the checksum both
 # oracles agreed on, whether it printed a different one or none at all.
 DISAGREEMENT = ("mismatch", "no-checksum", "run-fail")
@@ -442,7 +455,7 @@ def summarise(name: str, rows: list[dict]) -> dict:
         "refusalsByCode": dict(refusals.most_common()),
         "refusalsByMessage": dict(messages.most_common()),
         "miscompiles": miscompiles,
-        "trapExit133Programs": trapped,
+        f"trapExit{TRAP_EXIT}Programs": trapped,
     }
 
 
@@ -494,7 +507,7 @@ def prepare_runtime(work: Path) -> dict:
 
 
 def campaign(evocc: Path, binary: Path, name: str, count: int, inc: list[str], out_dir: Path, results) -> dict:
-    work = BUILD / f"run-csmith-{name}"
+    work = WORK / f"run-csmith-{name}"
     if work.exists():
         shutil.rmtree(work)
     runtime = prepare_runtime(work)
@@ -530,10 +543,9 @@ def seal(summary: dict, out_dir: Path) -> dict:
     summary["agreeing"] = sum(one["agreeing"] for one in campaigns)
     summary["refusalsByCode"] = dict(refused.most_common())
     summary["miscompiles"] = sum(len(one["miscompiles"]) for one in campaigns)
-    summary["trapExit133Programs"] = sum(
-        len(one["trapExit133Programs"]) for one in campaigns
-    )
-    summary["trapClassification"] = "Exit 133 alone does not establish undefined behavior; each cause needs a reduced diagnostic or sanitizer reproduction."
+    key = f"trapExit{TRAP_EXIT}Programs"
+    summary[key] = sum(len(one[key]) for one in campaigns)
+    summary["trapClassification"] = f"Exit {TRAP_EXIT} alone does not establish undefined behavior; each cause needs a reduced diagnostic or sanitizer reproduction."
     summary["reductions"] = sorted(
         str(path.relative_to(ROOT)) for path in REDUCTIONS.glob("*.c")
     )
@@ -572,6 +584,24 @@ def reseal(out_dir: Path) -> dict:
     return seal(summary, out_dir)
 
 
+def select_target(name: str, opt: str | None = None) -> None:
+    """Point the lane at a target and, when `opt` is given, at an EvoCC optimization level.
+
+    The AArch64 settings are the defaults. Another target keeps its programs
+    and its evidence below target/ and writes a receipt of its own.
+    """
+    global TARGET, IMAGE, PLATFORM, TRAP_EXIT, WORK, EVIDENCE, RECEIPT, EVOCC_FLAGS
+    chosen = TARGETS[name]
+    TARGET, IMAGE, PLATFORM, TRAP_EXIT = name, chosen["image"], chosen["platform"], chosen["trap"]
+    EVOCC_FLAGS = [f"-{opt}"] if opt else []
+    WORK, EVIDENCE, RECEIPT = BUILD, AARCH64_EVIDENCE, AARCH64_RECEIPT
+    if name != "aarch64-unknown-linux-gnu":
+        WORK = ROOT / "target" / "ladder" / name
+        EVIDENCE = WORK / "csmith-evidence"
+        stem = name.split("-")[0] + "-ladder-csmith" + (f"-{opt}" if opt else "")
+        RECEIPT = ROOT / "tests" / "contracts" / f"{stem}-{dt.datetime.now(dt.timezone.utc):%Y%m%d}-receipt.json"
+
+
 def report_line(summary: dict) -> str:
     return (
         f"csmith: {summary['agreeing']} of {summary['programs']} agree; "
@@ -586,6 +616,9 @@ def main() -> int:
     ap.add_argument("--programs", type=int, default=300)
     ap.add_argument("--jobs", type=int, default=4, help="host emission and native batch workers")
     ap.add_argument("--evocc", default=str(ROOT / "target" / "release" / "evocc"))
+    ap.add_argument("--target", default=TARGET, choices=sorted(TARGETS))
+    ap.add_argument("--evocc-opt", choices=("O0", "O1", "O2"),
+                    help="the optimization level of every EvoCC compilation (default: the driver's own)")
     ap.add_argument("--reduce", help="shrink one disagreeing program instead of running a campaign")
     ap.add_argument("--reduce-seconds", type=float, default=1800.0)
     ap.add_argument("--reseal", help="re-derive an existing run's summary and receipt from its rows")
@@ -593,6 +626,7 @@ def main() -> int:
     if args.jobs < 1:
         ap.error("--jobs must be positive")
     WORKERS = args.jobs
+    select_target(args.target, args.evocc_opt)
     evocc = Path(args.evocc)
     if args.reseal:
         print(report_line(reseal(Path(args.reseal))))
@@ -600,8 +634,8 @@ def main() -> int:
     if not evocc.exists():
         print("build the release driver first: cargo build --release -p evocc", file=sys.stderr)
         return 1
+    inc = e0.include_flags(e0.sysroot()) if TARGET == "aarch64-unknown-linux-gnu" else []
     if args.reduce:
-        inc = e0.include_flags(e0.sysroot())
         reduced, report = reduce_program(evocc, Path(args.reduce), inc, args.reduce_seconds)
         print(json.dumps(report, indent=1))
         return 0 if report["outcome"] in DISAGREEMENT else 1
@@ -609,7 +643,6 @@ def main() -> int:
     run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir = EVIDENCE / run_id
     (out_dir / "mismatch").mkdir(parents=True, exist_ok=True)
-    inc = e0.include_flags(e0.sysroot())
     head = e0.sh(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"]).stdout.strip()
     summary = {
         "run": run_id,
@@ -617,6 +650,7 @@ def main() -> int:
         "driverSha256": e0.sha256(evocc),
         "csmith": {**PIN, "sha256": e0.sha256(binary), "builtOn": "host"},
         "target": TARGET,
+        "evoccFlags": EVOCC_FLAGS,
         "campaigns": {},
         "workers": WORKERS,
     }
