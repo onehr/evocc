@@ -18,8 +18,8 @@
       "sha256": "79bbe3907f30bb3a791d5f86a739704b2897fa52fab7765a33fab0206b1a8680"
     },
     "spec/verification.md": {
-      "revision": "2.0.3",
-      "sha256": "a9ae73ef5636ef3f656b538e6e963a4a89972b005e8bd592646b7daf830e9804"
+      "revision": "2.1.0",
+      "sha256": "f15bbc2b277e15f17aba7e99a5fb151f4da2b56a910197f28fbeeb68b63ffdda"
     }
   }
 }

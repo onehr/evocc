@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.0.3** | **Pinned ground truth**
+**Revision 2.1.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -86,7 +86,7 @@ source tree with the entry and its direct-call closure, callees first; each pipe
 exactly one selected entry (`Pipeline.selectEntry`). A selected internal function is retained
 through emission. Its argument domain must not be narrowed to constants from its C callers.
 Each function in the output must be an entry. A
-proposal is an untrusted file of loop cutpoints: `core-cutpoints-v1` or `-v2` (the entry) or
+proposal is an untrusted file of loop cutpoints: `core-cutpoints-v1`, `-v2` or `-v3` (the entry) or
 `core-call-cutpoints-v1` (closure functions by symbol), with a budget from 1 to 4096, read by
 `Core.Symbolic.readCutpoints` and `readCallCutpoints` (`Core/CutpointInput.lean`). Without a
 proposal, the request is finite, and a loop entry is rejected (exit 3). An undecodable proposal is
@@ -98,16 +98,34 @@ in the closure of the entry. The lowering records for each function the entry bl
 each loop, with the key of each block parameter: a source local, the memory token or the world
 token. `crates/evocc/src/core_cutpoints.rs` numbers the sites as `Core.Symbolic.sourceSites` does,
 over the tree of `source-NAME.json`, and prints one row for the entry and one for each loop head.
-The proposal is `core-cutpoints-v1` or `-v2` if only the entry holds a loop head, and
+The proposal is `core-cutpoints-v1`, `-v2` or `-v3` if only the entry holds a loop head, and
 `core-call-cutpoints-v1` if a callee holds one. Its budget is 1024. A loop that the lowering removed
 has no row, and a closure with no loop head has no proposal. The checker decides a generated
 proposal as it decides a file.
 
-A row links a block parameter to a source local. A block parameter that holds the `uninitialized`
-value of a local with no value at the loop head has no local to link: the local has no initializer,
-or the source declares it after the loop. The row is incomplete, and the checker refuses the
-proposal. A loop under `if (0)` has no block and no row, and the checker refuses it with or without
-a proposal.
+A row links a block parameter to a source local. The block of a loop head can have a parameter that
+holds the `uninitialized` value of a local with no value. No source local holds it: the source
+declares the local after the loop, or the local has no value at the head. A row of
+`core-cutpoints-v3` names such a parameter as `[ID,"unset",TYPE]`, in the place of its link;
+`TYPE` gives the width of the data. Only `-v3` reads `"unset"`, and its rows have the five fields of
+`-v2`. The driver prints `-v3` only if a row needs it. A proposal that the checker accepted before
+is unchanged.
+
+The checker projects an unset parameter as `Slot.opaque (width + 2)` (`LocalLink.unset`,
+`projectLocals` in `Core/CutpointStorage.lean`). That slot denotes the poison that `uninitialized`
+gives (`call_poison`). The symbolic execution passes it on and refuses every operation that reads
+it, so the simulation relates it to no source value. The projection must equal the scope of each
+edge into the head, so a link or a wrong width for an unset parameter makes the row fail.
+
+A local with no value at the head may get one on a path to the head: the source assigns it before the
+head, or the loop assigns it. The head then has one row for each choice of such locals, with the same
+site and label. In a row the shape says which of them have a value, and the links name the parameter
+of each one that has a value and a parameter. The checker takes the row that matches the store of each
+edge, so a head with a missing row is refused. The driver counts a local that an assignment names
+before the head or in a loop around it. It prints all `2^k` rows for `k <= 3` such locals, and two
+rows for more.
+
+A loop under `if (0)` has no block and no row, and the checker refuses it with or without a proposal.
 
 ## 3. Semantics
 
@@ -203,6 +221,13 @@ theorem check_source_target_refines {source : Source.Program} {target : IR.Progr
       LoweringRefines source target pair.sourceFunction.returnType.type sourceEntry targetEntry
 ```
 
+The check compares terms after `Term.foldCast` (`Core/NumericTerm.lean`): a conversion to the same
+width is dropped, an unsigned conversion is `trunc` or `zext` by its widths, and a sign extension
+of a wider zero extension is one zero extension. So `(long)(a < b)`, which the source builds as a
+sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. For the closure request,
+`cutMatchUnder` (`Core/PathCondition.lean`) also skips a branch of the target that the path of the
+match has decided, when the source has another branch.
+
 The hypotheses are the accepted check and typed arguments; `loopInputValues` adds the memory and
 world tokens if `tokens` holds. `Core.Source.checked_source_safety` (`Core/ValidatorSafety.lean`):
 if `checkWellFormed` accepts, no reachable state of a selected, typed entry is malformed.
@@ -256,7 +281,9 @@ The hypothesis is a typed value list; `sourceArgument` zero-extends to 64 bits.
 `Machine.source_machine_refines` (`MachineCorrespondence.lean`) composes it with the source result.
 
 The selection check compares a source word and a machine word through their canonical forms
-(`checkTerm`, `MachineSelectionNormal.lean`). When the canonical forms differ, a second proved pass
+(`checkTerm`, `MachineSelectionNormal.lean`). The selection puts an immediate second, so the
+canonical form puts a constant second in `add`, `mul`, `and`, `or`, `xor`, `eq` and `ne`
+(`orderedBinary`, `orderedCompare`). When the canonical forms differ, a second proved pass
 lifts the unsigned width changes (`zext`, `trunc`) out of each bitwise operator (`liftCasts`,
 `lift_casts_sound`) and compares the lifted forms. The pass runs only after the first comparison
 fails, so every pair that the first comparison accepts stays accepted. It accepts, for example, the
@@ -287,6 +314,9 @@ theorem checkAllocation_sound_args (pre : Machine.Program) (post : Program) (hin
 `progress` (the program before allocation is never stuck or malformed; the lowering refinement
 discharges it) and `agrees` (`Alloc.EntryAgrees`: equal after register-class normalization).
 
+The walk runs the moves of the program before allocation that only rename before it matches an
+allocated move with the class-changing move behind them (`classChangeAfter`).
+
 `checkAllocation` checks the given hints first (`checkHinted`). If that check fails, and each given
 entry hint is a subset of the ABI entry state of its entry block (`entryHintsHold`), it checks again
 with that ABI entry state as the hint of each entry block (`entryHints`); the hints of the other
@@ -301,7 +331,8 @@ The checkers are `Asm.Check.checkAsm` (`Asm/Check.lean`), `Asm.printMatches` (`A
 frame areas inside the frame and disjoint, and a save slot for each callee-saved register that the
 function writes; only `x0` to `x15` and `x19` to `x28` allocated; operand views that agree with
 instruction widths, except the zero-extension mask `and xD, xN, #imm` with a 32-bit source view
-and `imm < 2^32` (`zeroMask`); the entry structure: the first block is the entry block with
+and `imm < 2^32` (`zeroMask`) and the count of a 32-bit operation in a 64-bit view
+(`asr w0, w1, w0` with the count in `x0`); the entry structure: the first block is the entry block with
 identifier 0, block identifiers are unique, and no branch goes to the entry block; no private frame
 object or stack release; a stack bound for the frame and each callee; a body equal to the emitter
 templates with optional variants off.
@@ -613,7 +644,9 @@ the comparisons, gives no known bit, because its proof uses `bv_decide`. These p
   `Core/WellFormedTests.lean`, `MachineLoweringTests.lean`, `MachineSelectionDivisionTests.lean`
   (the D06 guard pair, the cast-lifting laws and the changed operators that stay refused),
   `Alloc/AcceptanceTests.lean` (with the D06 dead-parameter entry, its refinement theorem and three
-  refused changes), `Asm/CheckTests.lean`, `Asm/PrintTests.lean`.
+  refused changes, and the rename before a class change), `Asm/CheckTests.lean` (with the count
+  view), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
+  with two rows) and `Core/CallShortRightTests.lean` (the path controls).
 - `crates/evocc/tests/proof_required.rs` also checks the unchanged D06 program of
   `tests/fixtures/d06-guarded-division/` to final assembly text, and its seven changed inputs exit 3.
 - `tools/gate-lean.sh` and `python3 tools/proof-native/proof_native.py all WORK_DIR`.
@@ -625,6 +658,8 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.1.0 adds `core-cutpoints-v3` with the unset parameter, and the rows of a head with a local that gets a value on a path to the head. It states the conversions of Section 4.2, the order of Section 4.4, the walk of Section 4.5 and the count view of Section 4.6.
 
 Revision 2.0.3 says that the driver writes the proposal of an entry with a loop when no file names the entry.
 

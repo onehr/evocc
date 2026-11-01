@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.6.0** | **Pinned ground truth**",
     "spec_sha256": "ca8783e7c3064c792edd6911321d24bdc8915126a88b47c82d97858aeff0b8c2",
-    "lean_commit": "bd31621f0e63f6d2134c5dc19f9440e19367cc15",
+    "lean_commit": "c41ff1347653cbdd437d663864a254ed2b24014d",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -1386,7 +1386,8 @@
         "EvoIR.IRPoisonSound"
       ],
       "lean/EvoIR/MachineLoweringTests.lean": [
-        "EvoIR.MachineLowering"
+        "EvoIR.MachineLowering",
+        "EvoIR.MachineReader"
       ],
       "lean/EvoIR/MachineMultiply.lean": [
         "EvoIR.MachineExecution"
@@ -8185,7 +8186,7 @@
     {
       "name": "EvoIR.Core.Symbolic.readCutpoints",
       "type": "EvoIR.Core.Source.Function → String → Option (Nat × List EvoIR.Core.Symbolic.CutpointLayout)",
-      "sha256": "b5f473e814abbd9b5b911c75f990c5510d49ce55ebeb301b060471dd747eb987"
+      "sha256": "888db77121c03f3b87358a468301c651627bec54dc90a4a2f3ad26bbd7aa5bd0"
     },
     {
       "name": "EvoIR.Core.Source.Steps",
@@ -18008,6 +18009,7 @@
         "proposition": "∀ {Γ : EvoIR.Var → Nat} (σ : EvoIR.Subst Γ) {n : Nat} (term : EvoIR.Core.Symbolic.Term Γ n), EvoIR.Core.Symbolic.denoteTerm σ term.normalizeValue = EvoIR.Core.Symbolic.denoteTerm σ term",
         "proof_kind": "kernel-only",
         "core_axioms": [
+          "Classical.choice",
           "Quot.sound",
           "propext"
         ],
@@ -18248,6 +18250,7 @@
         "proposition": "∀ {Γ : EvoIR.Var → Nat} (σ : EvoIR.Subst Γ) {n : Nat} (term : EvoIR.Core.Symbolic.Term Γ n), EvoIR.Core.Symbolic.denoteTerm σ term.normalizeCasts = EvoIR.Core.Symbolic.denoteTerm σ term",
         "proof_kind": "kernel-only",
         "core_axioms": [
+          "Classical.choice",
           "Quot.sound",
           "propext"
         ],
