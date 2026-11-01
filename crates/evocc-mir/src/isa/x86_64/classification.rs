@@ -1,4 +1,5 @@
-use crate::generic::abi::ArgumentPlacement;
+use crate::generic::abi::{ArgumentCursor, ArgumentPlacement};
+use crate::generic::allocation::AllocClass;
 use crate::lower::{class_of, EvoIRType, ParamMark, RecordPlan, RecordShape};
 use evocc_types::{SysvClass, SysvClasses};
 
@@ -21,9 +22,21 @@ pub(crate) struct Plan {
     pub arguments: Vec<Argument>,
     pub placements: Vec<ArgumentPlacement>,
     pub flattened: usize,
+    /// The registers of each bank and the bytes of stack that the arguments
+    /// consume, which is where a variadic callee finds the first anonymous one.
+    pub named: (u8, u8, u64),
 }
 
-pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<(u64, u64)>, String> {
+/// One eightbyte of a record that travels in a register: its offset, the
+/// bytes it holds and whether an SSE register carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Piece {
+    pub offset: u64,
+    pub size: u64,
+    pub sse: bool,
+}
+
+pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<Piece>, String> {
     if !shape.valid() {
         return Err("invalid SysV record shape".into());
     }
@@ -32,26 +45,46 @@ pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<(u64, u64)>, String> {
         SysvClasses::One(a) => vec![a],
         SysvClasses::Two(a, b) => vec![a, b],
     };
-    if classes.contains(&SysvClass::Sse) {
-        return Err("x86-64 SSE record transport is not available".into());
-    }
-    Ok(classes
+    let parts: Vec<Piece> = classes
         .into_iter()
         .enumerate()
         .filter_map(|(index, class)| {
             let offset = index as u64 * 8;
-            (class != SysvClass::NoClass).then_some((offset, (shape.size - offset).min(8)))
+            (class != SysvClass::NoClass).then_some(Piece {
+                offset,
+                size: (shape.size - offset).min(8),
+                sse: class == SysvClass::Sse,
+            })
         })
-        .collect())
+        .collect();
+    // An SSE eightbyte holds a float or a double, or two floats.
+    if parts
+        .iter()
+        .any(|piece| piece.sse && !matches!(piece.size, 4 | 8))
+    {
+        return Err("an SSE eightbyte of a record holds four or eight bytes".into());
+    }
+    Ok(parts)
+}
+
+/// The general and the SSE registers that a record of these pieces needs.
+fn registers(parts: &[Piece]) -> (usize, usize) {
+    let sse = parts.iter().filter(|piece| piece.sse).count();
+    (parts.len() - sse, sse)
 }
 
 fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
-    let limits = super::abi::LINUX.facts.argument_banks;
-    let mut used = [0; 2];
+    let facts = &super::abi::LINUX.facts;
+    let limits = facts.argument_banks;
+    // The cursor places what the allocator will place at the call and at the
+    // entry, in the same order, so that the extent of the named arguments is
+    // the allocator's.
+    let mut cursor = ArgumentCursor::new(limits);
     let mut plan = Plan {
         arguments: Vec::new(),
         placements: Vec::new(),
         flattened: 0,
+        named: (0, 0, 0),
     };
     let memory_result = arguments.iter().position(|(_, mark)|
         matches!(mark, ParamMark::Sret(shape) if shape.sysv == Some(SysvClasses::Memory)));
@@ -65,57 +98,66 @@ fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
             ParamMark::Sret(shape) => {
                 pieces(shape)?;
                 if shape.sysv == Some(SysvClasses::Memory) {
-                    used[0] += 1;
+                    let _ = cursor.place_checked(0, 1)?;
                     plan.flattened += 1;
                 }
                 ArgumentKind::Destination(shape)
             }
             ParamMark::ByVal(shape) => {
                 let parts = pieces(shape)?;
+                // All or nothing: a record that does not fit in the registers
+                // left goes to the stack whole, and a later argument still
+                // takes the registers that remain.
+                let (general, vector) = registers(&parts);
                 if shape.sysv == Some(SysvClasses::Memory)
-                    || used[0] + parts.len() > limits[0].count()
+                    || cursor.used(0) + general > limits[0].count()
+                    || cursor.used(1) + vector > limits[1].count()
                 {
-                    plan.placements.push(ArgumentPlacement::Memory {
+                    let placement = ArgumentPlacement::Memory {
                         argument: start,
                         size: shape.size,
                         align: shape.align.max(8),
-                    });
+                    };
+                    placement.place(&mut cursor, 1, facts.stack_slot_bytes)?;
+                    plan.placements.push(placement);
                     plan.flattened += 1;
                     ArgumentKind::Memory(shape)
                 } else {
-                    used[0] += parts.len();
+                    for piece in &parts {
+                        let _ = cursor.place_checked(usize::from(piece.sse), 1)?;
+                    }
                     plan.flattened += parts.len();
                     ArgumentKind::Record(shape)
                 }
             }
             ParamMark::None | ParamMark::SignExtend => {
                 let pair = *ty == EvoIRType::Bits(128);
-                let count = if pair { 2 } else { 1 };
-                let bank = if pair {
-                    0
+                let class = class_of(ty).map_err(|(_, detail)| detail)?;
+                if pair && cursor.used(0) + 2 > limits[0].count() {
+                    let halves = [(start, 16), (start + 1, 8)]
+                        .map(|(argument, align)| ArgumentPlacement::Stack { argument, align });
+                    for half in halves {
+                        half.place(&mut cursor, 1, facts.stack_slot_bytes)?;
+                    }
+                    plan.placements.extend(halves);
+                } else if pair {
+                    let _ = cursor.place_checked(0, 1)?;
+                    let _ = cursor.place_checked(0, 1)?;
                 } else {
-                    usize::from(class_of(ty).map_err(|(_, detail)| detail)?.is_simd())
-                };
-                if pair && used[bank] + count > limits[bank].count() {
-                    plan.placements.extend([
-                        ArgumentPlacement::Stack {
-                            argument: start,
-                            align: 16,
-                        },
-                        ArgumentPlacement::Stack {
-                            argument: start + 1,
-                            align: 8,
-                        },
-                    ]);
-                } else {
-                    used[bank] = (used[bank] + count).min(limits[bank].count());
+                    let _ =
+                        cursor.place_checked(usize::from(class.is_simd()), class.spill_words())?;
                 }
-                plan.flattened += count;
+                plan.flattened += if pair { 2 } else { 1 };
                 ArgumentKind::Scalar
             }
         };
         plan.arguments.push(Argument { index, kind });
     }
+    plan.named = (
+        cursor.used(0) as u8,
+        cursor.used(1) as u8,
+        cursor.stack_bytes(facts),
+    );
     Ok(plan)
 }
 

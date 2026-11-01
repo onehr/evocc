@@ -65,10 +65,28 @@ impl Emitter<'_> {
                 self.line(format!(".cfi_offset {}, {at}", dwarf_number(number)));
             }
         }
+        if let Some((_, offset)) = self.frame.register_save {
+            self.save_argument_registers(offset);
+        }
         if let Some((offset, _)) = self.frame.stack_guard.clone() {
             let slot = self.frame_operand(offset);
             self.line("movq %fs:40, %r10");
             self.line(format!("movq %r10, {slot}"));
+        }
+    }
+
+    /// The register save area of a variadic function (psABI 3.5.7): the six
+    /// integer argument registers, then `xmm0` to `xmm7` at 16 bytes each. A
+    /// callee does not test `%al`: the eight stores are harmless, and the area
+    /// is 16-byte aligned for `movaps`.
+    fn save_argument_registers(&mut self, offset: u64) {
+        for (index, number) in [7, 6, 2, 1, 8, 9].into_iter().enumerate() {
+            let slot = self.frame_operand(offset + 8 * index as u64);
+            self.line(format!("movq {}, {slot}", physical(number, 64)));
+        }
+        for index in 0..8 {
+            let slot = self.frame_operand(offset + 48 + 16 * index);
+            self.line(format!("movaps %xmm{index}, {slot}"));
         }
     }
 

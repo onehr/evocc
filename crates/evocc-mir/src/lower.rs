@@ -2762,7 +2762,7 @@ fn store_kind(ty: &EvoIRType) -> Result<StoreKind, String> {
 
 /// Floating helpers remain ordinary calls, with visible ABI/clobbers. Raw
 /// FP-to-integer operations are total; C lowering supplies the UB obligation.
-fn lower_floating(
+pub(crate) fn lower_floating(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,
     operation: &evocc_evoir::FloatingInst,

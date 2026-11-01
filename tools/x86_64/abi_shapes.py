@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate integer call pairs for the SysV cross-compiler test."""
+"""Generate call pairs for the SysV cross-compiler test: integer shapes, and
+with --sse the floating-point and mixed ones."""
 
 import argparse
 import functools
@@ -20,6 +21,10 @@ SCALARS = [
     ("ull", "unsigned long long", ["0", "18446744073709551615ULL"]),
     ("signed_pair", "__int128", ["-((__int128)1<<126)-((__int128)1<<126)", "-1", "0", "(((__int128)1<<126)-1)+((__int128)1<<126)"]),
     ("pair", "unsigned __int128", ["0", "((unsigned __int128)1<<127)", "~(unsigned __int128)0"]),
+]
+FLOATING = [
+    ("float", "float", ["0.0f", "-1.5f", "3.25f", "16777216.0f"]),
+    ("double", "double", ["0.0", "-1.5", "3.141592653589793", "1e300"]),
 ]
 
 
@@ -60,6 +65,42 @@ RECORDS = {
     "pk": ("struct __attribute__((packed)) { char c; long l; }", "{ 'k', 0x1020304050607080L }",
            [("c", "'k'"), ("l", "0x1020304050607080L")]),
 }
+# SSE and mixed classes: an eightbyte of floats goes to an SSE register, and an
+# eightbyte that holds an integer member goes to a general register.
+SSE_RECORDS = {
+    "sd1": ("struct { double d; }", "{ 1.25 }", [("d", "1.25")]),
+    "sf1": ("struct { float f; }", "{ 2.5f }", [("f", "2.5f")]),
+    "sf2": ("struct { float a, b; }", "{ 3.5f, -4.5f }", [("a", "3.5f"), ("b", "-4.5f")]),
+    "sf3": ("struct { float a, b, c; }", "{ 1.5f, 2.5f, 3.5f }", [("a", "1.5f"), ("b", "2.5f"), ("c", "3.5f")]),
+    "sf4": ("struct { float a, b, c, d; }", "{ 1.5f, 2.5f, 3.5f, 4.5f }",
+            [("a", "1.5f"), ("b", "2.5f"), ("c", "3.5f"), ("d", "4.5f")]),
+    "sd2": ("struct { double a, b; }", "{ 5.5, -6.5 }", [("a", "5.5"), ("b", "-6.5")]),
+    "sdl": ("struct { double d; long l; }", "{ 7.5, -8L }", [("d", "7.5"), ("l", "-8L")]),
+    "sld": ("struct { long l; double d; }", "{ 9L, -10.5 }", [("l", "9L"), ("d", "-10.5")]),
+    "sfi": ("struct { float f; int i; }", "{ 1.25f, -3 }", [("f", "1.25f"), ("i", "-3")]),
+    "sfd": ("struct { float f; double d; }", "{ 2.25f, 3.75 }", [("f", "2.25f"), ("d", "3.75")]),
+    "sdf": ("struct { double d; float f; }", "{ 4.75, 5.25f }", [("d", "4.75"), ("f", "5.25f")]),
+    "sun": ("union { double d; long l; }", "{ 6.125 }", [("d", "6.125")]),
+    "suf": ("union { float f; double d; }", "{ 7.625f }", [("f", "7.625f")]),
+    "snest": ("struct { struct { float a, b; } in; double d; }", "{ { 1.5f, 2.5f }, 3.5 }",
+              [("in.a", "1.5f"), ("in.b", "2.5f"), ("d", "3.5")]),
+    "sarr": ("struct { float t[3]; }", "{ { 1.5f, 2.5f, 3.5f } }", [("t[0]", "1.5f"), ("t[1]", "2.5f"), ("t[2]", "3.5f")]),
+    "sdarr": ("struct { double t[2]; }", "{ { 1.5, 2.5 } }", [("t[0]", "1.5"), ("t[1]", "2.5")]),
+    "sbit": ("struct { float f; int b : 5; }", "{ 1.75f, -7 }", [("f", "1.75f"), ("b", "-7")]),
+    "sempty": ("struct { struct { } e; double d; }", "{ { }, 8.5 }", [("d", "8.5")]),
+    "sal16": ("struct { double a, b; } __attribute__((aligned(16)))", "{ 1.5, 2.5 }", [("a", "1.5"), ("b", "2.5")]),
+    # An unnamed zero-width bit-field. GCC 14 ignores it in a struct, and in a
+    # union it makes the first eightbyte of the union INTEGER. Clang 19 ignores it.
+    "szu": ("union { float f; int : 0; }", "{ 2.75f }", [("f", "2.75f")]),
+    "szw": ("union { double a[2]; long long : 0; }", "{ { 1.5, 2.5 } }", [("a[0]", "1.5"), ("a[1]", "2.5")]),
+    "szn": ("struct { double a; union { float f; int : 0; } u; }", "{ 3.5, { 4.25f } }",
+            [("a", "3.5"), ("u.f", "4.25f")]),
+    "szs": ("struct { float f; int : 0; }", "{ 5.75f }", [("f", "5.75f")]),
+    "sm24": ("struct { double t[3]; }", "{ { 1.5, 2.5, 3.5 } }", [("t[0]", "1.5"), ("t[1]", "2.5"), ("t[2]", "3.5")]),
+    "sm20": ("struct { float t[5]; }", "{ { 1.5f, 2.5f, 3.5f, 4.5f, 5.5f } }", [("t[0]", "1.5f"), ("t[4]", "5.5f")]),
+}
+SSE_NAMES_ALL = ["sd1", "sf1", "sf2", "sf3", "sf4", "sd2", "sdl", "sld", "sfi", "sfd", "sdf", "sun", "suf",
+             "snest", "sarr", "sdarr", "sbit", "sempty", "sal16", "szu", "szw", "szn", "szs", "sm24", "sm20", "r16", "pad", "m24"]
 MEMORY = {"m24", "m17", "m104", "pk"}
 # Byte arrays across the copy lengths: the unrolled moves of eight, four, two
 # and one bytes, the largest unrolled copy (64) and the first `rep movsb` (65).
@@ -71,7 +112,19 @@ for size in (18, 19, 20, 21, 22, 23, 25, 27, 31, 33, 47, 63, 64, 65, 66, 71, 72,
         [(f"t[{i}]", str(values[i])) for i in sorted({0, 1, size // 2, size - 2, size - 1})],
     )
     MEMORY.add(f"b{size}")
-SRET_CHECKED = ("m24", "m104", "b129")
+SRET_CHECKED = ["m24", "m104", "b129"]
+SSE_NAMES = []
+# Records whose class GCC 14 and Clang 19 give differently.
+GCC_ONLY = {"szu", "szw", "szn"}
+
+
+def enable_sse():
+    """Add the floating-point and mixed shapes to the integer ones."""
+    RECORDS.update(SSE_RECORDS)
+    MEMORY.update({"sm24", "sm20"})
+    SRET_CHECKED.extend(["sm24", "sm20"])
+    SSE_NAMES.extend(SSE_NAMES_ALL)
+    SCALARS.extend(FLOATING)
 LEAD = "0x1111111111111111L"
 TAIL = "(-0x2222222222222222L)"
 
@@ -109,10 +162,49 @@ def functions(prefix):
             body = f"{lead} | {check(name, 'r', 1)} | DIFF(tail, {TAIL}, 63)"
             out.append(f"unsigned long {prefix}pass{used}_{name}({params}) {{ return {body}; }}")
         out.append(f"{t} {prefix}make_{name}(void) {{ {t} r = {RECORDS[name][1]}; return r; }}")
+        if name in SSE_NAMES:
+            out += sse_functions(prefix, name, t)
         # Stack padding: one eight-byte stack argument before the record.
         out.append(f"unsigned long {prefix}stack_{name}({longs(6)}, long pad, {t} r, long tail) {{ return "
                    f"DIFF(l5, 6L, 40) | DIFF(pad, 99L, 41) | {check(name, 'r', 1)} | DIFF(tail, {TAIL}, 63); }}")
     return out
+
+
+def doubles(count, named):
+    return ", ".join(f"double d{i}" if named else "double" for i in range(count))
+
+
+def sse_functions(prefix, name, t):
+    """The SSE positions of a record: 0, 7 and 8 doubles ahead of it, and six longs
+    ahead of it with a double behind, which must still take `xmm0`."""
+    out = []
+    for used in (0, 7, 8):
+        params = (doubles(used, True) + ", " if used else "") + f"{t} r, long tail"
+        sums = " | ".join(f"DIFF(d{i}, {i}.5, {40 + i})" for i in range(used)) or "0UL"
+        out.append(f"unsigned long {prefix}dpass{used}_{name}({params}) {{ return {sums} | "
+                   f"{check(name, 'r', 1)} | DIFF(tail, {TAIL}, 63); }}")
+    out.append(f"unsigned long {prefix}lpass6_{name}({long_parameters(6, True)}, {t} r, double tail) {{ return "
+               f"DIFF(l5, 6L, 40) | {check(name, 'r', 1)} | DIFF(tail, 9.75, 63); }}")
+    return out
+
+
+def sse_declarations(prefix, name, t):
+    out = [f"extern unsigned long {prefix}dpass0_{name}({t}, long);"]
+    for used in (7, 8):
+        out.append(f"extern unsigned long {prefix}dpass{used}_{name}({doubles(used, False)}, {t}, long);")
+    out.append(f"extern unsigned long {prefix}lpass6_{name}({long_parameters(6, False)}, {t}, double);")
+    return out
+
+
+def double_values(count):
+    return ", ".join(f"{i}.5" for i in range(count))
+
+
+def sse_calls(other, name, t):
+    return (f"d |= {other}dpass0_{name}(r, {TAIL}); "
+            f"d |= {other}dpass7_{name}({double_values(7)}, r, {TAIL}); "
+            f"d |= {other}dpass8_{name}({double_values(8)}, r, {TAIL}); "
+            f"d |= {other}lpass6_{name}(1L, 2L, 3L, 4L, 5L, 6L, r, 9.75); ")
 
 
 def declarations_of(prefix):
@@ -125,6 +217,8 @@ def declarations_of(prefix):
         out.append(f"extern unsigned long {prefix}pass6_{name}({longs(6)}, {t}, long);")
         out.append(f"extern {t} {prefix}make_{name}(void);")
         out.append(f"extern unsigned long {prefix}stack_{name}({longs(6)}, long, {t}, long);")
+        if name in SSE_NAMES:
+            out += sse_declarations(prefix, name, t)
     return out
 
 
@@ -139,25 +233,29 @@ def caller(prefix, other):
                    f"d |= {other}pass5_{name}(1L, 2L, 3L, 4L, 5L, r, {TAIL}); "
                    f"d |= {other}pass6_{name}(1L, 2L, 3L, 4L, 5L, 6L, r, {TAIL}); "
                    f"d |= {other}stack_{name}(1L, 2L, 3L, 4L, 5L, 6L, 99L, r, {TAIL}); "
+                   + (sse_calls(other, name, t) if name in SSE_NAMES else "") +
                    f"{t} s = {other}make_{name}(); return d | ({check(name, 's', 20)}); }}")
     return out
 
 
 MANY = ["r3", "r16", "m24", "r12", "pad", "m17", "r8", "al16"]
+# Floating-point records: the eight SSE registers run out in the middle, one
+# record needs two of them, and one that does not fit goes to the stack whole.
+MANY_SSE = ["sd2", "sf3", "sdl", "sld", "sm24", "sf4", "sd1", "sfd", "sal16", "sf2"]
 
 
-def many(prefix, other):
-    """One call with eight records of both classes: registers run out in the middle of the list."""
-    params = ", ".join(f"{n}_t a{i}" for i, n in enumerate(MANY)) + ", long tail"
-    checks = " | ".join(check(n, f"a{i}", 4 * i) for i, n in enumerate(MANY))
-    values = ", ".join(f"v{i}" for i in range(len(MANY)))
-    inits = " ".join(f"{n}_t v{i} = {RECORDS[n][1]};" for i, n in enumerate(MANY))
-    return [f"unsigned long {prefix}many({params}) {{ return {checks} | DIFF(tail, {TAIL}, 63); }}",
-            f"unsigned long {prefix}through_many(void) {{ {inits} return {other}many({values}, {TAIL}); }}"]
+def many(prefix, other, names=MANY, suffix=""):
+    """One call with records of both classes: registers run out in the middle of the list."""
+    params = ", ".join(f"{n}_t a{i}" for i, n in enumerate(names)) + ", long tail"
+    checks = " | ".join(check(n, f"a{i}", 4 * i) for i, n in enumerate(names))
+    values = ", ".join(f"v{i}" for i in range(len(names)))
+    inits = " ".join(f"{n}_t v{i} = {RECORDS[n][1]};" for i, n in enumerate(names))
+    return [f"unsigned long {prefix}many{suffix}({params}) {{ return {checks} | DIFF(tail, {TAIL}, 63); }}",
+            f"unsigned long {prefix}through_many{suffix}(void) {{ {inits} return {other}many{suffix}({values}, {TAIL}); }}"]
 
 
-def many_declaration(prefix):
-    return [f"extern unsigned long {prefix}many({', '.join(f'{n}_t' for n in MANY)}, long);"]
+def many_declaration(prefix, names=MANY, suffix=""):
+    return [f"extern unsigned long {prefix}many{suffix}({', '.join(f'{n}_t' for n in names)}, long);"]
 
 
 def sret_checks():
@@ -172,7 +270,9 @@ def sret_checks():
     return out
 
 
-def sources():
+def sources(sse=False):
+    if sse:
+        enable_sse()
     subject, reference, declarations, checks = [], [], [], []
     for name, ty, values in SCALARS:
         subject += [f"{ty} ev_{name}({ty} x) {{ return x; }}",
@@ -196,6 +296,32 @@ def sources():
         reference += [f"long ref_args{count}({params}) {{ return {expression}; }}"]
         declarations += [f"extern long ev_args{count}({params});", f"extern int through_args{count}(void);"]
         checks += [f'if(ev_args{count}({values})!={expected} || through_args{count}()) {{ puts("FAIL arity {count}"); failed=1; }}']
+    for count in range(1, 12) if sse else ():
+        params = ",".join(f"double a{i}" for i in range(count))
+        values = ",".join(f"{i}.5" for i in range(count))
+        expression = "+".join(f"a{i}*{i + 1}" for i in range(count))
+        expected = sum((i + 0.5) * (i + 1) for i in range(count))
+        subject += [f"double ev_dargs{count}({params}) {{ return {expression}; }}",
+                    f"extern double ref_dargs{count}({params});",
+                    f"int through_dargs{count}(void) {{ return ref_dargs{count}({values})!={expected}; }}"]
+        reference += [f"double ref_dargs{count}({params}) {{ return {expression}; }}"]
+        declarations += [f"extern double ev_dargs{count}({params});", f"extern int through_dargs{count}(void);"]
+        checks += [f'if(ev_dargs{count}({values})!={expected} || through_dargs{count}()) '
+                   f'{{ puts("FAIL double arity {count}"); failed=1; }}']
+    # Alternate long, double and float: each bank counts apart and the stack takes the rest.
+    for count in range(1, 15) if sse else ():
+        kinds = ["long", "double", "float"]
+        params = ",".join(f"{kinds[i % 3]} a{i}" for i in range(count))
+        values = ",".join({"long": f"{i + 1}L", "double": f"{i}.5", "float": f"{i}.25f"}[kinds[i % 3]] for i in range(count))
+        expression = "+".join(f"a{i}*{i + 1}" for i in range(count))
+        expected = sum((i + 1 if i % 3 == 0 else i + (0.5 if i % 3 == 1 else 0.25)) * (i + 1) for i in range(count))
+        subject += [f"double ev_margs{count}({params}) {{ return {expression}; }}",
+                    f"extern double ref_margs{count}({params});",
+                    f"int through_margs{count}(void) {{ return ref_margs{count}({values})!={expected}; }}"]
+        reference += [f"double ref_margs{count}({params}) {{ return {expression}; }}"]
+        declarations += [f"extern double ev_margs{count}({params});", f"extern int through_margs{count}(void);"]
+        checks += [f'if(ev_margs{count}({values})!={expected} || through_margs{count}()) '
+                   f'{{ puts("FAIL mixed arity {count}"); failed=1; }}']
     for count in range(0, 8):
         params = ",".join([*(f"long a{i}" for i in range(count)), "unsigned __int128 pair"])
         wide = "(((unsigned __int128)0xfedcba9876543210UL<<64)|0x123456789abcdefUL)"
@@ -219,21 +345,33 @@ def sources():
                      "static long add(long x) { return x+7; }"]
     checks += ['long x=41; if(ev_ptr(&x)!=&x || through_ptr()) { puts("FAIL pointer"); failed=1; }',
                'if(ev_fn(add)(11)!=18 || through_fn()) { puts("FAIL function pointer"); failed=1; }']
-    subject = ['#include "shapes.h"', *declarations_of("ref_"), *many_declaration("ref_"), *subject,
-               *functions("ev_"), *caller("ev_", "ref_"), *many("ev_", "ref_")]
-    reference = ['#include "shapes.h"', *reference, *functions("ref_"), *many("ref_", "ref_")[:1]]
+    # The lists of `many`: the integer one, and the floating-point one with `sse`.
+    lists = [{}, {"names": MANY_SSE, "suffix": "_sse"}][: 2 if sse else 1]
+    subject = ['#include "shapes.h"', *declarations_of("ref_"),
+               *[line for kw in lists for line in many_declaration("ref_", **kw)], *subject,
+               *functions("ev_"), *caller("ev_", "ref_"),
+               *[line for kw in lists for line in many("ev_", "ref_", **kw)]]
+    reference = ['#include "shapes.h"', *reference, *functions("ref_"),
+                 *[many("ref_", "ref_", **kw)[0] for kw in lists]]
     declarations = ['#include "shapes.h"', *declarations, *declarations_of("ev_"), *declarations_of("ref_"),
-                    *many_declaration("ev_"), "extern unsigned long ev_through_many(void);", *sret_checks()]
-    declarations += many("drv_", "ev_")[1:]
-    checks += ['if (ev_through_many()) { puts("FAIL EvoCC caller many"); failed=1; }',
-               'if (drv_through_many()) { puts("FAIL EvoCC callee many"); failed=1; }']
+                    *[line for kw in lists for line in many_declaration("ev_", **kw)],
+                    *[f"extern unsigned long ev_through_many{kw.get('suffix', '')}(void);" for kw in lists],
+                    *sret_checks()]
+    declarations += [line for kw in lists for line in many("drv_", "ev_", **kw)[1:]]
+    for kw in lists:
+        label = "many sse" if kw else "many"
+        suffix = kw.get("suffix", "")
+        checks += [f'if (ev_through_many{suffix}()) {{ puts("FAIL EvoCC caller {label}"); failed=1; }}',
+                   f'if (drv_through_many{suffix}()) {{ puts("FAIL EvoCC callee {label}"); failed=1; }}']
     checks += [f'if (sret_rax_{n}()) {{ puts("FAIL sret rax {n}"); failed=1; }}' for n in SRET_CHECKED]
     for name in RECORDS:
         declarations.append(f"extern unsigned long ev_through_{name}(void);")
-        checks += [f'if (ev_through_{name}()) {{ puts("FAIL EvoCC caller {name}"); failed=1; }}',
-                   f'if (drv_through_{name}()) {{ puts("FAIL EvoCC callee {name}"); failed=1; }}']
+        lines = [f'if (ev_through_{name}()) {{ puts("FAIL EvoCC caller {name}"); failed=1; }}',
+                 f'if (drv_through_{name}()) {{ puts("FAIL EvoCC callee {name}"); failed=1; }}']
+        # GCC 14 decides where Clang 19 differs.
+        checks += ["#ifndef __clang__", *lines, "#endif"] if name in GCC_ONLY and sse else lines
     driver = ["#include <stdio.h>", *declarations, *caller("drv_", "ev_"), "int main(void) { int failed=0;", *checks,
-              f'printf("checks={len(checks)} failed=%d\\n",failed); return failed; }}']
+              f'printf("checks={sum(not c.startswith("#") for c in checks)} failed=%d\\n",failed); return failed; }}']
     return {"shapes.h": header(), "subject.c": "\n".join(subject) + "\n", "reference.c": "\n".join(reference) + "\n",
             "driver.c": "\n".join(driver) + "\n"}
 
@@ -241,7 +379,8 @@ def sources():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sse", action="store_true", help="add floating-point and mixed shapes")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for name, text in sources().items():
+    for name, text in sources(args.sse).items():
         (args.output / name).write_text(text)

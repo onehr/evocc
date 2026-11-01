@@ -10,3 +10,4 @@ pub mod expansions;
 pub(crate) mod lower;
 pub(crate) mod module;
 pub mod regfile;
+pub(crate) mod variadic;

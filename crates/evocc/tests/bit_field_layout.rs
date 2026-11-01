@@ -644,7 +644,8 @@ fn zero_width_and_aligned_records_cross_calls_with_gcc_14_and_clang_19_on_aarch6
 
 /// One fixed seed through `tools/record_differential.py`: 100 bit-field
 /// records and 100 call records on `target`, against its primary reference.
-/// The x86-64 calls carry no floating types and no variadic call yet.
+/// The calls carry floating types and variadic calls on every target. On
+/// x86-64 a `long double` is storage only, so the generator leaves it out.
 fn random_records(target: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let work = std::env::temp_dir().join(format!(
@@ -671,6 +672,11 @@ fn random_records(target: usize) {
             "--abi-count",
             "100",
         ])
+        .args(if target == X86_64 {
+            vec!["--full", "--no-long-double"]
+        } else {
+            vec![]
+        })
         .output()
         .unwrap();
     assert!(

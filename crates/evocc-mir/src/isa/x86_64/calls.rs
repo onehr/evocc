@@ -1,6 +1,72 @@
-use super::classification::{pieces, ArgumentKind, Plan};
+use super::classification::{pieces, ArgumentKind, Piece, Plan};
 use crate::lower::*;
 use evocc_types::SysvClasses;
+
+/// The class of the register that carries `piece`: a general register, or the
+/// low four or eight bytes of an SSE register.
+fn piece_class(piece: Piece) -> RegClass {
+    match (piece.sse, piece.size) {
+        (false, _) => RegClass::Gpr64,
+        (true, 4) => RegClass::Simd32,
+        (true, _) => RegClass::Simd64,
+    }
+}
+
+/// Load `piece` of the record at `base` into a fresh register.
+fn load_piece(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    base: VReg,
+    align: u64,
+    piece: Piece,
+) -> VReg {
+    if !piece.sse {
+        return load_chunk(lowerer, insts, base, align, piece.offset, piece.size);
+    }
+    let dst = lowerer.fresh(piece_class(piece));
+    insts.push(MInst::Load {
+        align: 0,
+        dst,
+        base,
+        offset: piece.offset as i64,
+        kind: if piece.size == 4 {
+            LoadKind::S
+        } else {
+            LoadKind::D
+        },
+        volatile: false,
+        mask: None,
+        transport: false,
+    });
+    dst
+}
+
+/// Store the register `src` into `piece` of the record at `base`.
+fn store_piece(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    src: VReg,
+    base: VReg,
+    (align, piece): (u64, Piece),
+) {
+    if !piece.sse {
+        return store_chunk(lowerer, insts, src, base, align, piece.offset, piece.size);
+    }
+    insts.push(MInst::Store {
+        align: 0,
+        src,
+        base,
+        offset: piece.offset as i64,
+        kind: if piece.size == 4 {
+            StoreKind::S
+        } else {
+            StoreKind::D
+        },
+        volatile: false,
+        mask: None,
+        transport: false,
+    });
+}
 
 fn slot(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, shape: RecordShape) -> VReg {
     let destination = lowerer.fresh(RegClass::Gpr64);
@@ -32,6 +98,9 @@ pub(crate) fn entry(
         return Err(error);
     }
     let plan = plan.sysv.ok_or("missing SysV argument plan")?;
+    if function.variadic {
+        lowerer.named_arguments = Some(plan.named);
+    }
     let values = block
         .args
         .iter()
@@ -57,17 +126,15 @@ pub(crate) fn entry(
             }
             ArgumentKind::Record(shape) => {
                 let destination = slot(lowerer, &mut insts, shape);
-                for (offset, size) in pieces(shape)? {
-                    let reg = lowerer.fresh(RegClass::Gpr64);
+                for piece in pieces(shape)? {
+                    let reg = lowerer.fresh(piece_class(piece));
                     registers.push(reg);
-                    store_chunk(
+                    store_piece(
                         lowerer,
                         &mut insts,
                         reg,
                         destination,
-                        u64::from(shape.align),
-                        offset,
-                        size,
+                        (u64::from(shape.align), piece),
                     );
                 }
                 lowerer.bind(value, destination);
@@ -124,14 +191,13 @@ pub(crate) fn arguments(
             ArgumentKind::Memory(_) => registers.push(lowerer.reg(value)?),
             ArgumentKind::Record(shape) => {
                 let base = lowerer.reg(value)?;
-                for (offset, size) in pieces(shape)? {
-                    registers.push(load_chunk(
+                for piece in pieces(shape)? {
+                    registers.push(load_piece(
                         lowerer,
                         insts,
                         base,
                         u64::from(shape.align),
-                        offset,
-                        size,
+                        piece,
                     ));
                 }
             }
@@ -158,9 +224,7 @@ pub(crate) fn result(
     }
     Ok(pieces(shape)?
         .into_iter()
-        .map(|(offset, size)| {
-            load_chunk(lowerer, insts, base, u64::from(shape.align), offset, size)
-        })
+        .map(|piece| load_piece(lowerer, insts, base, u64::from(shape.align), piece))
         .collect())
 }
 
@@ -174,17 +238,15 @@ pub(crate) fn receive_result(
     if shape.sysv == Some(SysvClasses::Memory) {
         outputs.push(lowerer.fresh(RegClass::Gpr64));
     } else {
-        for (offset, size) in pieces(shape).expect("the call plan checked its result shape") {
-            let reg = lowerer.fresh(RegClass::Gpr64);
+        for piece in pieces(shape).expect("the call plan checked its result shape") {
+            let reg = lowerer.fresh(piece_class(piece));
             outputs.push(reg);
-            store_chunk(
+            store_piece(
                 lowerer,
                 &mut insts,
                 reg,
                 destination,
-                u64::from(shape.align),
-                offset,
-                size,
+                (u64::from(shape.align), piece),
             );
         }
     }

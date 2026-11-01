@@ -544,9 +544,7 @@ def run_target(args):
     target = args.target
     directory = (Path(args.work) / target).resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    # The x86-64 backend has no floating point and no variadic call yet.
-    narrow = target.startswith("x86_64") and not args.full
-    opts = Options(args.int_only or narrow, args.no_variadic or narrow, args.no_long_double)
+    opts = Options(args.int_only, args.no_variadic, args.no_long_double)
     (directory / "d1.c").write_text(layout_source(args.seed, args.layout_count))
     abi_sources(args.seed, args.abi_count, directory, opts)
     evocc_assembly(args.evocc, target, "d1.c", directory, [])
@@ -604,7 +602,7 @@ def main():
     run.add_argument("--layout-count", type=int, default=100)
     run.add_argument("--abi-count", type=int, default=100)
     run.add_argument("--evocc-opt", default="", help="for example -O2")
-    run.add_argument("--full", action="store_true", help="x86-64 with floats and variadic calls")
+    run.add_argument("--full", action="store_true", help="accepted; every target runs floats and variadic calls")
     for parser_ in (abi, run):
         parser_.add_argument("--int-only", action="store_true", help="no floating types")
         parser_.add_argument("--no-variadic", action="store_true")

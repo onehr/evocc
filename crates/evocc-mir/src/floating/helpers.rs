@@ -174,6 +174,9 @@ pub(crate) fn qualified(symbol: &str) -> Option<Helper> {
             "__multf3" => (Mul, vec![F128; 2], F128),
             "__divtf3" => (Div, vec![F128; 2], F128),
             "fmal" => (Fma, vec![F128; 3], F128),
+            // Baseline x86-64 has no fused multiply-add instruction.
+            "fma" => (Fma, vec![F64; 3], F64),
+            "fmaf" => (Fma, vec![F32; 3], F32),
             "__extendsftf2" => (Convert, vec![F32], F128),
             "__extenddftf2" => (Convert, vec![F64], F128),
             "__trunctfsf2" => (Convert, vec![F128], F32),

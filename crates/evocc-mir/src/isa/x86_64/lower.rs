@@ -1,4 +1,4 @@
-use crate::lower::EvoIRType;
+use crate::lower::*;
 
 pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusal>> {
     let refusal = |function: &str, block, index, detail: &str| crate::Refusal {
@@ -12,24 +12,27 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
     let integer = |ty: &EvoIRType| {
         matches!(
             ty,
-            EvoIRType::Bits(1..=64 | 128) | EvoIRType::Ptr(_) | EvoIRType::FnPtr { .. }
+            EvoIRType::Bits(1..=64 | 128)
+                | EvoIRType::F32
+                | EvoIRType::F64
+                | EvoIRType::Ptr(_)
+                | EvoIRType::FnPtr { .. }
         ) || !crate::lane::is_register_type(ty)
     };
     let mut errors = Vec::new();
     for function in &module.functions {
-        if function.variadic
-            || function
-                .params
-                .iter()
-                .map(|p| &p.ty)
-                .chain(&function.ret_tys)
-                .any(|ty| !integer(ty))
+        if function
+            .params
+            .iter()
+            .map(|p| &p.ty)
+            .chain(&function.ret_tys)
+            .any(|ty| !integer(ty))
         {
             errors.push(refusal(
                 &function.name,
                 0,
                 0,
-                "x86-64 lowering requires a fixed integer signature",
+                "x86-64 lowering requires a signature of integers, pointers, float and double",
             ));
         }
         for block in &function.blocks {
@@ -57,10 +60,12 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                                 || !assembly.inputs.is_empty()
                                 || assembly.clobbers.iter().any(|c| c != "memory" && c != "cc")
                         }
-                        other => matches!(
-                            other,
-                            evocc_evoir::Inst::VaAccess(_) | evocc_evoir::Inst::AsmGoto { .. }
-                        ),
+                        evocc_evoir::Inst::Floating(operation)
+                        | evocc_evoir::Inst::StrictFloating(evocc_evoir::StrictFloatingInst {
+                            instruction: operation,
+                            ..
+                        }) => operation.is_complex_helper(),
+                        other => matches!(other, evocc_evoir::Inst::AsmGoto { .. }),
                     }
                 {
                     errors.push(refusal(
@@ -78,4 +83,41 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
     } else {
         Err(errors)
     }
+}
+
+/// Lower a floating-point operation. Baseline x86-64 has no fused
+/// multiply-add, so an explicit one becomes a call of the hosted `fma` or
+/// `fmaf` of glibc, which rounds once.
+pub(crate) fn floating(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    operation: &evocc_evoir::FloatingInst,
+    strict: bool,
+) -> Result<(), String> {
+    let symbol = match operation.result.ty {
+        EvoIRType::F32 => "fmaf",
+        EvoIRType::F64 => "fma",
+        _ => "",
+    };
+    if operation.op != evocc_evoir::FloatingOp::Fma
+        || symbol.is_empty()
+        || !matches!(lowerer.abi, LoweringAbi::X86_64(_))
+    {
+        return crate::lower::lower_floating(lowerer, insts, operation, strict);
+    }
+    insts.push(MInst::FpEnvCheck { strict });
+    let args = call_args(lowerer, insts, &operation.arguments)?;
+    let results = call_results(lowerer, std::slice::from_ref(&operation.result))?;
+    insts.push(MInst::Bl {
+        symbol: symbol.to_owned(),
+        args,
+        results,
+        fp_mode: Some(if strict {
+            crate::FpCallMode::Strict
+        } else {
+            crate::FpCallMode::Fixed
+        }),
+        returns_twice: false,
+    });
+    Ok(())
 }

@@ -492,7 +492,8 @@ pub(crate) fn block_arguments(
 /// The named-argument facts of the shared lowering. RISC-V64 learns them from
 /// the placement of the entry block (`block_arguments`).
 pub(crate) fn named_arguments(target: Target, function: &Function, apple: bool) -> (u8, u8, u64) {
-    if riscv64(target) {
+    // x86-64 learns them from its own plan at the entry block.
+    if riscv64(target) || target.isa() == crate::Isa::X86_64 {
         (0, 0, 0)
     } else {
         named_argument_extent(target, function, apple)

@@ -29,6 +29,7 @@ fn physical(number: u8, bits: u16) -> String {
     format!("%{}", view.spell(number))
 }
 
+mod floating;
 mod frame;
 mod memory;
 
@@ -91,21 +92,18 @@ pub(crate) fn emit_function_for<'a>(
 fn emit_function_in(allocated: &Allocated, env: FunctionEnv<'_>) -> Result<String, String> {
     crate::verify_allocation_for(Target::LinuxX86_64, allocated)
         .map_err(|error| format!("{}: {}", error.code, error.detail))?;
-    if allocated.assignment.iter().any(|(id, number)| {
-        *number >= 16
-            && allocated
-                .blocks
-                .iter()
-                .flat_map(|b| &b.insts)
-                .flat_map(|i| crate::inst_defs(i).into_iter().chain(crate::inst_uses(i)))
-                .any(|r| r.id == *id && r.class != RegClass::Flags)
-    }) {
-        return Err("x86-64 integer emission requires general registers".into());
+    if allocated
+        .blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .flat_map(|i| crate::inst_defs(i).into_iter().chain(crate::inst_uses(i)))
+        .any(|r| r.class == RegClass::Simd128)
+    {
+        return Err("x86-64 emission admits no 128-bit vector".into());
     }
     let frame = env.frame;
     if frame.size > i32::MAX as u64
         || frame.alignment > i32::MAX as u64
-        || frame.register_save.is_some()
         || allocated.indirect_result
     {
         return Err("x86-64 emission does not admit this frame".into());
@@ -216,10 +214,15 @@ impl Emitter<'_> {
             self.line("nop");
         }
         self.prologue();
+        let guards = crate::floating::guard_points(&self.allocated.blocks);
         for block in &self.allocated.blocks {
             let _ = writeln!(self.text, "{}:", self.label(block.id));
             self.flags = None;
-            for inst in &block.insts {
+            for (index, inst) in block.insts.iter().enumerate() {
+                if let Some(strict) = guards.get(&(block.id, index)) {
+                    self.environment_check(*strict);
+                    self.flags = None;
+                }
                 self.instruction(inst)?;
                 if let Some(producer) = Family::producer(inst) {
                     self.flags = Some(producer);
@@ -272,6 +275,10 @@ impl Emitter<'_> {
 
     fn instruction(&mut self, inst: &MInst) -> Result<(), String> {
         match *inst {
+            MInst::Floating { .. } => self.floating(inst)?,
+            MInst::Mov { dst, .. } | MInst::MovImm { dst, .. } if dst.class.is_simd() => {
+                self.floating(inst)?
+            }
             MInst::Mov { dst, src } => {
                 let bits = Self::bits(dst)?.min(Self::bits(src)?);
                 self.copy(&self.reg(src, bits), &self.reg(dst, bits), bits);
@@ -399,25 +406,35 @@ impl Emitter<'_> {
                 lsb,
                 bits,
                 width,
-            } => {
-                let n = width.bits();
-                let s = suffix(n);
-                let d = self.reg(dst, n);
-                self.copy(&self.reg(src, n), &d, n);
-                if n != lsb + bits {
-                    self.line(format!("shl{s} ${}, {d}", n - lsb - bits));
-                }
-                if n != bits {
-                    self.line(format!(
-                        "{}{s} ${}, {d}",
-                        if signed { "sar" } else { "shr" },
-                        n - bits
-                    ));
-                }
-            }
+            } => self.bit_field_extract(signed, (dst, src), (lsb, bits), width),
             _ => self.memory_or_call(inst)?,
         }
         Ok(())
+    }
+
+    /// `sbfx` and `ubfx`: a shift left that drops the bits above the field,
+    /// then a shift right that drops the bits below it.
+    fn bit_field_extract(
+        &mut self,
+        signed: bool,
+        (dst, src): (VReg, VReg),
+        (lsb, bits): (u16, u16),
+        width: Width,
+    ) {
+        let n = width.bits();
+        let s = suffix(n);
+        let d = self.reg(dst, n);
+        self.copy(&self.reg(src, n), &d, n);
+        if n != lsb + bits {
+            self.line(format!("shl{s} ${}, {d}", n - lsb - bits));
+        }
+        if n != bits {
+            self.line(format!(
+                "{}{s} ${}, {d}",
+                if signed { "sar" } else { "shr" },
+                n - bits
+            ));
+        }
     }
 
     fn alu(&mut self, op: &str, commutative: bool, dst: VReg, lhs: VReg, rhs: VReg, width: Width) {
@@ -790,6 +807,14 @@ impl Emitter<'_> {
             }
             MInst::SpillReload { dst, slot } => {
                 let at = self.frame_operand(self.frame.spills[slot]);
+                if dst.class.is_simd() {
+                    self.line(format!(
+                        "{} {at}, {}",
+                        Self::scalar_move(*dst)?,
+                        self.xmm(*dst)
+                    ));
+                    return Ok(());
+                }
                 let bits = Self::bits(*dst)?;
                 self.line(format!(
                     "mov{} {at}, {}",
@@ -799,6 +824,14 @@ impl Emitter<'_> {
             }
             MInst::SpillStore { src, slot } => {
                 let at = self.frame_operand(self.frame.spills[slot]);
+                if src.class.is_simd() {
+                    self.line(format!(
+                        "{} {}, {at}",
+                        Self::scalar_move(*src)?,
+                        self.xmm(*src)
+                    ));
+                    return Ok(());
+                }
                 let bits = Self::bits(*src)?;
                 self.line(format!(
                     "mov{} {}, {at}",
@@ -808,6 +841,14 @@ impl Emitter<'_> {
             }
             MInst::IncomingArg { dst, slot } => {
                 let offset = 16 + 8 * u64::from(*slot);
+                if dst.class.is_simd() {
+                    self.line(format!(
+                        "{} {offset}(%rbp), {}",
+                        Self::scalar_move(*dst)?,
+                        self.xmm(*dst)
+                    ));
+                    return Ok(());
+                }
                 let bits = Self::bits(*dst)?;
                 self.line(format!(
                     "mov{} {offset}(%rbp), {}",
@@ -815,6 +856,12 @@ impl Emitter<'_> {
                     self.reg(*dst, bits)
                 ));
             }
+            MInst::OutgoingArg { src, slot } if src.class.is_simd() => self.line(format!(
+                "{} {}, {}(%rsp)",
+                Self::scalar_move(*src)?,
+                self.xmm(*src),
+                8 * u64::from(*slot)
+            )),
             MInst::OutgoingArg { src, slot } => self.line(format!(
                 "movq {}, {}(%rsp)",
                 self.reg(*src, 64),
@@ -826,12 +873,10 @@ impl Emitter<'_> {
                 self.reg(*dst, 64)
             )),
             MInst::FrameAddress { dst, place } => self.frame_address(*dst, *place)?,
-            MInst::Bl {
-                symbol,
-                fp_mode: None,
-                ..
-            } => {
-                self.line("movl $0, %eax");
+            MInst::FpEnvCheck { .. } | MInst::VaSaveArea { .. } => {}
+            MInst::Bl { symbol, args, .. } => {
+                let vectors = Self::vector_count(args);
+                self.line(format!("movl ${vectors}, %eax"));
                 self.line(format!(
                     "call {symbol}{}",
                     if self
@@ -844,9 +889,10 @@ impl Emitter<'_> {
                     }
                 ));
             }
-            MInst::Blr { target, .. } => {
+            MInst::Blr { target, args, .. } => {
                 self.copy(&self.reg(*target, 64), "%r10", 64);
-                self.line("movl $0, %eax");
+                let vectors = Self::vector_count(args);
+                self.line(format!("movl ${vectors}, %eax"));
                 self.line("call *%r10");
             }
             _ => self.memory_forms(inst)?,
@@ -894,7 +940,32 @@ impl Emitter<'_> {
         Ok(())
     }
 
+    /// The move of one `float` or `double` between an SSE register and memory.
+    fn scalar_move(reg: VReg) -> Result<&'static str, String> {
+        match reg.class {
+            RegClass::Simd32 => Ok("movss"),
+            RegClass::Simd64 => Ok("movsd"),
+            _ => Err("x86-64 moves only a float or a double through memory".into()),
+        }
+    }
+
+    /// The count that a variadic callee reads from `%al`: the arguments of
+    /// the call that travel in SSE registers. Eight is the most there are, and
+    /// a stack argument is no operand of the call.
+    fn vector_count(args: &[VReg]) -> usize {
+        args.iter().filter(|arg| arg.class.is_simd()).count().min(8)
+    }
+
     fn load(&mut self, dst: VReg, kind: LoadKind, address: &str) -> Result<(), String> {
+        if dst.class.is_simd() {
+            let mnemonic = match (kind, dst.class) {
+                (LoadKind::S, RegClass::Simd32) => "movss",
+                (LoadKind::D, RegClass::Simd64) => "movsd",
+                _ => return Err("x86-64 loads a float or a double into an SSE register".into()),
+            };
+            self.line(format!("{mnemonic} {address}, {}", self.xmm(dst)));
+            return Ok(());
+        }
         let bits = Self::bits(dst)?;
         let (op, bits) = match kind {
             LoadKind::B => ("movzbl", 32),
@@ -911,6 +982,15 @@ impl Emitter<'_> {
     }
 
     fn store(&mut self, src: VReg, kind: StoreKind, address: &str) -> Result<(), String> {
+        if src.class.is_simd() {
+            let mnemonic = match (kind, src.class) {
+                (StoreKind::S, RegClass::Simd32) => "movss",
+                (StoreKind::D, RegClass::Simd64) => "movsd",
+                _ => return Err("x86-64 stores a float or a double from an SSE register".into()),
+            };
+            self.line(format!("{mnemonic} {}, {address}", self.xmm(src)));
+            return Ok(());
+        }
         let bits = match kind {
             StoreKind::B => 8,
             StoreKind::H => 16,
@@ -938,8 +1018,14 @@ impl Emitter<'_> {
                     self.line(format!("movq ({d}), {d}"));
                 }
             }
+            // The top of the six saved registers, which is where the vector
+            // registers begin.
             FramePlace::RegisterSaveTop => {
-                return Err("x86-64 variadic frame emission is not available".into())
+                let (_, offset) = self
+                    .frame
+                    .register_save
+                    .ok_or("a frame address names the save area of a function without one")?;
+                self.line(format!("leaq {}, {d}", self.frame_operand(offset + 48)));
             }
         }
         Ok(())

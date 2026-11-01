@@ -273,9 +273,11 @@ pub(super) fn lower_special_values(
         }
         // Section 5's bit-counting and byte-swap row (revision 0.14).
         Inst::Vector(vector) => lower_vector(lowerer, insts, vector)?,
-        Inst::Floating(operation) => lower_floating(lowerer, insts, operation, false)?,
+        Inst::Floating(operation) => {
+            crate::isa::x86_64::lower::floating(lowerer, insts, operation, false)?
+        }
         Inst::StrictFloating(operation) => {
-            lower_floating(lowerer, insts, &operation.instruction, true)?
+            crate::isa::x86_64::lower::floating(lowerer, insts, &operation.instruction, true)?
         }
         Inst::BitOperation {
             result,

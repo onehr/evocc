@@ -32,6 +32,10 @@ impl BlockCursor {
         // Section 6: the register save area is filled "in the prologue", before
         // anything writes an argument register. The marker is the first thing in
         // the entry block, which is where the frame layout finds it.
+        // The argument placements of x86-64 come first in the entry block, as
+        // the allocator reads them there.
+        let mut prologue = prologue.into_iter().peekable();
+        insts.extend(prologue.next_if(|inst| matches!(inst, MInst::ArgPlacement { .. })));
         if entry {
             if let Some((named, _, _)) = lowerer.named_arguments {
                 insts.push(MInst::VaSaveArea { named });

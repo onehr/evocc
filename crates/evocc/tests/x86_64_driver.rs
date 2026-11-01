@@ -320,11 +320,11 @@ fn run_programs(label: &str, programs: &[(&str, &[&str], &str, i32)]) {
             String::from_utf8_lossy(&llvm.stderr)
         );
         script.push_str(&format!(
-            "gcc-14 -pthread {name}.s -o {name}.evocc || {{ echo \"LINK {name}\"; fail=1; }}\n\
+            "gcc-14 -pthread {name}.s -o {name}.evocc -lm || {{ echo \"LINK {name}\"; fail=1; }}\n\
              ./{name}.evocc > {name}.out 2>&1; status=$?\n\
              echo \"{name} status=$status want={expected}\"\n\
              [ $status -eq {expected} ] || fail=1\n\
-             gcc-14 -O0 -pthread {name}.c -o {name}.gcc 2>/dev/null && {{ ./{name}.gcc > /dev/null 2>&1; echo \"{name} gcc=$?\"; }}\n"
+             gcc-14 -O0 -pthread {name}.c -o {name}.gcc -lm 2>/dev/null && {{ ./{name}.gcc > /dev/null 2>&1; echo \"{name} gcc=$?\"; }}\n"
         ));
     }
     script.push_str("exit $fail\n");
@@ -428,6 +428,60 @@ fn a_zeroed_unused_argument_leaves_the_placement_beside_its_call() {
     assert!(output.status.success(), "{output:?}");
     let assembly = String::from_utf8(output.stdout).unwrap();
     assert!(assembly.contains("call printf@PLT"), "{assembly}");
+}
+
+/// The programs of the RISC-V64 lane have no target in them. `fenv` sets each
+/// rounding mode of C and reads the flags that strict operations raise,
+/// `varargs` calls `snprintf` and `vsnprintf` with doubles, integers, an
+/// `__int128` and a forwarded and copied `va_list`, and `floats` converts and
+/// compares in both formats. The statuses are those of GCC 14 on x86-64.
+#[test]
+fn floating_and_variadic_programs_end_as_gcc_14_ends_them() {
+    let floats = format!(
+        "{}{}",
+        include_str!("../../../tests/riscv64/programs/floats.c"),
+        include_str!("../../../tests/riscv64/programs/floats_extern.c")
+    );
+    run_programs(
+        "floating",
+        &[
+            (
+                "fenv",
+                &[],
+                include_str!("../../../tests/riscv64/programs/fenv.c"),
+                224,
+            ),
+            (
+                "varargs",
+                &[],
+                include_str!("../../../tests/riscv64/programs/varargs.c"),
+                234,
+            ),
+            ("floats", &[], &floats, 225),
+            (
+                // A main that calls one function that makes variadic calls.
+                "one_call",
+                &[],
+                "int printf(const char *, ...);\n\
+                 static void P(const char *n, unsigned long s, unsigned long a) { printf(\"%s %lu %lu\\n\", n, s, a); }\n\
+                 static void O(const char *n, unsigned long o) { printf(\" %s @%lu\\n\", n, o); }\n\
+                 static void t0(void) { P(\"r0\", 3, 1); O(\"m0\", 0); }\n\
+                 int main(void) { t0(); return 0; }\n",
+                0,
+            ),
+            (
+                "stack_floats",
+                &[],
+                "double many(double a, double b, double c, double d, double e, double f, double g, double h, double i, double j, float k, long l, float m) { return a + b + c + d + e + f + g + h + i + j + k + l + m; }\n\
+                 typedef struct { float a, b, c; } F3; typedef struct { double d; long l; } DL;\n\
+                 F3 mk(float x) { F3 r = { x, x + 1, x + 2 }; return r; }\n\
+                 double use(DL a, F3 b, DL c) { return a.d + a.l + b.a + b.b + b.c + c.d + c.l; }\n\
+                 int main(void) { F3 t = mk(1.5f); DL x = { 2.5, 3 }, y = { 4.5, 5 };\n\
+                   return many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.5f, 12, 13.5f) == 92.0 && use(x, t, y) == 22.5 ? 0 : 1; }\n",
+                0,
+            ),
+        ],
+    );
 }
 
 #[test]
