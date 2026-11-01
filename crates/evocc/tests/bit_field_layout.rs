@@ -273,7 +273,9 @@ const TRANSPORT: &str = "transport";
 /// that skips it), on the alignment of the record itself (`Wide`, which travels
 /// as a record of 8-byte members on AArch64 Linux, and `Mem16`, whose member
 /// makes it travel at 16) and on the stack slot of an HFA (`Quad`, which Apple
-/// clang places at an 8-byte slot).
+/// clang places at an 8-byte slot) and on a packed record of long doubles
+/// (`PkLd`, `PkLd2`), an HFA of binary128 members that GCC 14 and Clang 19 pass in
+/// vector registers and place at an 8-byte stack slot, as for any packed record.
 const TRANSPORT_H: &str = r#"#ifndef TRANSPORT_H
 #define TRANSPORT_H
 typedef struct { double d; int : 0; double e; } ZHfa;
@@ -285,6 +287,8 @@ typedef union __attribute__((aligned(16))) { double d[4]; } Quad;
 typedef struct { char c __attribute__((aligned(16))); float f; } Mem16;
 typedef int v2si __attribute__((vector_size(8)));
 typedef struct { v2si a; int : 0; } ZVec;
+typedef struct __attribute__((packed)) { long double m; } PkLd;
+typedef struct __attribute__((packed)) { long double m; long double n; } PkLd2;
 
 #define DIFF(value, expected, bit) ((unsigned long)((value) != (expected)) << (bit))
 #define LEAD 0x1111111111111111L
@@ -299,6 +303,8 @@ typedef struct { v2si a; int : 0; } ZVec;
 #define MK_Quad { { 1.5, 2.5, 3.5, 4.5 } }
 #define MK_Mem16 { 'x', 6.25f }
 #define MK_ZVec { { 11, 22 } }
+#define MK_PkLd { 1.5L }
+#define MK_PkLd2 { -2.25L, 7.5L }
 #define CK_ZHfa(r, at) (DIFF((r).d, 1.5, at) | DIFF((r).e, -2.5, (at) + 1))
 #define CK_ZOne(r, at) DIFF((r).f, 1.25f, at)
 #define CK_ZUni(r, at) DIFF((r).f, 3.5f, at)
@@ -309,11 +315,13 @@ typedef struct { v2si a; int : 0; } ZVec;
      DIFF((r).d[2], 3.5, (at) + 2) | DIFF((r).d[3], 4.5, (at) + 3))
 #define CK_Mem16(r, at) (DIFF((r).c, 'x', at) | DIFF((r).f, 6.25f, (at) + 1))
 #define CK_ZVec(r, at) (DIFF((r).a[0], 11, at) | DIFF((r).a[1], 22, (at) + 1))
+#define CK_PkLd(r, at) DIFF((r).m, 1.5L, at)
+#define CK_PkLd2(r, at) (DIFF((r).m, -2.25L, at) | DIFF((r).n, 7.5L, (at) + 1))
 
 #define EACH(X, ...) \
     X(ZHfa, __VA_ARGS__) X(ZOne, __VA_ARGS__) X(ZUni, __VA_ARGS__) \
     X(ZLead, __VA_ARGS__) X(Wide, __VA_ARGS__) X(Quad, __VA_ARGS__) X(Mem16, __VA_ARGS__) \
-    X(ZVec, __VA_ARGS__)
+    X(ZVec, __VA_ARGS__) X(PkLd, __VA_ARGS__) X(PkLd2, __VA_ARGS__)
 
 /* reg_: after one integer. int_: after eight integers and one more on the
  * stack, so the record starts at the second stack slot. fp_: the same with
@@ -416,8 +424,8 @@ int main(void)
 }
 "#;
 
-const TRANSPORT_RECORDS: [&str; 8] = [
-    "ZHfa", "ZOne", "ZUni", "ZLead", "Wide", "Quad", "Mem16", "ZVec",
+const TRANSPORT_RECORDS: [&str; 10] = [
+    "ZHfa", "ZOne", "ZUni", "ZLead", "Wide", "Quad", "Mem16", "ZVec", "PkLd", "PkLd2",
 ];
 
 /// A fresh directory with the unit and the driver of the ABI shape `stem`. It

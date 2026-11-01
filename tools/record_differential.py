@@ -313,8 +313,7 @@ def abi_records(seed, count, opts):
                 z = ("int z;", [("z", "1234", "int")])
             members.insert(0, z)
         union = rng.random() < 0.2
-        # EvoCC refuses a packed record that holds a long double on AArch64 Linux (E3101).
-        packed = rng.random() < 0.08 and not any("long double" in m[0] for m in members)
+        packed = rng.random() < 0.08
         attr = " __attribute__((packed))" if packed else ""
         if not attr and rng.random() < 0.05:
             attr = f" __attribute__((aligned({rng.choice([8, 16])})))"

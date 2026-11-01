@@ -469,7 +469,9 @@ impl RecordShape {
                 ) && (1..=4).contains(&f.count)
                     && matches!(f.abi_align, 8 | 16)
                     && (f.abi_align == 8 || self.align >= 16)
-                    && (f.kind != FloatKind::F128 || f.abi_align == 16)
+                    // A packed record of binary128 members has alignment below
+                    // 16 and transports at 8, as GCC 14 passes it.
+                    && (f.kind != FloatKind::F128 || f.abi_align == 16 || self.align < 16)
                     && self.size == u64::from(f.count) * float_layout(f.kind).size_bytes
             })
             && self.vector.is_none_or(|v| {
