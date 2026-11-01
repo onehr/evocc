@@ -225,6 +225,23 @@ impl<'a> FunctionLowerer<'a> {
         Ok(AccessLayout::new(layout.size_bytes, layout.align_bytes))
     }
 
+    /// The layout of a load or a store of a value of `ty`. A typedef can raise
+    /// the alignment of a scalar, but the access needs the alignment of the
+    /// scalar itself, and EvoIR refuses a guard that claims more.
+    pub(super) fn scalar_access_layout(
+        &self,
+        ty: TypeId,
+        span: SourceSpan,
+    ) -> Result<AccessLayout, LowerError> {
+        let mut layout = self.access_layout(ty, span)?;
+        let natural = self
+            .target
+            .abi_alignment_of(self.unit.types(), ty)
+            .map_err(|source| LowerError::Layout { ty, span, source })?;
+        layout.align_bytes = layout.align_bytes.min(natural);
+        Ok(layout)
+    }
+
     pub(super) fn place_access_layout(
         &self,
         place: &MemoryPlace<'_>,

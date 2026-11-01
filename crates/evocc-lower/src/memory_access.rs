@@ -335,7 +335,7 @@ impl<'a> FunctionLowerer<'a> {
         span: SourceSpan,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        let layout = self.access_layout(ty, span)?;
+        let layout = self.scalar_access_layout(ty, span)?;
         self.emit_memory_load_with_layout(address, ty, volatile, span, state, layout)
     }
 
@@ -416,7 +416,7 @@ impl<'a> FunctionLowerer<'a> {
         span: SourceSpan,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        let layout = self.access_layout(ty, span)?;
+        let layout = self.scalar_access_layout(ty, span)?;
         self.emit_memory_store_with_layout(address, value, layout, volatile, state)
     }
 

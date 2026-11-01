@@ -237,6 +237,29 @@ fn riscv64_unknown_linux_gnu_lays_out_bit_fields_as_gcc_14_and_clang_19() {
     check(RISCV64);
 }
 
+/// A typedef that raises the alignment of a scalar. GCC 14 and Clang 19 load
+/// and store through a pointer to it on every target.
+#[test]
+fn a_typedef_that_raises_the_alignment_of_a_scalar_loads_and_stores_on_every_target() {
+    let source = "typedef char tc16 __attribute__((aligned(16)));\n\
+                  typedef short ts8 __attribute__((aligned(8)));\n\
+                  typedef long long tl32 __attribute__((aligned(32)));\n\
+                  struct R { tc16 c; ts8 s; tl32 l; };\n\
+                  int load(tc16 *p, ts8 *q, tl32 *r) { return *p + *q + (int)*r; }\n\
+                  void store(tc16 *p, ts8 *q, tl32 *r) { *p = 1; *q = 2; *r = 3; }\n\
+                  int member(struct R *r) { r->c = 4; r->s += 5; return r->l; }\n\
+                  int element(tc16 *p) { return p[3]; }\n";
+    for triple in TRIPLES {
+        let target = format!("--target={triple}");
+        let output = run(&["--emit=asm", &target, "/dev/stdin"], source);
+        assert!(
+            output.status.success(),
+            "{triple}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 fn abi_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/riscv64/abi")
 }

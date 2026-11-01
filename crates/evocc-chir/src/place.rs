@@ -810,6 +810,12 @@ impl<'arena> MemoryPlace<'arena> {
         target: &TargetDataLayout,
     ) -> Option<evocc_types::TypeLayout> {
         let mut layout = target.layout_of(types, self.value_ty).ok()?;
+        // A typedef can raise the alignment of a scalar. The load or store of
+        // the scalar needs the alignment of the scalar itself, and EvoIR
+        // refuses a guard that claims more.
+        layout.align_bytes = layout
+            .align_bytes
+            .min(target.abi_alignment_of(types, self.value_ty).ok()?);
         for projection in &self.projections {
             if let PlaceProjection::Field(field) = projection {
                 let record = target.record_layout(types, field.tag()).ok()?;

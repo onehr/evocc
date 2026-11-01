@@ -16,9 +16,7 @@ The records carry bit-fields of every integer type, `_Bool` and enum bit-fields,
 records and arrays of records.
 
 The primary reference decides: Apple clang on Darwin, GCC 14 on Linux. Clang 19
-is listed, and it never decides. EvoCC refuses a load through a typedef that
-raises the alignment of a scalar (E3101), so the call records read such a member
-through its base type.
+is listed, and it never decides.
 """
 
 import argparse
@@ -260,43 +258,41 @@ def abi_member(rng, index, opts, earlier):
             t, v = "long double", "3.5L"
         else:
             t, v = rng.choice(scalars)
-        return f"{t} {name};", [(name, v, t, None)]
+        return f"{t} {name};", [(name, v, t)]
     if k < 0.46:
         t, v = rng.choice(floats)
         c = rng.randint(1, 4)
-        return f"{t} {name}[{c}];", [(f"{name}[{j}]", v, t, None) for j in range(c)]
+        return f"{t} {name}[{c}];", [(f"{name}[{j}]", v, t) for j in range(c)]
     if k < 0.54:
         t, v = rng.choice(floats)
         c = rng.randint(1, 3)
         inner = " ".join(f"{t} f{j};" for j in range(c))
-        return f"struct {{ {inner} }} {name};", [(f"{name}.f{j}", v, t, None) for j in range(c)]
+        return f"struct {{ {inner} }} {name};", [(f"{name}.f{j}", v, t) for j in range(c)]
     if k < 0.58:
-        # EvoCC refuses a load through a typedef that raises the alignment of a
-        # scalar (E3101), so the program reads such a member through its base type.
-        alias, base, _ = rng.choice(TYPEDEFS)
-        return f"{alias} {name};", [(name, "65", base, base)]
+        alias, _, _ = rng.choice(TYPEDEFS)
+        return f"{alias} {name};", [(name, "65", alias)]
     if k < 0.62:
         t = rng.choice(["char", "short", "int", "long long"])
-        return f"{alignas(rng, t)}{t} {name};", [(name, "65", t, None)]
+        return f"{alignas(rng, t)}{t} {name};", [(name, "65", t)]
     if k < 0.68:
         a = rng.choice(INTEGERS)
         keyword = rng.choice(["struct", "union"])
         attr = record_attribute(rng, [8, 16])
         inner = f"{a} f0 : {rng.randint(2, 8)}; char f1;"
-        return f"{keyword}{attr} {{ {inner} }} {name};", [(f"{name}.f0", "1", a, None)]
+        return f"{keyword}{attr} {{ {inner} }} {name};", [(f"{name}.f0", "1", a)]
     if k < 0.72 and earlier:
         keyword, tag, sets = rng.choice(earlier)
         c = rng.randint(1, 2)
-        paths = [(f"{name}[{j}].{p}", v, t, x) for j in range(c) for p, v, t, x in sets]
+        paths = [(f"{name}[{j}].{p}", v, t) for j in range(c) for p, v, t in sets]
         return f"{keyword} {tag} {name}[{c}];", paths
     if k < 0.82:
         t = rng.choice(INTEGERS)
-        return f"{t} {name} : {rng.randint(2, WIDTH[t])};", [(name, "1", t, None)]
+        return f"{t} {name} : {rng.randint(2, WIDTH[t])};", [(name, "1", t)]
     if k < 0.86:
         t, limit = rng.choice(ENUMS)
-        return f"{t} {name} : {rng.randint(2, min(limit, 8))};", [(name, "1", t, None)]
+        return f"{t} {name} : {rng.randint(2, min(limit, 8))};", [(name, "1", t)]
     if k < 0.88:
-        return f"_Bool {name} : 1;", [(name, "1", "_Bool", None)]
+        return f"_Bool {name} : 1;", [(name, "1", "_Bool")]
     if k < 0.95:
         return f"{rng.choice(['int', 'char', 'long long'])} : 0;", []
     return f"{rng.choice(['int', 'char', 'short'])} : {rng.randint(1, 8)};", []
@@ -312,9 +308,9 @@ def abi_records(seed, count, opts):
     for k in range(count):
         members = [abi_member(rng, i, opts, earlier) for i in range(rng.randint(1, 5))]
         if not any(sets for _, sets in members):
-            z = ("float z;", [("z", "1.5f", "float", None)])
+            z = ("float z;", [("z", "1.5f", "float")])
             if opts.int_only:
-                z = ("int z;", [("z", "1234", "int", None)])
+                z = ("int z;", [("z", "1234", "int")])
             members.insert(0, z)
         union = rng.random() < 0.2
         # EvoCC refuses a packed record that holds a long double on AArch64 Linux (E3101).
@@ -338,21 +334,16 @@ def abi_records(seed, count, opts):
     return records
 
 
-def member(var, path, through):
-    """The member `path` of `var`, read through the type `through` when it is given."""
-    return f"*({through} *)&{var}.{path}" if through else f"{var}.{path}"
-
-
 def abi_fill(r, var):
     out = [f"{r.ref} {var};", f"__builtin_memset(&{var},0,sizeof {var});"]
-    out += [f"{member(var, p, c)} = {v};" for p, v, _, c in r.sets]
+    out += [f"{var}.{p} = {v};" for p, v, _ in r.sets]
     return " ".join(out)
 
 
 def abi_check(r, var, tag):
     return " ".join(
-        f'if ({member(var, p, c)} != ({t})({v})) {{ printf("r{r.k} {tag} {p}\\n"); bad = 1; }}'
-        for p, v, t, c in r.sets
+        f'if ({var}.{p} != ({t})({v})) {{ printf("r{r.k} {tag} {p}\\n"); bad = 1; }}'
+        for p, v, t in r.sets
     )
 
 
