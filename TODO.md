@@ -1311,6 +1311,7 @@ plan, RED, flag, gates, one-page note, TODO update in the same commit.
 
 - [x] **D34 — Refuse an allocation that uses a reserved register** — `DONE`, P1. `2401598b`.
 - [x] **D35 — Lay out bit-fields on AArch64 as the reference compilers do** — `DONE`, P1. `6d5c0fc2`, `23c9c47a`.
+- [x] **D36 — Agree with the reference compilers on the layout and transport of random records** — `DONE`, P1. `893e84fb`, `7f94343f`.
 - [x] **N01 — Size-gap attribution census** — `DONE`. [History](docs/archive/todo-0.1.0.md#n01).
 - [x] **N02 — Pass framework, translation validation and pass telemetry** — `DONE`. [History](docs/archive/todo-0.1.0.md#n02).
 - [x] **N03 — Codegen improvements, bounded batch** — `DONE`. [History](docs/archive/todo-0.1.0.md#n03).
