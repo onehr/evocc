@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.8.0** | **Pinned ground truth**
+**Revision 3.9.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1525,7 +1525,7 @@ it ineligible as a region root or witness, so no rewrite can reach it.
 
 | Field | Description |
 |---|---|
-| `%ap` | A `ptr<AS>` to a **list object**, the lowering of one `__builtin_va_list` (10.1.18): 32 bytes on Linux, 8 on Darwin, alignment 8 on both targets (10.5). |
+| `%ap` | A `ptr<AS>` to a **list object**, the lowering of one `__builtin_va_list` (10.1.18): 32 bytes on AArch64 Linux, 24 on x86-64 Linux, 8 on Darwin, alignment 8 on all of them (10.5). |
 | `Type` | For `va_arg`: one of `bits<32>`, `bits<64>`, `bits<128>`, `f16`, `bf16`, `f64`, `f128`, `ptr<AS>`, `fnptr<Sig>` or a vector `vec<L, bits<N>>`, `vec<L, f32>` or `vec<L, f64>`, the promoted types of Section 3.10. A half format has no default argument promotion (C23 6.5.2.2), so it is one of them (3.13.6). |
 
 **Semantics.** A variadic function receives, besides its listed parameters,
@@ -1557,10 +1557,13 @@ interpreters may keep their own representation inside them.
 The module's selected target fixes this size; the allocation's remaining
 capacity must not determine it. This same layout bounds cursor access,
 complete copies and overlap checks, including adjacent list subobjects.
-`__builtin_va_list` is a 32-byte structure on Linux and an 8-byte pointer
-representation on Darwin. A `va_list` passed
+`__builtin_va_list` is a 32-byte structure on AArch64 Linux and an 8-byte
+pointer representation on Darwin. A `va_list` passed
 by value is a record parameter (10.1.3): the caller passes the address of a
-copy, and the callee's `%ap` is that address.
+copy, and the callee's `%ap` is that address. On x86-64 Linux it is the array
+`__va_list_tag[1]` of the psABI, 24 bytes at alignment 8. The array decays to a
+pointer to its tag, a parameter of the type is that pointer, and the callee's
+`%ap` is the list of the caller.
 
 **Effects and rewriting.** All three read and write `{All}` (Section 4.2):
 the list object is memory, and the anonymous arguments are state no other
@@ -2047,6 +2050,24 @@ conversions, nonzero initializers, scalar call arguments and results, and
 `va_arg`. The same refusal applies to translation-time value operations.
 Unevaluated operands and bodies that emission omits do not require value
 support. No x87 value is encoded as binary128.
+
+#### 3.13.8 x86-64 scalar floating model
+
+On x86-64 Linux, `f32` and `f64` operations are SSE2 operations. An arithmetic
+NaN is the first NaN operand, left before right, quieted with its sign and
+payload; invalid status follows a signaling NaN in either position. This is
+the first-source rule of the Intel SDM, not the signaling-first rule of 3.13.
+Invalid arithmetic without a NaN operand yields the negative quiet NaN, the
+real indefinite (`0xffc00000` and `0xfff8000000000000`). Tininess is detected
+after rounding, with underflow only for an inexact tiny result, as on RISC-V64.
+A format conversion quiets a NaN and transfers the highest payload bits and the
+sign. An explicit `fp.fma` is the hosted `fma` or `fmaf` of the C library, which
+computes `x * y + z` in SSE2 where an operand is a NaN: it takes the first NaN
+of the multiplicand, the multiplier and the addend, and a product of zero and
+infinity yields the indefinite also beside a NaN addend. The fenv library
+spells the rounding modes and the exception bits as glibc does on x86-64:
+`FE_DOWNWARD` is `0x400`, `FE_UPWARD` `0x800`, `FE_TOWARDZERO` `0xc00`, and the
+five exceptions are `0x01`, `0x04`, `0x08`, `0x10` and `0x20`.
 
 ## 4. Effect Model
 
@@ -4833,7 +4854,10 @@ members contribute `integer`; binary floating members contribute `sse`.
 `integer` wins over `sse`, which wins over `none`. Arrays classify each
 element; unions overlay all members; nested records retain member offsets.
 A bit-field contributes `integer` to each eightbyte containing its bits.
-Zero-width bit-fields and zero-sized members contribute no class.
+Zero-sized members contribute no class, and nor does a zero-width bit-field of
+a struct. An unnamed zero-width bit-field that is a member of a union makes the
+first eightbyte of the union `integer`, as GCC 14 does; Clang 19 gives it no
+class.
 An unaligned member is a scalar whose offset is not a multiple of its type's
 ABI alignment, without a typedef alignment adjustment. A bit-field imposes no
 check, and neither does the array, struct or union around a scalar: GCC 14
@@ -7298,9 +7322,9 @@ accepted on parameters and block-scope objects and has no effect beyond
 forbidding `&` on the object, which is `E2928` (`address-of-register-object`)
 at the `&`. `__builtin_va_list` is an object type that may
 be a member, an array element or a typedef target; it occupies
-32 bytes on Linux and 8 on Darwin, at alignment 8. A structure holding one
-pointer and one `va_list` is 40 bytes on Linux and 16 on Darwin, at alignment
-8. An element of an array of
+32 bytes on AArch64 Linux, 24 on x86-64 Linux and 8 on Darwin, at alignment 8.
+A structure holding one pointer and one `va_list` is 40 bytes on AArch64 Linux,
+32 on x86-64 Linux and 16 on Darwin, at alignment 8. An element of an array of
 `__uint128_t` or `__int128_t` is a modifiable lvalue like any element, and
 `*__builtin_va_arg(ap, T *)` is a modifiable lvalue of type `T`; both
 execute (Section 3.12, 10.1.3).
@@ -9110,6 +9134,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.9.0, 2026-11-01.** x86-64 floating point and variadic calls. Section 3.13.8 states the SSE2 model: the first NaN operand wins, the invalid result is the negative indefinite, tininess follows rounding, the hosted `fma` takes the first NaN of x, y and z, and the fenv library uses the glibc spelling of x86-64. `__builtin_va_list` is the 24-byte array `__va_list_tag[1]` on x86-64 Linux, and a parameter of the type is a pointer (3.12, 10.1.18). An unnamed zero-width bit-field of a union makes the first eightbyte of the union `integer` (9.3). No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.8.0, 2026-11-01.** Record layout and record transport agree with the reference compilers on random records, not on 30 chosen shapes only (10.1.3, 3.13). A bit-field with `aligned(N)` below the alignment of its type starts at a multiple of `N` bytes. A zero-width bit-field ignores `packed` and `#pragma pack` in the alignment of its record. `#pragma pack` places bit-fields as `packed` does, and `packed` no longer lowers their alignment there. A zero-width bit-field adds no member to an HFA in a struct on both AArch64 targets and in a union on `aarch64-apple-darwin`. On `aarch64-unknown-linux-gnu` a record that is no HFA travels at the alignment of its members, and the new mark `abi_align=8` records an `aligned(16)` record with less aligned members. On `aarch64-apple-darwin` an HFA on the stack aligns to one member. On `x86_64-unknown-linux-gnu` only a scalar member makes a record unaligned (10.1.3). The layout identity of each target changes; the AArch64 Linux digest is in Section 8.9. The grammar gains `abi_mark`. No registry, row of the Section 6.3 table or proved Core domain changes.
 

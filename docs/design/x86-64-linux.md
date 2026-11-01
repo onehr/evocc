@@ -186,7 +186,10 @@ bytes, or with an unaligned field, is MEMORY. Otherwise each eightbyte of the
 record gets the merge of its fields' classes: INTEGER wins over SSE, and a
 `long double` or `_Complex long double` member makes the record MEMORY. Arrays
 classify element by element; unions overlay their members; bit-fields use their
-declared type; GNU empty records are ignored.
+declared type; GNU empty records are ignored. **Measured (M3):** GCC 14 ignores
+an unnamed zero-width bit-field in a struct, and in a union it makes the first
+eightbyte of the union INTEGER (`union { float f; int : 0; }` travels in
+`%edi`). Clang 19 ignores it in both. EvoCC follows GCC 14.
 
 **All or nothing.** When the registers that an argument needs are not all free,
 the whole argument goes to the stack, and **later arguments still use the
@@ -369,7 +372,10 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
 - Scalar `f32`/`f64` use SSE2. `f128` and every vector form are refused.
 - **FMA**: baseline x86-64 has none. Lowering legalizes an explicit FMA to a call
   of `fma`/`fmaf` through the existing FP-helper calls (`bl.fixed_fp`,
-  `bl.strict_fp`). Emission never makes a call.
+  `bl.strict_fp`). Emission never makes a call. The software `fma` of glibc
+  computes `x * y + z` in SSE2 where an operand is a NaN, so the model takes
+  the first NaN of x, y and z, and a product of zero and infinity gives the
+  indefinite also beside a NaN addend.
 - **NaN and tininess.** SSE produces the negative default NaN
   (`0xfff8000000000000`, printed `-nan`; measured under QEMU) and detects
   tininess after rounding. AArch64 produces a positive default NaN and detects
@@ -378,7 +384,14 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   (`floating/environment.rs:159-190`). M3 parameterizes the model by target,
   and x86-64 skips that adjustment. The emitter keeps the left operand as the
   first source, so the x86 NaN priority (first source operand) is
-  deterministic.
+  deterministic. **Measured (M3):** `qemu-x86_64` 10.0.11 does not implement
+  that priority for SSE. It applies the x87 rule, the NaN of the larger
+  significand and a quiet NaN before a signaling one, in `qemu64`, `max` and
+  `Haswell`; Rosetta follows the SDM here and QEMU follows it for the
+  default NaN. The model follows the SDM, and the bit-exact lane has no row
+  with two NaN operands of different bits. The single-NaN cases, the default
+  NaN, the conversions, the flags and the tininess boundary agree with QEMU
+  bit by bit (`x86_64_floating.rs`, 22,320 rows).
 - **Environment check.** The fixed check requires MXCSR & `0xFFC0` ==
   `0x1F80`: every exception masked, round to nearest, no FZ, no DAZ. The strict
   check masks with `0x9FC0` (it admits any rounding mode). On failure the code
@@ -757,7 +770,7 @@ table in the first slice.
 | Apple `container` 1.2.2: `container run --rm --platform linux/amd64 --network none docker.io/library/debian@sha256:918311b7b6c4c6f68b232ba516584925f6c78ad82b6fd534b98979df6438e483 uname -m` | `x86_64`, 4.8 s; `--rosetta` is optional |
 | Active emulator | Rosetta (`/run/rosetta/rosetta` mapped; CPU `VirtualApple`; glibc reports x86-64-v3) |
 | Toolchain in Debian 13 amd64 | `gcc (Debian 14.2.0-19) 14.2.0`, GNU as 2.44, glibc 2.41; installing and probing took 22 s |
-| QEMU user mode | `qemu-x86_64` 7.2.22 (Debian 12 `qemu-user 1:7.2+dfsg-7+deb12u18+b3`) in an arm64 container |
+| QEMU user mode | `qemu-x86_64` 7.2.22 (Debian 12 `qemu-user 1:7.2+dfsg-7+deb12u18+b3`) in an arm64 container. M3 ran 10.0.11 (Debian 13) in `evo-riscv64-probe:20261028` |
 | Baseline ISA enforcement | `qemu-x86_64 -cpu qemu64` stops an AVX2 instruction with SIGILL (exit 132); `-cpu max` and Rosetta execute it |
 | NaN fidelity | runtime `0.0/0.0`: Rosetta `0x7ff8000000000000` (`nan`); QEMU `0xfff8000000000000` (`-nan`, the SSE default NaN). Rosetta is **not** an oracle for NaN signs |
 

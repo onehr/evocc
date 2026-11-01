@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.24.0** | **Pinned ground truth**
+**Revision 1.25.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -173,7 +173,7 @@ for a protected function. Leaf-frame omission has separate admission
 (Sections 6.9 and 6.13). The other variants are not validated for the kernel
 build merely because leaf-frame omission is permitted.
 
-### 1.5 x86-64 integer target
+### 1.5 x86-64 target
 
 `linux-x86_64` names the `x86_64-unknown-linux-gnu` ELF target. It uses the
 shared EvoMIR forms and their Section 4 semantics, not AArch64 encodings.
@@ -190,6 +190,15 @@ consecutive argument registers without even-register rounding. An
 argument that needs more registers than remain goes to the stack whole, and a
 later argument can still use a free register. Results use `%rax` and `%rdx`. A narrow integer uses the Section 6.2 extension rule.
 
+`float` and `double` travel in `%xmm0` to `%xmm7`, counted apart from the
+general registers, and a result in `%xmm0` and `%xmm1`. A record of one or two
+eightbytes takes, for each eightbyte, the next general register when its class
+is `integer` and the next SSE register when it is `sse`, all of them or, when a
+bank lacks a register, none: the record then goes to the stack whole, and a
+later argument still takes a free register. An `sse` eightbyte holds four
+bytes (a lone trailing `float`) or eight. A result takes `%rax`, `%rdx`,
+`%xmm0` and `%xmm1` in the order of its eightbytes, each bank counted apart.
+
 The prologue saves `%rbp` and sets it to `%rsp`, then reserves the frame.
 The frame size is a multiple of 16; `%rsp` is 16-byte aligned at each call.
 An over-aligned fixed frame rounds `%rsp` down after reserving the frame.
@@ -203,9 +212,11 @@ can hold an allocated ordinary value. Each expansion in
 reads. The allocation verifier must reject an operand assigned to a listed
 clobber and must remove the clobbered locations from its output state.
 
-An indirect call copies its target to `%r10` before writing zero to `%eax`.
-Each integer-only direct or indirect call writes zero to `%eax` before the
-call. Symbol addresses follow Section 8.4's binding rule: local addresses
+An indirect call copies its target to `%r10` before writing the count to
+`%eax`. Each direct or indirect call writes to `%eax`, before the call, the
+number of its arguments that travel in SSE registers; a variadic callee needs
+it as an upper bound, and any other callee ignores it. Symbol addresses
+follow Section 8.4's binding rule: local addresses
 use `lea symbol(%rip)`; indirect addresses use `mov symbol@GOTPCREL(%rip)`.
 Direct calls use `call symbol` for local binding and `call symbol@PLT`
 otherwise.
@@ -225,6 +236,60 @@ source is not in `%rcx`, `%rsi` or `%rdi`. `arg.incoming.address` is
 caller passes first and the callee returns in `%rax`. `ldp` and `stp` are two
 eight-byte moves at `offset` and `offset + 8`; a load into the base register
 goes last, and a base update is refused.
+
+#### Floating point
+
+`xmm0` to `xmm13` hold `f32` and `f64` values, `xmm14` is the emission scratch
+and `xmm15` the parallel-copy scratch. No SSE register survives a call, so
+the allocator spills a value that does. A spill, a move, a load and a store
+use `movss`, `movsd` and `movaps`; the zero constant is `xorps`. Each form is
+one SSE2 instruction or a short sequence, with the left operand as the first
+source, so that the NaN of an operation is the one that EvoIR 3.13.8 names. A
+destination that is the right operand is built in `xmm14`.
+
+| Form | Expansion |
+|---|---|
+| `fp.add`, `sub`, `mul`, `div` | `[movaps n, d]; addss`, `subss`, `mulss`, `divss` (`sd` for `f64`) `m, d` |
+| `fp.neg` | `xorps` with the sign mask, made in `xmm14` from `%r10` |
+| `fp.convert` | `cvtss2sd`, `cvtsd2ss` |
+| `fp.from_signed` | `cvtsi2ss`, `cvtsi2sd` from a 32- or 64-bit register |
+| `fp.from_unsigned` | zero-extend 32 bits and convert as 64; a 64-bit source with its top bit set halves with a sticky bit in `%rax`, converts and doubles |
+| `fp.to_bits`, `from_bits` | `movd`, `movq` between a general and an SSE register |
+| `fp.oeq`, `une` | `ucomis`; `sete`, `setnp` and `and`, or `setne`, `setp` and `or` |
+| `fp.olt`, `ole`, `ogt`, `oge` | `comis` of the swapped operands; `seta`, `setae` |
+| `fp.quiet_olt`, ... | the same with `ucomis` |
+| `fp.to_signed`, `to_unsigned` | the NaN test on the bits, two quiet compares with the bounds, then `cvtts2si`; zero where the range test fails |
+| `fp.to_int_defined` | the same tests, which raise no flag |
+| `fp.fma` | a call of `fma` or `fmaf`, made by lowering as a `bl.fixed_fp` or `bl.strict_fp` |
+
+`comis` signals INVALID for any NaN, `ucomis` for a signaling NaN only. The
+range test of a conversion to an integer compares with `ucomis` after the NaN
+test on the bits, and the invalid status of a strict conversion comes from
+`0 / 0` in `xmm14`. A 64-bit unsigned conversion from `2^63` on shifts the
+significand into place. The registers that an expansion writes besides its
+destination are `%r10`, `xmm14` and, for a conversion to an integer, its
+destination.
+
+An operation of the fixed profile requires MXCSR & `0xffc0` to equal `0x1f80`:
+every exception masked, round to nearest, no flush to zero and no denormals
+as zero. A strict operation requires MXCSR & `0x9fc0` to equal `0x1f80`, which
+admits the four rounding modes. The check is `stmxcsr -4(%rsp); movl -4(%rsp),
+%r10d; andl mask, %r10d; cmpl $0x1f80, %r10d; je ok; ud1l 3064(%eax), %eax`,
+placed where the analysis of Section 2.6 puts it. The code never writes MXCSR.
+
+#### Variadic functions
+
+A variadic callee stores `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8` and `%r9` and
+then `%xmm0` to `%xmm7` in a register save area of 176 bytes, 16-byte aligned,
+in its prologue; it does not test `%al`. `va_start` sets `gp_offset` to eight
+bytes for each general register of the named arguments, `fp_offset` to 48
+plus 16 bytes for each SSE register of the named arguments,
+`overflow_arg_area` to the first anonymous stack slot and `reg_save_area` to
+the save area. `va_arg` reads a scalar from the save area when its offset is at
+most 40 for a general register, 32 for an `__int128` and 160 for an SSE
+register, and from the overflow area otherwise, aligned to 8 or, for an
+`__int128`, to 16. A record needs all its eightbytes in the save area and
+otherwise comes whole from the overflow area, aligned to its alignment.
 
 #### Atomics, frames and symbols
 
@@ -283,14 +348,15 @@ The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
 
 #### Limits
 
-This target admits fixed integer and pointer signatures, integer operations,
-scalar loads and stores, register pairs, fixed and dynamic frame objects,
-spills, branches, calls, records that SysV passes in general registers or in
-memory, globals, block addresses, `mem.copy`, atomics of one to eight bytes,
-operand-free inline assembly and symbol metadata.
-It refuses more than two integer results, TLS, variadic functions,
-floating-point values, vectors, inline assembly operands and optional backend
-variants. Unsupported symbol metadata is refused rather than dropped. The checked
+This target admits signatures of integers, pointers, `float` and `double`,
+variadic functions, integer and SSE2 scalar operations, scalar loads and
+stores, register pairs, fixed and dynamic frame objects, spills, branches,
+calls, records that SysV passes in registers or in memory, globals, block
+addresses, `mem.copy`, atomics of one to eight bytes, operand-free inline
+assembly and symbol metadata.
+It refuses more than two integer or two SSE results, TLS, binary128, the half
+formats, x87 values, vectors, complex multiplication and division, inline
+assembly operands and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -2227,6 +2293,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.25.0, 2026-11-01.** The x86-64 target emits `float` and `double` operations in SSE2, passes `sse` eightbytes of records in SSE registers, checks MXCSR as the fixed and the strict profile require, calls the hosted `fma` for an explicit fused operation, and supports variadic functions with a register save area and the `va_list` of the psABI (Section 1.5). No AArch64 rule or emitted byte changes.
 
 **Revision 1.24.0, 2026-11-01.** Under Linux a record of at most 16 bytes rounds to an even register pair or a 16-byte stack slot by the alignment of its members, and `abi_align=8` in its mark lowers an object alignment of 16 (6.4). Under the Apple convention an HFA or HVA on the stack aligns to one member, as Apple clang passes it (6.6). No other AArch64 rule or emitted byte changes.
 
