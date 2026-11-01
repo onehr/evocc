@@ -333,7 +333,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         matches!(
             self.types.get(ty).map(|ty| &ty.kind),
             Some(TypeKind::BuiltinVaList)
-        )
+        ) || self.is_array_va_list(ty)
     }
 
     pub(super) fn offsetof_field(&self, record_ty: TypeId, name: &str) -> Option<(u64, TypeId)> {

@@ -37,6 +37,7 @@ mod symbols;
 #[cfg(test)]
 mod tests;
 mod tgmath;
+mod va_list;
 mod vector;
 
 use builtin_profiles::*;
@@ -626,6 +627,8 @@ struct AvailabilityFrame {
 
 pub struct Parser<'src, 'arena> {
     target_layout: TargetDataLayout,
+    /// `struct __va_list_tag`, once a target with an array `va_list` named it.
+    va_list_tag: Option<TagId>,
     general_registers_only: bool,
     /// The macOS deployment target of `aarch64-apple-darwin`. It gives the
     /// availability, `unavailable` and `weak_import` attributes their

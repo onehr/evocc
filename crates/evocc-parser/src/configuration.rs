@@ -71,6 +71,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             diagnostics: lexical_diagnostic.into_iter().collect(),
             arena: None,
             target_layout: TargetDataLayout::aarch64_unknown_linux_gnu(),
+            va_list_tag: None,
             availability_target: None,
             symbol_availability: HashMap::new(),
             tag_availability: HashMap::new(),

@@ -389,6 +389,10 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             Param::ConstChars => pointer(self, TypeKind::Int(IntRank::Char), true),
             Param::Size => self.intern(TypeKind::Int(IntRank::ULong), Qualifiers::default()),
             Param::Int => self.intern(TypeKind::Int(IntRank::Int), Qualifiers::default()),
+            Param::VaList if self.va_list_is_array() => {
+                let kind = self.va_list_pointer_kind();
+                self.intern(kind, Qualifiers::default())
+            }
             Param::VaList => self.intern(TypeKind::BuiltinVaList, Qualifiers::default()),
         }
     }

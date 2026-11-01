@@ -358,7 +358,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         {
             Some(target.kind(&mut self.types))
         } else {
-            resolve_builtin_type(&words)
+            resolve_builtin_type(&words).map(|kind| self.va_list_kind(kind))
         };
         let Some(kind) = resolved else {
             self.report(
