@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.9.0** | **Pinned ground truth**",
     "spec_sha256": "24ff1297e097440c044230cf9ccd680fe5cb4b5dac66ae576cc444a195d2ab76",
-    "lean_commit": "bd31621f0e63f6d2134c5dc19f9440e19367cc15",
+    "lean_commit": "c41ff1347653cbdd437d663864a254ed2b24014d",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
