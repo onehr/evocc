@@ -124,9 +124,16 @@ impl SysvClassifier<'_> {
                     return Err(LayoutError::IncompleteTag(*tag));
                 };
                 let record = self.target.record_layout(self.types, *tag)?;
+                let union = matches!(kind, TypeKind::Union(_));
                 for (field, placed) in fields.iter().zip(&record.fields) {
                     if let Some(bits) = placed.bit_field {
                         if bits.width_bits == 0 {
+                            // GCC 14 ignores an unnamed zero-width bit-field in
+                            // a struct. In a union it makes the first eightbyte
+                            // of the union INTEGER, which Clang 19 does not.
+                            if union && !self.merge(offset, 1, SysvClass::Integer) {
+                                return Ok(false);
+                            }
                             continue;
                         }
                         let bit = u64::from(bits.bit_offset);

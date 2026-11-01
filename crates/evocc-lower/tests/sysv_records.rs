@@ -77,6 +77,26 @@ fn record_marks_keep_eightbyte_classes_padding_and_memory() {
         ),
         ("struct { long a; char tail[]; }", 8, 8, "integer"),
         ("struct { double a; unsigned :0; }", 8, 8, "sse"),
+        // GCC 14 ignores an unnamed zero-width bit-field in a struct. In a
+        // union it makes the first eightbyte of the union INTEGER; Clang 19
+        // ignores it there too.
+        ("struct { float a; int :0; }", 4, 4, "sse"),
+        ("union { float a; int :0; }", 4, 4, "integer"),
+        ("union { double a; int :0; }", 8, 8, "integer"),
+        ("union { double a[2]; long long :0; }", 16, 8, "integer.sse"),
+        ("union { float a[3]; char :0; }", 12, 4, "integer.sse"),
+        (
+            "struct { double a; union { float f; int :0; } u; }",
+            16,
+            8,
+            "sse.integer",
+        ),
+        (
+            "struct { union { float f; int :0; } u; float g; }",
+            8,
+            4,
+            "integer",
+        ),
         (
             "struct __attribute__((packed)) { char a; unsigned b:3; }",
             2,
