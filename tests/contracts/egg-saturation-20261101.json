@@ -1,0 +1,310 @@
+{
+  "schema": "evocc-egg-saturation-v1",
+  "date": "2026-11-01",
+  "question": "After the current producer finishes a translation unit, how much can a saturating search still remove?",
+  "compiler_commit": "abc04cb6047e5544a99a00fe91c1a2531efb7de2",
+  "tool": {
+    "search": "egg 0.11.0, feature deterministic",
+    "commit": "27b0b471d9b9ff4736445eae169a0c0ec68f86bb",
+    "scratch_driver_commit": "c0a76d45222fe356e66fc2fe8e205dd5a339ccca"
+  },
+  "target": "aarch64-unknown-linux-gnu",
+  "flags": "-O2 -fPIC --ub-checks=checked, the ladder flags of each unit",
+  "input": "the EvoIR of each unit after -Oeq-scalar",
+  "cost": "Replacing a root frees it and each witness whose every use is by a freed value. The original cost is the number of non-constant operations that it frees. A replacement costs one for each derived operation and for each freed witness that it keeps. Savings in one block do not overlap.",
+  "configurations": {
+    "L1": "p0.scalar.v4 rows, today's admission",
+    "L2": "rows and 46 candidate rules, today's admission, left-side limit on",
+    "L3": "rows and candidates, today's admission, left-side limit off",
+    "O1": "rows, open admission",
+    "O2": "rows and candidates, open admission, left-side limit on",
+    "O3": "rows and candidates, open admission, left-side limit off"
+  },
+  "limits": [
+    "The candidate rules have an exhaustive test at widths 1 to 6 and no Lean theorem.",
+    "The open admission treats the results of loads and calls and poison as ordinary seeds. It cannot be certified.",
+    "Bytes come from a driver path that bypasses the checker. They measure size and prove nothing.",
+    "One execution check only: cJSON on aarch64-apple-darwin, 27 inputs, equal output.",
+    "A region that reaches an iteration or node limit gives a lower bound."
+  ],
+  "units": {
+    "cjson": {
+      "pure_ops": 584,
+      "regions_today": 84,
+      "regions_open": 584,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L3": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O1": {
+        "roots": 17,
+        "removed": 18
+      },
+      "O2": {
+        "roots": 20,
+        "removed": 22
+      },
+      "O3": {
+        "roots": 20,
+        "removed": 22
+      },
+      "text_bytes": {
+        "no_eqsat": 26484,
+        "current_producer": 26484,
+        "L1": 26484,
+        "L3": 26484,
+        "O1": 26416,
+        "O3": 26424
+      }
+    },
+    "p0": {
+      "pure_ops": 5,
+      "regions_today": 4,
+      "regions_open": 5,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L3": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O3": {
+        "roots": 0,
+        "removed": 0
+      },
+      "text_bytes": {
+        "no_eqsat": 124,
+        "current_producer": 124,
+        "L1": 124,
+        "L3": 124,
+        "O1": 124,
+        "O3": 124
+      }
+    },
+    "zlib-deflate": {
+      "pure_ops": 1144,
+      "regions_today": 106,
+      "regions_open": 1144,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 1,
+        "removed": 1
+      },
+      "L3": {
+        "roots": 1,
+        "removed": 1
+      },
+      "O1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O2": {
+        "roots": 8,
+        "removed": 10
+      },
+      "O3": {
+        "roots": 8,
+        "removed": 10
+      },
+      "text_bytes": {
+        "no_eqsat": 25924,
+        "current_producer": 25912,
+        "L1": 25912,
+        "L3": 25908,
+        "O1": 25912,
+        "O3": 25896
+      }
+    },
+    "zlib-inflate": {
+      "pure_ops": 789,
+      "regions_today": 33,
+      "regions_open": 789,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L3": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O3": {
+        "roots": 1,
+        "removed": 2
+      },
+      "text_bytes": {
+        "no_eqsat": 20080,
+        "current_producer": 20080,
+        "L1": 20080,
+        "L3": 20080,
+        "O1": 20080,
+        "O3": 20080
+      }
+    },
+    "zstd-compress": {
+      "pure_ops": 3271,
+      "regions_today": 793,
+      "regions_open": 3271,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 2,
+        "removed": 2
+      },
+      "L3": {
+        "roots": 2,
+        "removed": 2
+      },
+      "O1": {
+        "roots": 10,
+        "removed": 11
+      },
+      "O2": {
+        "roots": 36,
+        "removed": 49
+      },
+      "O3": {
+        "roots": 36,
+        "removed": 50
+      },
+      "text_bytes": {
+        "no_eqsat": 109944,
+        "current_producer": 109888,
+        "L1": 109888,
+        "L3": 109880,
+        "O1": 109844,
+        "O3": 109780
+      }
+    },
+    "zstd-decompress": {
+      "pure_ops": 808,
+      "regions_today": 122,
+      "regions_open": 808,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L3": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "O2": {
+        "roots": 1,
+        "removed": 1
+      },
+      "O3": {
+        "roots": 1,
+        "removed": 1
+      },
+      "text_bytes": {
+        "no_eqsat": 31252,
+        "current_producer": 31252,
+        "L1": 31252,
+        "L3": 31252,
+        "O1": 31252,
+        "O3": 31252
+      }
+    },
+    "lua-32-files": {
+      "pure_ops": 13471,
+      "regions_today": 1125,
+      "regions_open": 13471,
+      "L1": {
+        "roots": 0,
+        "removed": 0
+      },
+      "L2": {
+        "roots": 31,
+        "removed": 80
+      },
+      "L3": {
+        "roots": 32,
+        "removed": 81
+      },
+      "O1": {
+        "roots": 139,
+        "removed": 153
+      },
+      "O2": {
+        "roots": 541,
+        "removed": 1203
+      },
+      "O3": {
+        "roots": 542,
+        "removed": 1205
+      },
+      "text_bytes": {
+        "no_eqsat": 1172924,
+        "current_producer": 1172752,
+        "L3": 1172580,
+        "O1": 1171952,
+        "O3": 1169776
+      }
+    }
+  },
+  "totals": {
+    "text_bytes_no_eqsat": 1386732,
+    "text_bytes_current_producer": 1386492,
+    "saved_by_current_producer": 240,
+    "further_saved": {
+      "L3": 184,
+      "O1": 912,
+      "O3": 3160,
+      "L1": 0
+    },
+    "pure_operations": 20072,
+    "removed": {
+      "L1": 0,
+      "L2": 83,
+      "L3": 84,
+      "O1": 182,
+      "O2": 1285,
+      "O3": 1290
+    }
+  }
+}
