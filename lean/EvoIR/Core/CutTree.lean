@@ -97,12 +97,31 @@ theorem CutTree.normalize_checks_sound {Γ : Var → Nat} {α : Type} (σ : Subs
     · exact first seen passed
     · exact second seen passed
 
+/-- A conversion has more than one spelling. The guards and the branches of the
+source and of the target are compared after `Term.normalizeCasts`. -/
+def CutTree.normalizeCasts {Γ : Var → Nat} {α : Type} : CutTree Γ α → CutTree Γ α
+  | .leaf value => .leaf value
+  | .checked guard next =>
+    .checked ⟨guard.reason, guard.condition.normalizeCasts⟩ next.normalizeCasts
+  | .branch condition yes no =>
+    .branch condition.normalizeCasts yes.normalizeCasts no.normalizeCasts
+
+theorem CutTree.normalize_casts_sound {Γ : Var → Nat} {α : Type}
+    (σ : Subst Γ) (tree : CutTree Γ α) : tree.normalizeCasts.eval σ = tree.eval σ := by
+  induction tree with
+  | leaf value => rfl
+  | checked guard next ih =>
+    simp only [normalizeCasts, eval, guards, Term.normalize_casts_sound, ih]
+  | branch condition yes no first second =>
+    simp only [normalizeCasts, eval, Term.normalize_casts_sound, first, second]
+
 def CutTree.normalizeTrace {Γ : Var → Nat} {α : Type} (tree : CutTree Γ α) : CutTree Γ α :=
-  (tree.normalizeChecks []).normalizeBranches
+  (tree.normalizeCasts.normalizeChecks []).normalizeBranches
 
 theorem CutTree.normalize_trace_sound {Γ : Var → Nat} {α : Type}
     (σ : Subst Γ) (tree : CutTree Γ α) : tree.normalizeTrace.eval σ = tree.eval σ := by
-  rw [normalizeTrace, normalize_branches_sound, normalize_checks_sound σ tree [] (by simp)]
+  rw [normalizeTrace, normalize_branches_sound, normalize_checks_sound σ _ [] (by simp),
+    normalize_casts_sound]
 
 /-- The checker must establish the leaf relation independently. Matching a
 branch shape or observing the same diagnostic on a few inputs is insufficient. -/

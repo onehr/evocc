@@ -12,21 +12,34 @@ mod proof_support;
 use proof_support::*;
 
 fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
+    accept_with(source, extra, false)
+}
+
+/// With `kept_extension`, the program has a sign extension of a block parameter.
+/// The proof path keeps it and the ordinary compiler replaces it with a move.
+fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch, String) {
     let directory = new_directory();
     let output = run_proof(&directory, &lean_checker(), extra, source, &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains(SCOPE));
 
-    // The proof mode changes no byte of the assembly.
+    // The proof mode changes no byte of the assembly, except for the sign extension
+    // of a block parameter, which the checker has no range fact to remove.
     let ordinary = evocc(&["--emit=asm", "-O0", "-fno-builtin"], source, &[]);
     assert!(ordinary.status.success());
-    assert_eq!(output.stdout, ordinary.stdout);
+    let published = String::from_utf8(output.stdout.clone()).unwrap();
+    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
+    if kept_extension {
+        assert!(published.contains("sxtw") && !ordinary.contains("sxtw"));
+        assert_eq!(published.lines().count(), ordinary.lines().count());
+    } else {
+        assert_eq!(published, ordinary);
+    }
     assert_eq!(
         std::fs::read(directory.join("output.s")).unwrap(),
-        ordinary.stdout
+        output.stdout
     );
-    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
     assert!(!ordinary.contains("CHECKED") && !ordinary.to_lowercase().contains("verified"));
 
     let record = std::fs::read_to_string(directory.join("record.json")).unwrap();
@@ -46,7 +59,7 @@ fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
     assert!(!record.contains("rewrite_checker"));
     assert_chain(&directory, &record, &[("evoir.evo", "evoir.evo")]);
     for digest in [
-        evocc_proof::sha256_hex(&ordinary.into_bytes()),
+        evocc_proof::sha256_hex(&published.into_bytes()),
         evocc_proof::sha256_hex(&std::fs::read(lean_checker()).unwrap()),
         evocc_proof::sha256_hex(&std::fs::read(source).unwrap()),
     ] {
@@ -294,13 +307,17 @@ fn a_changed_generated_proposal_is_rejected() {
 
 /// Accept `text` with every function of it as an entry.
 fn accept_text(text: &str, entries: &[&str]) -> (Scratch, String) {
+    accept_text_with(text, entries, false)
+}
+
+fn accept_text_with(text: &str, entries: &[&str], kept_extension: bool) -> (Scratch, String) {
     let source = source_file(text);
     let arguments: Vec<String> = entries
         .iter()
         .map(|e| format!("--core-entry={e}"))
         .collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let (directory, record) = accept(&source, &arguments);
+    let (directory, record) = accept_with(&source, &arguments, kept_extension);
     for entry in entries {
         assert!(record.contains(&format!("entry={entry} ")), "{record}");
     }
@@ -440,6 +457,51 @@ fn a_narrowing_move_may_follow_a_renaming_move() {
     accept_text(
         "long f(long long p0, int p1)\n{\n    int acc = (p1 < p1);\n    int extra = p0;\n    return acc + extra;\n}\n",
         &["f"],
+    );
+}
+
+/// The comparison is an `int` that the loop adds to a 64-bit counter. The
+/// source widens it with a sign extension and EvoIR with a zero extension, in the
+/// next state of the loop and in its test.
+#[test]
+fn a_comparison_may_widen_to_a_64_bit_type_in_a_loop() {
+    accept_text(
+        "long f(long n)\n{\n    long c = 0;\n    for (long i = 0; i < n; i = i + 1)\n        c = c + (i < 3);\n    return c;\n}\n",
+        &["f"],
+    );
+    accept_text(
+        "long g(long n)\n{\n    long i = 0;\n    while ((i < 3) + 0L < n)\n        i = i + 1;\n    return i;\n}\n",
+        &["g"],
+    );
+}
+
+/// The selector keeps the sign extension of a join of two constants on the
+/// proof path, so the checker sees the extension that the source has. The ordinary
+/// compiler replaces it with a move.
+#[test]
+fn a_conditional_of_constants_may_widen() {
+    accept_text_with("long f(int a) { return a ? 1 : 0; }\n", &["f"], true);
+    accept_text_with(
+        "long g(int a, int b) { long r = (a < b) ? 1 : 0; return r; }\n",
+        &["g"],
+        true,
+    );
+}
+
+/// The selector swaps the constants of `1 ^ 0` into an immediate.
+#[test]
+fn a_commutative_operation_of_two_constants_is_selected() {
+    accept_text("int f(int a) { return a + (1 ^ 0); }\n", &["f"]);
+}
+
+/// The guard of the product reads the shifted operand. The machine masks the
+/// count of the shift and EvoIR keeps its width.
+#[test]
+fn a_signed_product_may_have_a_shifted_operand() {
+    accept_text("int f(int a, int b) { return a * (b >> 7); }\n", &["f"]);
+    accept_text(
+        "long g(long a, long b) { return (a >> 3) * (b >> 7); }\n",
+        &["g"],
     );
 }
 

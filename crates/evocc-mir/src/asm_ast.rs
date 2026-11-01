@@ -11,6 +11,7 @@
 //! it. Export is not proof admission: the Lean print check and the Lean
 //! checker decide.
 
+use std::cell::Cell;
 use std::fmt::Write as _;
 
 use evocc_evoir::{GlobalVisibility, Linkage, Module};
@@ -24,6 +25,45 @@ use crate::{
 
 pub type Result<T> = std::result::Result<T, String>;
 
+thread_local! {
+    static EXACT_JOINS: Cell<bool> = const { Cell::new(false) };
+}
+
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        EXACT_JOINS.set(self.0);
+    }
+}
+
+/// Whether this thread lowers for the proof path.
+pub(crate) fn exact_joins() -> bool {
+    EXACT_JOINS.get()
+}
+
+/// Run `body` as the lowering of the proof path (`--proof-required`): the sign
+/// extension of a block parameter stays. The checker has no range fact for a
+/// block parameter, so it cannot show that the extension of a join of small
+/// constants is a plain move. The ordinary path, outside this call, is unchanged.
+/// The SSA, the assembly AST and the published text must all come from calls of
+/// this function.
+pub fn with_exact_joins<T>(body: impl FnOnce() -> T) -> T {
+    let _restore = Restore(EXACT_JOINS.replace(true));
+    body()
+}
+
+/// The SSA lowering of the proof path with the checked UB profile.
+pub fn lower_module_for_proof(
+    target: crate::Target,
+    module: &Module,
+    external: &dyn Fn(&str) -> bool,
+) -> std::result::Result<crate::MModule, Vec<crate::Refusal>> {
+    with_exact_joins(|| {
+        crate::lower_module_for_profile(target, module, external, crate::UbCheckProfile::Checked)
+    })
+}
+
 /// Export the assembly AST with the frame hints, and the assembly text, of one
 /// checked Linux AArch64 compilation with default options. The text is the
 /// text that `compile_module_with_options` writes. The function refuses a
@@ -35,6 +75,10 @@ pub fn export_core_asm(module: &Module) -> Result<(String, String)> {
 
 /// Keep the same explicit callable roots as the proof-required native path.
 pub fn export_core_asm_with_entries(module: &Module, entries: &[&str]) -> Result<(String, String)> {
+    with_exact_joins(|| export_core_asm_of_proof_path(module, entries))
+}
+
+fn export_core_asm_of_proof_path(module: &Module, entries: &[&str]) -> Result<(String, String)> {
     if !module.globals.is_empty()
         || !module.aliases.is_empty()
         || !module.assembly.is_empty()

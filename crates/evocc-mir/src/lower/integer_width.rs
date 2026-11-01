@@ -4,7 +4,10 @@
 //! values and unhandled definitions start at their full register width. A join
 //! takes the maximum of every incoming width. Iteration can only decrease widths;
 //! each register changes at most 64 times, including in cyclic control flow.
-use std::collections::{BTreeMap, VecDeque};
+//!
+//! The proof path keeps the sign extension of a block parameter
+//! (`crate::asm_ast::with_exact_joins`).
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::{inst_defs, inst_uses, term_edges, BinOp, ExtOp, MBlock, MInst, RegClass, VReg};
 
@@ -118,14 +121,29 @@ fn facts(blocks: &[MBlock]) -> BTreeMap<VReg, u16> {
     known
 }
 
+/// The block parameters of every block but the entry block.
+fn joins(blocks: &[MBlock]) -> BTreeSet<VReg> {
+    blocks
+        .iter()
+        .skip(1)
+        .flat_map(|block| block.args.iter().copied())
+        .collect()
+}
+
 pub(super) fn select(blocks: &mut [MBlock]) {
     let known = facts(blocks);
+    let kept = if crate::asm_ast::exact_joins() {
+        joins(blocks)
+    } else {
+        BTreeSet::new()
+    };
     let bound = |reg: VReg| known.get(&reg).copied().unwrap_or_else(|| width(reg));
     for inst in blocks.iter_mut().flat_map(|block| &mut block.insts) {
         let copy = match inst {
             MInst::Extend { op, dst, src } => {
                 let (bits, signed) = extension(*op);
-                (bound(*src) <= bits - u16::from(signed)).then_some((*dst, *src))
+                let stays = signed && kept.contains(src);
+                (!stays && bound(*src) <= bits - u16::from(signed)).then_some((*dst, *src))
             }
             MInst::BinaryImm {
                 op: BinOp::And,

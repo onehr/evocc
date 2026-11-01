@@ -478,7 +478,10 @@ pub(crate) fn run(
         Err(refusal) => return refuse(refusal),
     };
     artifacts.extend(generated_proposals(options, proof, unit, locations));
-    let assembly = match crate::assemble(options, module, resolved, pp) {
+    // The text comes from the lowering of the proof path, like the SSA.
+    let assembly = match evocc_mir::asm_ast::with_exact_joins(|| {
+        crate::assemble(options, module, resolved, pp)
+    }) {
         Ok(assembly) => assembly,
         Err(code) => return code,
     };
@@ -622,17 +625,16 @@ fn export(
     }
 
     // The same lowering and SSA removal as the ordinary backend, which
-    // `admit` restricts to checked guards and no backend variant.
-    let ssa = evocc_mir::lower_module_for_profile(
-        evocc_mir::Target::Linux,
-        module,
-        &|name| !emitted.contains(name),
-        evocc_mir::UbCheckProfile::Checked,
-    )
-    .map_err(|refusals| {
-        let codes = refusals.iter().map(|r| r.code).collect::<Vec<_>>();
-        unsupported(format!("EvoMIR lowering refused: {}", codes.join(",")))
-    })?;
+    // `admit` restricts to checked guards and no backend variant, except that a
+    // block parameter keeps its sign extension.
+    let ssa =
+        evocc_mir::asm_ast::lower_module_for_proof(evocc_mir::Target::Linux, module, &|name| {
+            !emitted.contains(name)
+        })
+        .map_err(|refusals| {
+            let codes = refusals.iter().map(|r| r.code).collect::<Vec<_>>();
+            unsupported(format!("EvoMIR lowering refused: {}", codes.join(",")))
+        })?;
     let mut post = ssa.clone();
     for function in &mut post.functions {
         *function = evocc_mir::regalloc::checked_out_of_ssa(function, true)

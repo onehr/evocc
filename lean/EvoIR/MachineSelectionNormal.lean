@@ -72,19 +72,25 @@ theorem swap_binary_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (op : Bin
 /-- The selection puts an immediate second, so it commutes the operands of an
 operation that allows it. Terms that differ only in that order are equal. -/
 def orderedBinary {Γ : Var → Nat} {n : Nat} (op : BinOp) (left right : Term Γ n) : Term Γ n :=
-  if commutative op && isConstant left && !isConstant right then simplifyBinary op right left
-  else simplifyBinary op left right
+  match left, right with
+  -- The selection may swap two constants, so the operation of two constants has its value.
+  | .const _ a, .const _ b => .const n (denoteOp (.bin op n) (a, b))
+  | _, _ =>
+    if commutative op && isConstant left && !isConstant right then simplifyBinary op right left
+    else simplifyBinary op left right
 
 theorem ordered_binary_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat}
     (op : BinOp) (left right : Term Γ n) :
     denoteTerm σ (orderedBinary op left right) = denoteTerm σ (.bin op left right) := by
   unfold orderedBinary
   split
-  · rename_i h
-    simp only [Bool.and_eq_true] at h
-    rw [simplify_binary_sound]
-    exact swap_binary_sound σ op h.1.1 _ _
-  · exact simplify_binary_sound σ op left right
+  · rfl
+  · split
+    · rename_i h
+      simp only [Bool.and_eq_true] at h
+      rw [simplify_binary_sound]
+      exact swap_binary_sound σ op h.1.1 _ _
+    · exact simplify_binary_sound σ op left right
 
 def symmetric : CmpOp → Bool
   | .eq | .ne => true
@@ -110,12 +116,34 @@ theorem ordered_compare_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat}
     all_goals simp [symmetric] at h
   · rfl
 
+/-- The machine masks the count of a shift to five or six bits, and EvoIR decodes
+it at its own width. A constant count has the same value at every width, so the
+terms of the two sides take one width for it. -/
+def wideCount {Γ : Var → Nat} {n m : Nat} (op : ShOp) (a : Term Γ n) (count : Term Γ m) :
+    Term Γ n :=
+  match count with
+  | .const _ c =>
+    if c.toNat < 2^64 then .shift op a (.const 64 (BitVec.ofNat 64 c.toNat))
+    else .shift op a count
+  | _ => .shift op a count
+
+theorem wide_count_sound {Γ : Var → Nat} (σ : Subst Γ) {n m : Nat} (op : ShOp)
+    (a : Term Γ n) (count : Term Γ m) :
+    denoteTerm σ (wideCount op a count) = denoteTerm σ (.shift op a count) := by
+  unfold wideCount
+  split
+  · split
+    · rename_i c bound
+      cases op <;> simp only [denoteTerm, denoteOp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt bound]
+    · rfl
+  · rfl
+
 def scalarNormal {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
   | _, .var v n h => .var v n h
   | _, .const n c => .const n c
   | _, .bin op a b => orderedBinary op (scalarNormal a) (scalarNormal b)
   | _, .cmp op a b => orderedCompare op (scalarNormal a) (scalarNormal b)
-  | _, .shift op a b => .shift op (scalarNormal a) (scalarNormal b)
+  | _, .shift op a b => wideCount op (scalarNormal a) (scalarNormal b)
   | _, .cast op n a => simplifyCast op n (scalarNormal a)
   | _, .guard (n := n) op a b =>
     let x := scalarNormal a
@@ -147,7 +175,7 @@ theorem scalar_normal_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (term :
   | var | const => rfl
   | bin => simp_all only [scalarNormal, ordered_binary_sound, denoteTerm]
   | cmp => simp_all only [scalarNormal, ordered_compare_sound, denoteTerm]
-  | shift => simp_all only [scalarNormal, denoteTerm]
+  | shift => simp_all only [scalarNormal, wide_count_sound, denoteTerm]
   | cast op width a ih => simp only [scalarNormal, simplify_cast_sound, denoteTerm, ih]
   | nonzero a ih =>
     simp only [scalarNormal, denoteTerm, ih]

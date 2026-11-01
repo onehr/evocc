@@ -80,6 +80,24 @@ def layoutPoint (layout : CutpointLayout) : Option LayoutPoint :=
 def LayoutPoint.joint (point : LayoutPoint) : JointPoint inputWidths :=
   ⟨point.layout.site.cursor (canonicalStore point.layout.shape), point.layout.label, point.scope⟩
 
+/-- A scope with every word in the normal form that `checkExit` compares. -/
+def Scope.normalize {Γ : Var → Nat} (scope : Scope Γ) : Scope Γ :=
+  scope.map fun (id, slot) => (id, match slot with
+    | .word ⟨width, term⟩ => .word ⟨width, term.normalizeValue⟩
+    | .opaque key => .opaque key)
+
+theorem Scope.normalize_sound {Γ : Var → Nat} (σ : Subst Γ) (ρ : Nat → IR.Value)
+    (scope : Scope Γ) : scope.normalize.denote σ ρ = scope.denote σ ρ := by
+  simp only [Scope.normalize, Scope.denote, List.map_map]
+  apply List.map_congr_left
+  intro entry _
+  rcases entry with ⟨id, slot⟩
+  cases slot with
+  | word word => cases word; simp [Slot.denote, Word.denote, Term.normalize_value_sound]
+  | «opaque» key => rfl
+
+/-- The projection of the source and the scope of the target agree after
+`Term.normalizeValue`, as the returned values do. -/
 def checkSuccessor (points : List LayoutPoint) (candidate : {p // p ∈ points})
     (fid : Nat) (target : IR.Function) (tokens : Bool) (type : Source.IntType)
     (s : SourceCursor inputWidths) (t : TargetExit inputWidths) :
@@ -91,20 +109,26 @@ def checkSuccessor (points : List LayoutPoint) (candidate : {p // p ∈ points})
     if atSite : s.site = some point.layout.site then
       if shape : s.locals.map LocalSlot.shape = point.layout.shape then
         if atLabel : label = point.layout.label then
-          if projection : point.layout.project s.locals = some scope then
-            return ⟨.successor (by
-              intro σ nextFrame context owner stack
-              obtain ⟨τ, stored⟩ := canonical_store_of_shape σ s.locals point.layout.shape shape
-              have source := source_site_sound σ τ s point.layout.site
-                (canonicalStore point.layout.shape) fid atSite stored.symm context
-              have targetScope := project_cutpoint_congr σ τ point.layout
-                s.locals (canonicalStore point.layout.shape) scope point.scope
-                projection point.projected stored.symm
-              refine ⟨point.joint, List.mem_map.mpr ⟨point, candidate.property, rfl⟩, τ, nextFrame, source, ?_⟩
-              simp only [TargetExit.callState, LayoutPoint.joint, JointPoint.targetState,
-                cutTargetState, targetState]
-              rw [atLabel, targetScope])⟩
-          else none
+          match projected : point.layout.project s.locals with
+          | none => none
+          | some sourceScope =>
+            if same : sourceScope.normalize = scope.normalize then
+              return ⟨.successor (by
+                intro σ nextFrame context owner stack
+                obtain ⟨τ, stored⟩ := canonical_store_of_shape σ s.locals point.layout.shape shape
+                have source := source_site_sound σ τ s point.layout.site
+                  (canonicalStore point.layout.shape) fid atSite stored.symm context
+                have projectedScope := project_cutpoint_congr σ τ point.layout
+                  s.locals (canonicalStore point.layout.shape) sourceScope point.scope
+                  projected point.projected stored.symm
+                have targetScope : scope.denote σ callTokens = point.scope.denote τ callTokens := by
+                  rw [← Scope.normalize_sound σ callTokens scope, ← same,
+                    Scope.normalize_sound, projectedScope]
+                refine ⟨point.joint, List.mem_map.mpr ⟨point, candidate.property, rfl⟩, τ, nextFrame, source, ?_⟩
+                simp only [TargetExit.callState, LayoutPoint.joint, JointPoint.targetState,
+                  cutTargetState, targetState]
+                rw [atLabel, targetScope])⟩
+            else none
         else none
       else none
     else none
