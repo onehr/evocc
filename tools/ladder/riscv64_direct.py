@@ -846,6 +846,13 @@ class Ctest:
 
 
 DIAGNOSTIC = re.compile(r"error\[(?P<code>E\d+)\]: (?P<message>[^\n]*)")
+#: How the c-testsuite programs are linked in each mode, for the receipt.
+LINK_NOTES = {
+    None: "the linked program is dynamic and PIE, as the compiler driver makes it.",
+    "static": "the linked program is static (-static).",
+    "pie": "the linked program is a dynamic PIE (-pie).",
+    "shared": "each program is a shared object that a launcher loads (-fPIC -shared).",
+}
 
 
 def refusals_of(logs: Path, failures: dict) -> dict:
@@ -962,9 +969,11 @@ def ctest(args) -> dict:
         "audit": audit, "reference": results.get("reference"), "evocc": results["evocc"],
         "harness": [], "notes": [
             "The programs, their expected output and the pass rule are those of the AArch64 rung "
-            "(tools/ladder/e0.py); the linked program is dynamic and PIE, as the compiler driver makes it.",
+            f"(tools/ladder/e0.py); {LINK_NOTES[getattr(args, 'link_mode', None)]}",
             "The suite's posix runner compares standard output and standard error together; "
-            "passingProgramsWithEmptyStderr counts the programs for which that is the same."],
+            "passingProgramsWithEmptyStderr counts the programs for which that is the same.",
+            *([f"{len(refused)} program(s) are refused by name, as refusedByName lists; the run allows that "
+               "(--allow-named-refusals), and no program built wrong code."] if refused else [])],
     }
     receipt["linkMode"] = getattr(args, "link_mode", None)
     return finish(subject, receipt, run_dir, results["evocc"]["passed"], args, lane)

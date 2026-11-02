@@ -90,8 +90,9 @@ else:
                         "the subject's own configure and make, with the flags that configure chooses for "
                         "this compiler; make test runs example and minigzip, static and with 64-bit offsets",
                         "for a compiler that is not GCC, configure tests the shared library with the cc of the "
-                        "image, which passes, so the build makes libz.so and links minigzipsh to it; "
-                        "-static refuses that link, for the reference compiler as well",
+                        "image, which passes, so the build makes libz.so and links minigzipsh to it, and "
+                        "-static refuses that link; for the reference GCC, configure tests gcc-14 -static "
+                        "-shared, which fails, and builds the static library alone",
                     ),
                 },
             },

@@ -475,6 +475,12 @@ class X86_64Lane(unittest.TestCase):
             with self.subTest(failures=failures):
                 self.assertFalse(direct.judge(names, failures, refusals, True)[0])
 
+    def test_the_note_of_a_c_testsuite_receipt_names_the_link_mode_of_its_run(self) -> None:
+        self.assertEqual(set(direct.LINK_NOTES), {None, *direct.LINK_MODES, "shared"})
+        self.assertIn("static", direct.LINK_NOTES["static"])
+        self.assertNotIn("dynamic", direct.LINK_NOTES["static"])
+        self.assertIn("PIE", direct.LINK_NOTES[None])
+
     def test_the_command_line_selects_the_direct_builds_in_both_spellings(self) -> None:
         for word in ("x86_64-unknown-linux-gnu", "--target=x86_64-unknown-linux-gnu", "riscv64-unknown-linux-gnu"):
             self.assertTrue(ladder.selects_direct(["--target", word] if "=" not in word else [word]))
