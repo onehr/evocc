@@ -100,6 +100,31 @@ fn arithmetic_conversions_and_comparisons_are_named_refusals() {
 }
 
 #[test]
+fn a_long_double_literal_that_a_cast_narrows_is_a_constant_of_the_narrower_type() {
+    // GCC's <float.h> spells DBL_EPSILON, DBL_MAX, DBL_MIN and DBL_TRUE_MIN as
+    // ((double)2.2e-16L), so a program that reads one holds no long double value.
+    for source in [
+        "double f(void) { return (double)2.22044604925031308084726333618164062e-16L; }",
+        "double d = (double)1.79769313486231570814527423731704357e+308L;",
+        "float f(void) { return (float)1.5L; }",
+        "double f(void) { return ((double)4.94065645841246544176568792868221372e-324L) * 2; }",
+        "double g(double); double f(void) { return g((double)2.22507385850720138309023271733240406e-308L); }",
+    ] {
+        check(source, None);
+    }
+    // The long double value itself and its other conversions stay refused.
+    for source in [
+        "long double f(void) { return 1.5L; }",
+        "long double f(void) { return (long double)1.5L; }",
+        "long double x; double f(void) { return (double)x; }",
+        "int f(void) { return (int)1.5L; }",
+        "double f(void) { return 1.5L + 1.0; }",
+    ] {
+        check(source, Some("E2970"));
+    }
+}
+
+#[test]
 fn nonzero_initializers_and_nested_stores_are_refused() {
     for source in [
         "long double x = 1;",

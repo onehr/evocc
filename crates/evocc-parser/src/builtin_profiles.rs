@@ -70,6 +70,41 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         None
     }
 
+    /// An explicit cast. GCC spells the double limits of `<float.h>` as
+    /// `((double)2.2e-16L)`, so the cast of an x87 literal to `float` or
+    /// `double` is a constant of that type: the literal rounds to the x87
+    /// format first, then to the target.
+    pub(super) fn cast_expression(
+        &mut self,
+        target: TypeId,
+        operand: &'arena CHirExpr<'arena>,
+        span: SourceSpan,
+    ) -> &'arena CHirExpr<'arena> {
+        let narrowed = match (operand, self.types.get(target).map(|ty| &ty.kind)) {
+            (CHirExpr::FloatLit(literal, _), Some(TypeKind::Float(kind))) => literal
+                .value
+                .real()
+                .filter(|value| value.kind() == FloatKind::X87)
+                .zip(match kind {
+                    FloatKind::F32 => Some(FloatSuffix::F),
+                    FloatKind::F64 => Some(FloatSuffix::None),
+                    _ => None,
+                })
+                .and_then(|(value, suffix)| {
+                    let converted = value.convert(self.target_layout.float_format(*kind))?;
+                    Some(FloatLit {
+                        value: evocc_chir::FloatConstant::Real(converted),
+                        suffix,
+                    })
+                }),
+            _ => None,
+        };
+        self.alloc_node(match narrowed {
+            Some(literal) => CHirExpr::FloatLit(literal, span),
+            None => CHirExpr::Cast(target, operand, span),
+        })
+    }
+
     pub(super) fn x87_expression_refusal(&self, expression: &CHirExpr<'_>) -> Option<SourceSpan> {
         if self.target_layout.float_format(FloatKind::F128) != FloatKind::X87 {
             return None;

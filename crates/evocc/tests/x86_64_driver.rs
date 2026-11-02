@@ -129,6 +129,40 @@ fn x87_values_report_the_registered_front_end_code() {
 }
 
 #[test]
+fn the_double_limits_of_float_h_are_constants_of_type_double() {
+    // GCC defines each as ((double)...L); the cast gives the double that the
+    // literal rounds to through the x87 format, and no long double value remains.
+    let source = concat!(
+        "int main(void) {\n",
+        "  if (__DBL_EPSILON__ != 0x1p-52) return 1;\n",
+        "  if (__DBL_MAX__ != 0x1.fffffffffffffp+1023) return 2;\n",
+        "  if (__DBL_MIN__ != 0x1p-1022) return 3;\n",
+        "  if (__DBL_DENORM_MIN__ != 0x1p-1074) return 4;\n",
+        "  if (__FLT_EPSILON__ != 0x1p-23f || __FLT_MAX__ != 0x1.fffffep+127f) return 5;\n",
+        "  return 0;\n",
+        "}\n",
+    );
+    let output = run(&["--check", TARGET, "/dev/stdin"], source);
+    assert!(output.status.success(), "{:?}", output);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("main returned 0"));
+    let output = run(
+        &["-fsyntax-only", TARGET, "-x", "c", "/dev/stdin"],
+        "#include <float.h>\ndouble f(void) { return DBL_MAX - DBL_EPSILON * DBL_MIN + DBL_TRUE_MIN; }\n",
+    );
+    assert!(output.status.success(), "{:?}", output);
+    let output = run(
+        &["--check", TARGET, "/dev/stdin"],
+        "int main(void){return __LDBL_EPSILON__ > 0;}",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("E2970"),
+        "{:?}",
+        output
+    );
+}
+
+#[test]
 fn x87_zero_initialization_is_valid_integer_storage() {
     let directory = std::env::temp_dir().join(format!("evocc-x87-storage-{}", std::process::id()));
     assert!(!directory.exists());

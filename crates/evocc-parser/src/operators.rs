@@ -530,7 +530,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 return Some(self.complex_conversion(ty, operand, span));
             }
             self.discharge_narrowed_unsigned_mask(ty, operand);
-            let mut expression = self.alloc_node(CHirExpr::Cast(ty, operand, span));
+            let mut expression = self.cast_expression(ty, operand, span);
             for evaluation in evaluations.into_iter().rev() {
                 expression = self.alloc_node(CHirExpr::Comma(evaluation, expression, span));
             }
