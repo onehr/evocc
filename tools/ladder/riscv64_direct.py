@@ -860,6 +860,19 @@ def refusals_of(logs: Path, failures: dict) -> dict:
     return {key: {"count": len(names), "programs": names} for key, names in found.items()}
 
 
+def judge(programs: list[str], failures: dict, refusals: dict, allowed: bool) -> tuple[bool, set]:
+    """Whether a c-testsuite run passes, and the programs that EvoCC refused by name.
+
+    A run passes when every program passes. With `allowed`, a program that EvoCC
+    refuses with a diagnostic code may also fail, as long as no program built
+    wrong code, failed to compile without a diagnostic, or ran to a wrong result.
+    """
+    named = {name for key, entry in refusals.items() if key != "no diagnostic" for name in entry["programs"]}
+    if not failures:
+        return True, set()
+    return allowed and set(failures) <= named, named if allowed else set()
+
+
 def ctest(args) -> dict:
     """c-testsuite: every program compiled by EvoCC and run in the container of the lane."""
     lane = lane_of(args)
@@ -913,21 +926,25 @@ def ctest(args) -> dict:
         passed = sorted(name for name, verdict in rows.items() if verdict.startswith("pass"))
         failures = {name: verdict for name, verdict in rows.items() if not verdict.startswith("pass")}
         silent = sum(1 for name in passed if rows[name].endswith(" 0"))
+        refusals = refusals_of(logs, failures)
+        ok, named = judge([path.stem for path in programs], failures, refusals,
+                          mode == "evocc" and getattr(args, "allow_named_refusals", False))
         results[mode] = {
             "compiler": compiler, "status": read_status(logs / "status"),
             "tools": read_log(logs / "versions.txt").splitlines(),
             "seconds": round(time.monotonic() - started),
-            "programs": len(programs), "passed": len(passed) == len(programs) and not failures,
+            "programs": len(programs), "passed": ok and len(passed) + len(failures) == len(programs),
             "passCount": len(passed), "failures": failures,
             "passingProgramsWithEmptyStderr": silent,
-            "refusals": refusals_of(logs, failures),
+            "refusals": refusals, "refusedByName": sorted(named),
             "containerStderr": tail(done.stderr, 600),
         }
-        print(f"ctest {mode}: {len(passed)} of {len(programs)} pass", flush=True)
+        print(f"ctest {mode}: {len(passed)} of {len(programs)} pass, {len(named)} refused by name", flush=True)
     subject = Ctest()
     # One compile command for each program, as the run made them.
+    refused = set(results["evocc"]["refusedByName"])
     units = [{"directory": "/work/src", "source": path.name, "flags": lane.evocc_cc.split()}
-             for path in programs]
+             for path in programs if path.stem not in refused]
     audit = (audit_commands(run_dir, evocc, "src-evocc", units, "", lane=lane)
              if results["evocc"]["passed"] else None)
     receipt = {
@@ -965,6 +982,9 @@ def add_arguments(parser) -> None:
                         "the default is the driver's own PIE")
     parser.add_argument("--keep", action="store_true",
                         help="keep the run directory after a pass (direct builds only)")
+    parser.add_argument("--allow-named-refusals", action="store_true",
+                        help="c-testsuite: a program that EvoCC refuses with a diagnostic code does not fail "
+                        "the run; wrong code and a refusal without a code still do (direct builds only)")
     parser.add_argument("--keep-going", action="store_true",
                         help="run make of the EvoCC build with -k, so that its log names every refusal "
                         "(direct builds only; never for a receipt)")

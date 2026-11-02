@@ -457,6 +457,24 @@ class X86_64Lane(unittest.TestCase):
         self.assertEqual(found["no diagnostic"], {"count": 1, "programs": ["c"]})
         self.assertEqual(len(found), 2)
 
+    def test_a_refusal_by_name_fails_the_run_only_unless_the_run_allows_it(self) -> None:
+        refusals = {"E2970 x87-long-double-value-unsupported": {"count": 1, "programs": ["00204"]},
+                    "no diagnostic": {"count": 1, "programs": ["00300"]}}
+        names = ["00001", "00204", "00300"]
+        self.assertEqual(direct.judge(names, {}, {}, False), (True, set()))
+        failures = {"00204": "compile-fail"}
+        self.assertEqual(direct.judge(names, failures, refusals, True), (True, {"00204"}))
+        self.assertEqual(direct.judge(names, failures, refusals, False), (False, set()))
+
+    def test_wrong_code_and_a_refusal_without_a_code_fail_the_run_that_allows_refusals(self) -> None:
+        refusals = {"E2970 x87-long-double-value-unsupported": {"count": 1, "programs": ["00204"]},
+                    "no diagnostic": {"count": 1, "programs": ["00300"]}}
+        names = ["00001", "00204", "00300"]
+        for failures in ({"00204": "compile-fail", "00001": "fail rc=1"},
+                         {"00204": "compile-fail", "00300": "compile-fail"}):
+            with self.subTest(failures=failures):
+                self.assertFalse(direct.judge(names, failures, refusals, True)[0])
+
     def test_the_command_line_selects_the_direct_builds_in_both_spellings(self) -> None:
         for word in ("x86_64-unknown-linux-gnu", "--target=x86_64-unknown-linux-gnu", "riscv64-unknown-linux-gnu"):
             self.assertTrue(ladder.selects_direct(["--target", word] if "=" not in word else [word]))
