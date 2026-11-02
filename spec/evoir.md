@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.9.0** | **Pinned ground truth**
+**Revision 3.10.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -2050,6 +2050,14 @@ conversions, nonzero initializers, scalar call arguments and results, and
 `va_arg`. The same refusal applies to translation-time value operations.
 Unevaluated operands and bodies that emission omits do not require value
 support. No x87 value is encoded as binary128.
+
+One conversion holds no x87 value: the cast of a floating literal of type
+`long double` to `float` or `double`. The front end replaces the cast by the
+literal of the target type, whose value is the x87 value of the literal rounded
+to nearest even in the target format, as the cast rounds it. GCC's `<float.h>`
+spells `DBL_EPSILON`, `DBL_MAX`, `DBL_MIN` and `DBL_TRUE_MIN` this way. A
+literal that is not finite in the x87 format, a cast to another type and every
+other use of the literal stay `E2970`.
 
 #### 3.13.8 x86-64 scalar floating model
 
@@ -9134,6 +9142,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.10.0, 2026-11-02.** x86-64 `<float.h>`. The cast of a `long double` literal to `float` or `double` is a constant of the target type on x86-64 Linux (3.13.7), because GCC's `<float.h>` spells the double limits so; every other use of an x87 value stays `E2970`. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.9.0, 2026-11-01.** x86-64 floating point and variadic calls. Section 3.13.8 states the SSE2 model: the first NaN operand wins, the invalid result is the negative indefinite, tininess follows rounding, the hosted `fma` takes the first NaN of x, y and z, and the fenv library uses the glibc spelling of x86-64. `__builtin_va_list` is the 24-byte array `__va_list_tag[1]` on x86-64 Linux, and a parameter of the type is a pointer (3.12, 10.1.18). An unnamed zero-width bit-field of a union makes the first eightbyte of the union `integer` (9.3). No registry, row of the Section 6.3 table or proved Core domain changes.
 
