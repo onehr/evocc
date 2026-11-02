@@ -171,10 +171,13 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **V09 — Propose loop cutpoints automatically** — `DONE`, P1. `e53fb43e`.
 - [x] **V10a — Close the gaps of `core-v1` that the reach run found** — `DONE`, P1. `c41ff134`.
 - [x] **V10c — Close four refusals of V10b: a widened comparison in a loop, a conditional of constants, a constant pair and a shifted product** — `DONE`, P1. `ac09727e`.
+- [x] **V10d — `switch` on the proof path, and the exact joins of the proof path as a field of `CodegenOptions`** — `DONE`, P1. `8dcba247`, `4af4ce37`, `12f35ffb`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
+  - A `switch` counts as able to fall through, so a function that ends in a `switch` needs a `return` after it, and a local that a `switch` first sets is not initialized after it.
+  - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).
   - A loop that the lowering removes, under `if (0)` or after `for (;;)`, has no block and no row (25 and 27 of 300 programs in two reach seeds).
   - A signed left shift is outside `core-v1` (exit status 6).
-- [ ] **V10 — `char`, `short`, `_Bool` and `switch` in `core-v2`** — `LATER`, P1.
+- [ ] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `LATER`, P1.
   - `IntType` has six constructors and appears in 145 Lean modules. The promotion of `char`, `short` and `_Bool` and the
     conversion to `_Bool` change the source semantics, the validator and the symbolic source (about 20 modules). The machine,
     allocation and assembly levels observe only a result of 32 or 64 bits (`observe` in `Machine`, `Alloc` and `Asm`, and the

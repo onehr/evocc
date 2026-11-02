@@ -16,10 +16,10 @@ integer functions:
 - the types `int`, `long` and `long long`, signed and unsigned;
 - arithmetic, bitwise, comparison, conditional and logical operators, and casts between these
   types;
-- local variables, `if`, `while`, `do`, `for`, `break`, `continue` and `return`;
+- local variables, `if`, `while`, `do`, `for`, `switch`, `break`, `continue` and `return`;
 - direct calls to other functions in the subset, with no recursion.
 
-Pointers, arrays, structures, global variables, floating point, `switch`, `goto` and calls to
+Pointers, arrays, structures, global variables, floating point, `goto` and calls to
 outside functions are not in the subset. The
 [verification contract, section 2](https://github.com/onehr/evocc/blob/main/spec/verification.md#2-the-checked-subset-core-v1)
 gives the full list.
@@ -260,6 +260,41 @@ The parameter `7` of the first loop holds `t` before the source declares it. Its
 `uninitialized`, and no variable of the C function holds that value. The row names the parameter as
 `[7,"unset","int"]`, and the proof relates it to nothing: the checker accepts the loop only if the
 code of the loop passes the value on and never reads it.
+
+## Check a switch
+
+A `switch` runs the statements of its body from the matching label to the end of the body, so a case
+without `break` falls through to the next one. Make a file `days.c`:
+
+```c
+int days(int month, int leap) {
+    int n = 31;
+    switch (month) {
+    case 2:
+        n = 28;
+        if (leap)
+            n = 29;
+        break;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+        n = 30;
+    }
+    return n;
+}
+```
+
+```console
+$ evo prove days.c -o days.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-84993-1793607542866696000/checked/record.json
+$ ln -s $TMPDIR/evo-proof-84993-1793607542866696000/checked proof-days
+$ jq -r '.stages[] | .results[]?.report' proof-days/record.json | head -n 1
+STAGE_ACCEPTED stage=source-to-evoir entry=days route=leaf scope=source-to-evoir
+```
+
+The compiler tests `month` against each constant in order. The checker compares this chain of tests
+with the source for every value of `month` and `leap`. A loop in a case is checked as any other loop.
 
 ## See a refusal
 

@@ -13,6 +13,8 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - `evo prove` passes a comparison that a loop widens to a 64-bit type, a conditional of the constants `1` and `0` that widens, an operation of two constants (`a + (1 ^ 0)`) and a signed product with a shifted operand (`a * (b >> 7)`). The proof path keeps the sign extension of a block parameter, so its text can differ from the ordinary output in that instruction.
 
+- `evo prove` passes a structured `switch`: a compound body with each `case` and `default` label directly in it, fall through, `break`, `continue` to the loop around it, a loop or a `switch` in a case, a selector with a side effect and a `switch` in a loop or a callee. The proof path takes the exact joins as the option `CodegenOptions::exact_joins`, and a call argument that is a widened comparison passes when the callee has a loop.
+
 ## [0.1.0] - 2026-10-30
 
 The first public version.
