@@ -56,7 +56,7 @@ fn long_double_format_and_storage_are_not_binary128() {
 }
 
 #[test]
-fn extended_constants_do_not_enter_target_arithmetic() {
+fn extended_constants_enter_target_arithmetic_only_in_the_x86_64_model() {
     use evocc_types::floating::{FiniteOp, FloatBits, FpRounding};
     let one = FloatBits::parse(FloatKind::X87, "1.0").unwrap();
     assert_eq!(one.bits(), 0x3fff8000000000000000);
@@ -64,7 +64,8 @@ fn extended_constants_do_not_enter_target_arithmetic() {
     assert!(FloatBits::from_bits(FloatKind::X87, 1 << 80).is_none());
     assert!(one.target_binary(one, FiniteOp::Add).is_none());
     assert!(one.target_convert(FloatKind::F128).is_none());
-    assert!(one.target_compare(one, false).is_none());
+    // A comparison has no model; the arithmetic is `tests/x87_model.rs`.
+    assert!(one.target_compare(one, false).is_some());
     let quad = FloatBits::parse(FloatKind::F128, "1.0").unwrap();
     assert_ne!(one.bits(), quad.bits());
     for value in [one, quad] {

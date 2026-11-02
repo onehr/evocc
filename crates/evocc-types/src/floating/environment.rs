@@ -36,6 +36,15 @@ impl Semantics for WideDouble {
     const MIN_EXP: i32 = -65534;
     const MAX_EXP: i32 = 65535;
 }
+// The same for the x87 format: 64 bits of significand, the integer bit
+// included.
+struct WideX87;
+impl Semantics for WideX87 {
+    const BITS: usize = 79;
+    const EXP_BITS: usize = 15;
+    const MIN_EXP: i32 = -65534;
+    const MAX_EXP: i32 = 65535;
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FpRounding {
@@ -172,6 +181,10 @@ impl FpEnvironment {
     }
 }
 
+/// The real indefinite of the x87: negative, exponent all ones, the integer
+/// bit and the quiet bit set, no payload.
+const X87_INDEFINITE: u128 = (1u128 << 79) | (0x7fffu128 << 64) | 0xc000_0000_0000_0000;
+
 /// An operation whose exact result `wide_tiny` rounds.
 enum Exact {
     Binary(FiniteOp, FloatBits, FloatBits),
@@ -221,10 +234,39 @@ where
 
 impl FloatBits {
     fn executable_scalar(self) -> bool {
-        matches!(self.kind, FloatKind::F32 | FloatKind::F64 | FloatKind::F128)
+        matches!(
+            self.kind,
+            FloatKind::F32 | FloatKind::F64 | FloatKind::F128 | FloatKind::X87
+        )
+    }
+
+    /// Whether an operation of the hardware computes with this encoding. Only
+    /// the x87 format has encodings that arithmetic refuses: an unnormal (a
+    /// zero integer bit with a nonzero exponent), a pseudo-denormal, a
+    /// pseudo-infinity and a pseudo-NaN. The hardware turns them into the
+    /// default NaN; the model does not follow it (EvoIR 3.13.7).
+    #[must_use]
+    pub fn is_canonical(self) -> bool {
+        if self.kind != FloatKind::X87 {
+            return true;
+        }
+        let integer_bit = (self.bits >> 63) & 1;
+        let exponent = (self.bits >> 64) & 0x7fff;
+        if exponent == 0 {
+            integer_bit == 0
+        } else {
+            integer_bit == 1
+        }
     }
 
     pub(super) fn default_nan(self, model: FpModel) -> Self {
+        if self.kind == FloatKind::X87 {
+            // The real indefinite of the x87: negative, quiet, no payload.
+            return Self {
+                bits: X87_INDEFINITE,
+                ..self
+            };
+        }
         // The real indefinite of x86 has the sign bit set.
         let negative = if model == FpModel::X86_64 {
             1u128
@@ -233,7 +275,7 @@ impl FloatBits {
                     FloatKind::F32 => 31,
                     FloatKind::F64 => 63,
                     FloatKind::F128 => 127,
-                    FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+                    FloatKind::X87 => unreachable!("handled above"),
                 }
         } else {
             0
@@ -252,13 +294,48 @@ impl FloatBits {
                         0x7fff8000000000000000000000000000
                     }
                     FloatKind::F128 => 0x7fffffffffffffffffffffffffffffff,
-                    FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+                    FloatKind::X87 => unreachable!("handled above"),
                 },
             ..self
         }
     }
 
+    /// The x87 rule (Intel SDM, Table 4-7): a quiet NaN before a signaling
+    /// one, and among NaNs of one kind the larger significand, quieted. On a
+    /// tie the positive operand wins. A signaling operand raises INVALID.
+    fn x87_nan(operands: &[Self]) -> Option<FpResult<Self>> {
+        let significand = |value: &Self| value.bits & 0xffff_ffff_ffff_ffff;
+        let chosen =
+            operands
+                .iter()
+                .filter(|value| value.is_nan())
+                .fold(None::<Self>, |best, value| match best {
+                    None => Some(*value),
+                    Some(held) => {
+                        let (a, b) = (held.is_signaling(), value.is_signaling());
+                        let wins = if a != b {
+                            a
+                        } else if significand(value) != significand(&held) {
+                            significand(value) > significand(&held)
+                        } else {
+                            held.bits >> 79 == 1 && value.bits >> 79 == 0
+                        };
+                        Some(if wins { *value } else { held })
+                    }
+                });
+        let value = chosen?.quieted();
+        let status = if operands.iter().any(|value| value.is_signaling()) {
+            FpStatus::INVALID
+        } else {
+            FpStatus::NONE
+        };
+        Some(FpResult { value, status })
+    }
+
     fn target_nan(model: FpModel, operands: &[Self]) -> Option<FpResult<Self>> {
+        if operands.iter().any(|value| value.kind == FloatKind::X87) {
+            return Self::x87_nan(operands);
+        }
         if model == FpModel::X86_64 {
             // The first source operand wins, signaling or not, and a
             // signaling operand in any position raises INVALID.
@@ -335,7 +412,11 @@ impl FloatBits {
                 1u128 << 112,
                 0x7ffeffffffffffffffffffffffffffff,
             ),
-            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+            FloatKind::X87 => (
+                1u128 << 79,
+                (1u128 << 64) | (1u128 << 63),
+                (0x7ffeu128 << 64) | 0xffff_ffff_ffff_ffff,
+            ),
         };
         if model == FpModel::Aarch64
             && status.contains(FpStatus::INEXACT)
@@ -377,7 +458,11 @@ impl FloatBits {
         op: FiniteOp,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
-        if self.kind != other.kind || !self.executable_scalar() {
+        if self.kind != other.kind
+            || !self.executable_scalar()
+            || !(self.is_canonical() && other.is_canonical())
+            || (self.kind == FloatKind::X87 && model != FpModel::X86_64)
+        {
             return None;
         }
         if let Some(nan) = Self::target_nan(model, &[self, other]) {
@@ -435,7 +520,11 @@ impl FloatBits {
         addend: Self,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
-        if self.kind != multiplier.kind || self.kind != addend.kind || !self.executable_scalar() {
+        if self.kind != multiplier.kind
+            || self.kind != addend.kind
+            || !self.executable_scalar()
+            || self.kind == FloatKind::X87
+        {
             return None;
         }
         // The hosted `fma` of x86-64 computes `x * y + z` in SSE2 where it
@@ -513,7 +602,7 @@ impl FloatBits {
             FloatKind::F64 => wide_tiny::<IeeeFloat<WideDouble>>(-1022, round, operation),
             FloatKind::F128 => wide_tiny::<RangeQuad>(-16382, round, operation),
             FloatKind::F16 | FloatKind::BF16 => false,
-            FloatKind::X87 => unreachable!("x87 has no target arithmetic"),
+            FloatKind::X87 => wide_tiny::<IeeeFloat<WideX87>>(-16382, round, operation),
         }
     }
 
@@ -534,7 +623,10 @@ impl FloatBits {
         other: Self,
         signaling: bool,
     ) -> Option<FpResult<Option<Ordering>>> {
-        if self.kind != other.kind || !self.executable_scalar() {
+        if self.kind != other.kind
+            || !self.executable_scalar()
+            || !(self.is_canonical() && other.is_canonical())
+        {
             return None;
         }
         Some(FpResult {
@@ -566,7 +658,9 @@ impl FloatBits {
         kind: FloatKind,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
-        if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
+        if !self.is_canonical()
+            || ((self.kind == FloatKind::X87 || kind == FloatKind::X87) && model != FpModel::X86_64)
+        {
             return None;
         }
         if self.kind == kind {
@@ -662,7 +756,7 @@ impl FloatBits {
     /// C always truncates toward zero. Out-of-domain input has no C value;
     /// status never turns APFloat's invalid fallback into a defined conversion.
     pub fn to_integer_status(self, width: u16, signed: bool) -> Option<FpResult<Option<u128>>> {
-        if !(1..=128).contains(&width) {
+        if !(1..=128).contains(&width) || !self.is_canonical() {
             return None;
         }
         let result = with_format!(self.kind, F, {

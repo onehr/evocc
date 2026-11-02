@@ -144,7 +144,7 @@ impl FloatBits {
     }
 
     pub fn target_convert_in(self, model: FpModel, kind: FloatKind) -> Option<Self> {
-        if self.kind == FloatKind::X87 || kind == FloatKind::X87 {
+        if (self.kind == FloatKind::X87 || kind == FloatKind::X87) && model != FpModel::X86_64 {
             return None;
         }
         if kind == self.kind || self.is_finite() {
@@ -162,7 +162,8 @@ impl FloatBits {
             FloatKind::F32 => (31, 23, 0x7f800000),
             FloatKind::F64 => (63, 52, 0x7ff0000000000000),
             FloatKind::F128 => (127, 112, 0x7fff0000000000000000000000000000),
-            FloatKind::X87 => unreachable!("x87 has no target value conversion"),
+            // The explicit integer bit is part of the exponent field here.
+            FloatKind::X87 => (79, 63, (0x7fffu128 << 64) | (1u128 << 63)),
         };
         let (source_sign, source_fraction, _) = layout(self.kind);
         let (sign, fraction, exponent) = layout(kind);
