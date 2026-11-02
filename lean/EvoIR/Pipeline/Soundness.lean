@@ -128,22 +128,22 @@ theorem refusal_none {input : Input} (none_ : refusal input = none) :
 
 /-- A register of class `regClass` gets the same value from a 64-bit
 argument `raw` and from the zero-extended source value `value` when the low
-bits of `raw` are `value` and the class keeps no more bits than the width of
-`value`. -/
+bits of `raw` are `value`, the value has 32 or 64 bits, and the class keeps no
+more bits than the width of `value`. -/
 theorem normalize_low_bits (regClass : Machine.RegClass) (value : Source.Value)
     (raw : BitVec 64) (low : raw.setWidth value.type.width = value.bits)
-    (narrow : value.type.width = 64 ∨ regClass = .gpr32) :
+    (narrow : value.type.width = 64 ∨ (value.type.width = 32 ∧ regClass = .gpr32)) :
     Machine.normalize regClass (.int raw) =
       Machine.normalize regClass (Machine.sourceArgument value) := by
   rcases value with ⟨type, bits⟩
   simp only at low narrow
   subst low
   cases type
-  all_goals first
-    | (rcases narrow with narrow | rfl
-       · simp [Source.IntType.width] at narrow
-       · simp [Machine.sourceArgument, Machine.normalize, Source.IntType.width])
-    | simp [Machine.sourceArgument, Machine.normalize, Source.IntType.width]
+  all_goals
+    rcases narrow with narrow | ⟨narrow, rfl⟩
+    all_goals first
+      | (simp [Source.IntType.width] at narrow; done)
+      | simp [Machine.sourceArgument, Machine.normalize, Source.IntType.width]
 
 /-- The low bits of a zero-extended source value are the value. -/
 theorem sourceArgument_low (value : Source.Value) :

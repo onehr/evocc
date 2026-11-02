@@ -639,10 +639,10 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Core.Source.unary_continuation_safe",
         "∀ (state : EvoIR.Core.Source.State) (op : EvoIR.Core.Source.Unary) (value : EvoIR.Core.Source.Value), "
         "EvoIR.Core.Source.SafeValueControl "
-        "(if (op == EvoIR.Core.Source.Unary.not) = true then EvoIR.Core.Source.IntType.int else value.type) "
+        "(if (op == EvoIR.Core.Source.Unary.not) = true then EvoIR.Core.Source.IntType.int else value.type.promote) "
         "(EvoIR.Core.Source.resumeValue state "
         "(EvoIR.Core.Source.Frame.unary EvoIR.Core.Source.Value "
-        "(if (op == EvoIR.Core.Source.Unary.not) = true then EvoIR.Core.Source.IntType.int else value.type) op) value).control",
+        "(if (op == EvoIR.Core.Source.Unary.not) = true then EvoIR.Core.Source.IntType.int else value.type.promote) op) value).control",
     ),
     (
         "EvoIR.Core.Symbolic.Term.constant_value_sound",
@@ -1324,7 +1324,7 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Core.Symbolic.shift_sound",
         "∀ {Γ : EvoIR.Var → Nat} (σ : EvoIR.Subst Γ) (left : Bool) "
         "(a b : EvoIR.Core.Symbolic.CWord Γ), "
-        "left = false ∨ a.type.signed = false → "
+        "left = false ∨ a.type.promote.signed = false → "
         "(do EvoIR.Core.Symbolic.guards σ (EvoIR.Core.Symbolic.shift left a b).fst "
         "pure (EvoIR.Core.Symbolic.CWord.denote σ (EvoIR.Core.Symbolic.shift left a b).snd)) = "
         "EvoIR.Core.Source.binaryValue "
@@ -1520,7 +1520,7 @@ CORE_PRIMITIVE_TARGETS = [
     (
         "EvoIR.Core.Source.typed_arithmetic_lowering",
         "∀ (op : EvoIR.Core.SignedArithmetic) (t : EvoIR.Core.Source.IntType), "
-        "t.signed = true → ∀ (x y : BitVec t.width), "
+        "t.promote = t → t.signed = true → ∀ (x y : BitVec t.width), "
         "EvoIR.Core.Source.liftChecked t (EvoIR.Core.irArithmetic op x y) = "
         "EvoIR.Core.Source.binaryValue (EvoIR.Core.Source.arithmeticSourceOp op) "
         "{ type := t, bits := x } { type := t, bits := y }",

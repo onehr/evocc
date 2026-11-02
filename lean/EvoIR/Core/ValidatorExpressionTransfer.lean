@@ -246,7 +246,7 @@ theorem validator_binary_left_transfer (program : Program) (entryType : IntType)
             (Or.inl (mem_validator_union id _ _ |>.mpr (Or.inr leftFact)))
         · exact mem_validator_union id _ _ |>.mpr (Or.inr rightFact)
     have resultType : type = binaryType op value.type right.type := by simpa [valueType] using signature
-    have allowed : !(op == .shl && value.type.signed) = true := by simpa [valueType] using admitted
+    have allowed : !(op == .shl && value.type.promote.signed) = true := by simpa [valueType] using admitted
     have final : ValidatorContinuation program entryType state.functionId
         (.value (environment.afterExpression b) type) state.continuation :=
       .weaken (ValidatorProtocol.value_entails _ _ type entails) tail
