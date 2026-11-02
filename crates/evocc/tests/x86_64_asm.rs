@@ -165,11 +165,75 @@ int main(int argc, char **argv)
 }
 "#;
 
+/// The idioms of system code: a system call with fixed registers and a
+/// clobber of a reserved register, string instructions with three fixed
+/// registers, operands that are members of a record and of an array, and a
+/// `cpuid` while many values are live.
+const IDIOMS: &str = r#"
+#include <stdio.h>
+static inline long sys3(long n, long a1, long a2, long a3)
+{
+    long ret;
+    __asm__ volatile("syscall" : "=a"(ret) : "0"(n), "D"(a1), "S"(a2), "d"(a3) : "rcx", "r11", "memory", "cc");
+    return ret;
+}
+static inline void cpu_relax(void) { __asm__ volatile("pause" ::: "memory"); }
+static inline unsigned long read_fs(void) { unsigned long v; __asm__ volatile("movq %%fs:0, %0" : "=r"(v)); return v; }
+static inline void full_barrier(void) { __asm__ volatile("lock; addl $0,0(%%rsp)" ::: "memory", "cc"); }
+static inline void *memset_rep(void *d, int c, unsigned long n) { void *r = d; __asm__ volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory"); return r; }
+static inline unsigned long strlen_scas(const char *s)
+{
+    const char *p = s; unsigned long n = ~0UL;
+    __asm__ volatile("repne scasb" : "+D"(p), "+c"(n) : "a"(0) : "cc", "memory");
+    return ~n - 1;
+}
+static inline int bsf(unsigned long x) { long r; __asm__("bsfq %1, %0" : "=r"(r) : "rm"(x) : "cc"); return (int)r; }
+struct s { int a; long b; char c[8]; };
+static long fields(struct s *p, long *arr)
+{
+    long t;
+    __asm__ volatile("movq %3, %0; addq %4, %0; addl $1, %1; incb %2" : "=&r"(t), "+m"(p->a), "+m"(p->c[2]) : "m"(p->b), "m"(arr[3]) : "cc");
+    return t;
+}
+__attribute__((noinline)) static long pressure(long a, long b, long c, long d, long e, long f, long g, long h)
+{
+    unsigned lo, hi, ebx, ecx;
+    long x1 = a * 3, x2 = b * 5, x3 = c * 7, x4 = d * 11, x5 = e * 13, x6 = f * 17;
+    __asm__ volatile("cpuid" : "=a"(lo), "=b"(ebx), "=c"(ecx), "=d"(hi) : "0"(0), "2"(0));
+    return x1 + x2 + x3 + x4 + x5 + x6 + g + h + (lo >= 1) + (ebx != 0);
+}
+__attribute__((noinline)) static unsigned many(unsigned a, unsigned b, unsigned c, unsigned d, unsigned e, unsigned f)
+{
+    unsigned r1, r2, r3;
+    __asm__("leal (%3,%4), %0; leal (%5,%6), %1; xorl %1, %0; movl %0, %2" : "=&r"(r1), "=&r"(r2), "=r"(r3) : "r"(a), "r"(b), "r"(c), "r"(d) : "cc");
+    return r1 + r2 + r3 + e + f;
+}
+int main(void)
+{
+    static const char msg[] = "hello from syscall\n";
+    char buf[32];
+    struct s st = {1, 100, "abcdefg"};
+    long arr[5] = {0, 1, 2, 10, 4};
+    long written = sys3(1, 1, (long)msg, sizeof msg - 1);
+    cpu_relax();
+    full_barrier();
+    memset_rep(buf, 'x', 31);
+    buf[31] = 0;
+    buf[9] = 0;
+    long t = fields(&st, arr);
+    printf("%ld %d\n", written, read_fs() != 0);
+    printf("%lu %d %d %ld %d %d %c\n", strlen_scas(buf), bsf(0x400), bsf(1UL << 40), t, st.a, st.c[2], st.c[2]);
+    printf("%ld %u\n", pressure(1, 2, 3, 4, 5, 6, 7, 8), many(1, 2, 3, 4, 5, 6));
+    return 0;
+}
+"#;
+
 const PROGRAMS: &[(&str, &str)] = &[
     ("letters", LETTERS),
     ("alternatives", ALTERNATIVES),
     ("instructions", INSTRUCTIONS),
     ("clobbers", CLOBBERS),
+    ("idioms", IDIOMS),
 ];
 
 #[test]
