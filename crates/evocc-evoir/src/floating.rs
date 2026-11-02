@@ -144,6 +144,7 @@ pub fn floating_kind(ty: &EvoIRType) -> Option<FloatKind> {
         EvoIRType::F32 => Some(FloatKind::F32),
         EvoIRType::F64 => Some(FloatKind::F64),
         EvoIRType::F128 => Some(FloatKind::F128),
+        EvoIRType::F80 => Some(FloatKind::X87),
         _ => None,
     }
 }
@@ -158,7 +159,7 @@ pub fn floating_bits_type(ty: &EvoIRType) -> EvoIRType {
     match ty {
         EvoIRType::F16 | EvoIRType::BF16 => EvoIRType::Bits(16),
         EvoIRType::F32 => EvoIRType::Bits(32),
-        EvoIRType::F128 => EvoIRType::Bits(128),
+        EvoIRType::F128 | EvoIRType::F80 => EvoIRType::Bits(128),
         _ => EvoIRType::Bits(64),
     }
 }
@@ -210,6 +211,7 @@ impl FloatingInst {
                     && (!is_half_type(result) || raw <= u128::from(u16::MAX))
                     && (*result != EvoIRType::F32 || raw <= u128::from(u32::MAX))
                     && (*result != EvoIRType::F64 || raw <= u128::from(u64::MAX))
+                    && (*result != EvoIRType::F80 || raw >> 80 == 0)
             }
             Add | Sub | Mul | Div => fp_binary && *result == args[0].ty,
             Fma => args.len() == 3 && fp_result && args.iter().all(|a| a.ty == *result),
@@ -297,7 +299,10 @@ impl FloatingInst {
             ToIntDefined { width, signed } => {
                 u128::from(float(0).to_integer(width, signed).is_some())
             }
-            ToBits | FromBits => inputs[0],
+            ToBits => inputs[0],
+            // `f80` has 80 bits; its bit pattern travels in a `bits<128>`.
+            FromBits if self.result.ty == EvoIRType::F80 => inputs[0] & ((1u128 << 80) - 1),
+            FromBits => inputs[0],
             ComplexMul { .. } | ComplexDiv { .. } => {
                 self.evaluate_complex(inputs, FpRounding::NearestEven).value
             }
@@ -319,6 +324,23 @@ impl FloatingInst {
 }
 
 impl FloatingInst {
+    /// Whether the operands have encodings that the operation computes with.
+    /// An x87 operand of arithmetic, a comparison or a conversion must be
+    /// canonical; moving the bits and flipping the sign accept any pattern.
+    pub fn operands_computable(&self, inputs: &[u128]) -> bool {
+        if matches!(
+            self.op,
+            FloatingOp::Constant(_) | FloatingOp::Neg | FloatingOp::ToBits | FloatingOp::FromBits
+        ) {
+            return true;
+        }
+        self.arguments.iter().zip(inputs).all(|(argument, bits)| {
+            floating_kind(&argument.ty).is_none_or(|kind| {
+                FloatBits::from_bits(kind, *bits).is_none_or(FloatBits::is_canonical)
+            })
+        })
+    }
+
     /// Whether this is a part of a complex product or quotient, whose value
     /// the target's runtime helper defines.
     pub fn is_complex_helper(&self) -> bool {
@@ -351,12 +373,16 @@ pub(super) fn execute(
     inst: &FloatingInst,
     block: BlockId,
     values: &mut HashMap<u32, InternalValue>,
+    model: FpModel,
 ) -> Result<(), InterpreterError> {
     let args = inst
         .arguments
         .iter()
         .map(|v| read_value(values, v, block))
         .collect::<Result<Vec<_>, _>>()?;
-    write_value(values, &inst.result, inst.evaluate(&args));
+    if !inst.operands_computable(&args) {
+        return Err(InterpreterError::NonCanonicalOperand { block });
+    }
+    write_value(values, &inst.result, inst.evaluate_in(model, &args));
     Ok(())
 }

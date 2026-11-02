@@ -1271,6 +1271,8 @@ struct ExecutionState {
     compiler_rt_complex: bool,
     /// The library that answers `fegetround`, `fetestexcept` and the others.
     fenv: evocc_memory::FenvRuntime,
+    /// What the target does where IEEE 754 leaves a choice.
+    fp_model: evocc_types::floating::FpModel,
 }
 
 /// The two addresses Section 3.7 gives one activation, minted when it begins.
@@ -1320,6 +1322,7 @@ impl ExecutionState {
             next_activation: 1,
             compiler_rt_complex: target.compiler_rt_complex(),
             fenv: evocc_memory::FenvRuntime::for_isa(target.isa()),
+            fp_model: evocc_types::floating::FpModel::for_isa(target.isa()),
         })
     }
 

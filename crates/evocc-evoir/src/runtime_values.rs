@@ -195,7 +195,12 @@ pub(super) fn normalize_runtime_input(
         });
     }
     match expected {
-        EvoIRType::F16 | EvoIRType::BF16 | EvoIRType::F32 | EvoIRType::F64 | EvoIRType::F128 => {
+        EvoIRType::F16
+        | EvoIRType::BF16
+        | EvoIRType::F32
+        | EvoIRType::F64
+        | EvoIRType::F128
+        | EvoIRType::F80 => {
             let kind = floating_kind(expected).unwrap();
             evocc_types::floating::FloatBits::from_bits(kind, value.value()).ok_or_else(|| {
                 InterpreterError::InvalidEntryArgument {

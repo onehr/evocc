@@ -1,9 +1,18 @@
-//! The `lp64d=` and `abi_align=` keys of a record mark (`spec/evoir.md`, Section 9.3).
+//! The `sysv=`, `lp64d=` and `abi_align=` keys of a record mark (`spec/evoir.md`, Section 9.3).
 
 use super::{Cursor, ParseResult};
-use evocc_types::{Lp64dPiece, Lp64dPieces};
+use evocc_types::{Lp64dPiece, Lp64dPieces, SysvClasses};
 
 impl Cursor<'_> {
+    /// `", sysv=" class_list`.
+    pub(super) fn sysv(&mut self) -> ParseResult<Option<SysvClasses>> {
+        if !self.at(", sysv=") {
+            return Ok(None);
+        }
+        self.expect(", sysv=")?;
+        Ok(Some(self.ident()?.parse::<SysvClasses>()?))
+    }
+
     /// `", lp64d=" piece ("+" piece)?`, where a piece is `f32`, `f64`, `i8`,
     /// `i16`, `i32` or `i64` followed by `@` and a byte offset.
     pub(super) fn lp64d(&mut self) -> ParseResult<Option<Lp64dPieces>> {

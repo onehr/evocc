@@ -106,6 +106,12 @@ pub enum InterpreterError {
     ComplexHelperUnavailable {
         block: BlockId,
     },
+    /// An x87 operand with an encoding that arithmetic refuses: the hardware
+    /// computes the default NaN for it, and the interpreters do not follow
+    /// (3.13.7). `E3007`.
+    NonCanonicalOperand {
+        block: BlockId,
+    },
     CallThroughNullFunctionPointer {
         block: BlockId,
     },
@@ -291,6 +297,10 @@ impl fmt::Display for InterpreterError {
             Self::FrameAddressUnavailable { block, depth } => write!(
                 formatter,
                 "not-executed: frame-address (depth {depth} in block {block})"
+            ),
+            Self::NonCanonicalOperand { block } => write!(
+                formatter,
+                "E3007: unsupported-interpreter-input: a non-canonical x87 operand in block {block}"
             ),
             Self::ComplexHelperUnavailable { block } => write!(
                 formatter,

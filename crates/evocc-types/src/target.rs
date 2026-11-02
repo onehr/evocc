@@ -666,6 +666,12 @@ pub enum SysvClasses {
     Memory,
     One(SysvClass),
     Two(SysvClass, SysvClass),
+    /// A record of 16 bytes whose eightbytes are X87 and X87UP: memory as an
+    /// argument, `%st(0)` as a result.
+    X87,
+    /// A `_Complex long double` (COMPLEX_X87): memory as an argument, `%st(0)`
+    /// and `%st(1)` as a result. A record that holds one is memory.
+    ComplexX87,
 }
 
 impl SysvClasses {
@@ -673,6 +679,8 @@ impl SysvClasses {
         match self {
             Self::Empty => size == 0,
             Self::Memory => size > 0,
+            Self::X87 => size == 16,
+            Self::ComplexX87 => size == 32,
             Self::One(class) => (1..=8).contains(&size) && class != SysvClass::NoClass,
             Self::Two(a, b) => {
                 (9..=16).contains(&size) && (a != SysvClass::NoClass || b != SysvClass::NoClass)
@@ -686,6 +694,8 @@ impl std::fmt::Display for SysvClasses {
         match self {
             Self::Empty => f.write_str("empty"),
             Self::Memory => f.write_str("memory"),
+            Self::X87 => f.write_str("x87"),
+            Self::ComplexX87 => f.write_str("cx87"),
             Self::One(a) => f.write_str(a.mnemonic()),
             Self::Two(a, b) => write!(f, "{}.{}", a.mnemonic(), b.mnemonic()),
         }
@@ -704,6 +714,8 @@ impl std::str::FromStr for SysvClasses {
         match text {
             "empty" => Ok(Self::Empty),
             "memory" => Ok(Self::Memory),
+            "x87" => Ok(Self::X87),
+            "cx87" => Ok(Self::ComplexX87),
             _ => match text.split_once('.') {
                 Some((a, b)) => Ok(Self::Two(class(a)?, class(b)?)),
                 None => Ok(Self::One(class(text)?)),
@@ -813,4 +825,22 @@ impl RecordLayout {
             .max()
             .unwrap_or(1)
     }
+}
+
+/// The mark at one parameter position of a canonical mark list.
+#[must_use]
+pub fn param_mark(marks: &[ParamMark], index: usize) -> ParamMark {
+    marks.get(index).copied().unwrap_or(ParamMark::None)
+}
+
+/// The canonical form of a mark list for `count` parameters: empty when every
+/// mark is [`ParamMark::None`], and otherwise the list itself.
+#[must_use]
+pub fn canonical_marks(marks: Vec<ParamMark>, count: usize) -> Vec<ParamMark> {
+    if marks.iter().all(|mark| matches!(mark, ParamMark::None)) {
+        return Vec::new();
+    }
+    let mut marks = marks;
+    marks.resize(count, ParamMark::None);
+    marks
 }

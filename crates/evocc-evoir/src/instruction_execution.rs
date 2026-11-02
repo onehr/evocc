@@ -136,7 +136,7 @@ pub(super) fn execute_instruction(
                     .check_fixed_fp_environment()
                     .map_err(|error| InterpreterError::MemoryAccess { block, error })?;
             }
-            floating::execute(operation, block, values)?;
+            floating::execute(operation, block, values, state.fp_model)?;
         }
         Inst::StrictFloating(operation) => {
             if operation.instruction.is_complex_helper() && state.compiler_rt_complex {
@@ -683,12 +683,7 @@ pub(super) fn execute_instruction(
                         state.world = world;
                         state.save_vector(representation)
                     }
-                    EvoIRType::Bits(_)
-                    | EvoIRType::F16
-                    | EvoIRType::BF16
-                    | EvoIRType::F32
-                    | EvoIRType::F64
-                    | EvoIRType::F128 => {
+                    ty if matches!(ty, EvoIRType::Bits(_)) || floating_kind(ty).is_some() => {
                         let raw = if *volatile {
                             let (raw, world) = state
                                 .memory

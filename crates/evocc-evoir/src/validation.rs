@@ -444,6 +444,8 @@ pub fn evoir_access_layout(ty: &EvoIRType) -> Result<Option<AccessLayout>, Strin
         EvoIRType::F32 => 4,
         EvoIRType::F64 => 8,
         EvoIRType::F128 => 16,
+        // The first ten bytes of the 16-byte object (EvoIR 3.13.7).
+        EvoIRType::F80 => 10,
         // Both admitted AArch64 profiles use eight-byte pointers aligned to
         // eight bytes. Packed members may lower the alignment, not the size.
         EvoIRType::Ptr(_) | EvoIRType::FnPtr { .. } => 8,
@@ -457,7 +459,13 @@ pub fn evoir_access_layout(ty: &EvoIRType) -> Result<Option<AccessLayout>, Strin
     // so the natural alignment is capped at the widest executed scalar rather
     // than at a register. Every narrower width is unchanged, its size being at
     // most eight bytes already.
-    let align = u32::try_from(size.min(16)).map_err(|_| "invalid access alignment".to_owned())?;
+    // An `f80` is accessed at 10 bytes and alignment 16, the alignment of the
+    // 16-byte object (EvoIR 3.13.7).
+    let align = if *ty == EvoIRType::F80 {
+        16
+    } else {
+        u32::try_from(size.min(16)).map_err(|_| "invalid access alignment".to_owned())?
+    };
     Ok(Some(AccessLayout::new(size, align)))
 }
 

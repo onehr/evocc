@@ -2587,12 +2587,7 @@ impl<'a> Cursor<'a> {
             } else {
                 None
             };
-            let sysv = if self.at(", sysv=") {
-                self.expect(", sysv=")?;
-                Some(self.ident()?.parse::<evocc_types::SysvClasses>()?)
-            } else {
-                None
-            };
+            let sysv = self.sysv()?;
             let lp64d = self.lp64d()?;
             let abi_align = self.abi_align()?;
             self.expect(")")?;
@@ -2632,6 +2627,7 @@ impl<'a> Cursor<'a> {
             ("f32", EvoIRType::F32),
             ("f64", EvoIRType::F64),
             ("f128", EvoIRType::F128),
+            ("f80", EvoIRType::F80),
             ("world", EvoIRType::World),
             ("void", EvoIRType::Void),
         ] {

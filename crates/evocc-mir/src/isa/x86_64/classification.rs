@@ -41,7 +41,9 @@ pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<Piece>, String> {
         return Err("invalid SysV record shape".into());
     }
     let classes = match shape.sysv.ok_or("an x86-64 record requires a sysv mark")? {
-        SysvClasses::Empty | SysvClasses::Memory => return Ok(Vec::new()),
+        SysvClasses::Empty | SysvClasses::Memory | SysvClasses::X87 | SysvClasses::ComplexX87 => {
+            return Ok(Vec::new())
+        }
         SysvClasses::One(a) => vec![a],
         SysvClasses::Two(a, b) => vec![a, b],
     };

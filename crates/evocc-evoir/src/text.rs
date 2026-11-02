@@ -323,6 +323,17 @@ pub fn render_pre_fenv_module(module: &Module) -> Result<String, String> {
     Ok(legacy)
 }
 
+/// The hexadecimal digits of the bit pattern in a floating constant.
+fn constant_digits(ty: &EvoIRType) -> usize {
+    match ty {
+        EvoIRType::F16 | EvoIRType::BF16 => 4,
+        EvoIRType::F32 => 8,
+        EvoIRType::F128 => 32,
+        EvoIRType::F80 => 20,
+        _ => 16,
+    }
+}
+
 fn render_type(ty: &EvoIRType) -> String {
     match ty {
         EvoIRType::Bits(width) => format!("bits<{width}>"),
@@ -331,6 +342,7 @@ fn render_type(ty: &EvoIRType) -> String {
         EvoIRType::F32 => "f32".to_owned(),
         EvoIRType::F64 => "f64".to_owned(),
         EvoIRType::F128 => "f128".to_owned(),
+        EvoIRType::F80 => "f80".to_owned(),
         EvoIRType::Ptr(space) => format!(
             "ptr<{}>",
             match space {
@@ -529,12 +541,7 @@ impl FunctionRenderer {
                         render_value(&operation.result),
                         render_type(&operation.result.ty),
                         bits,
-                        width = match operation.result.ty {
-                            EvoIRType::F16 | EvoIRType::BF16 => 4,
-                            EvoIRType::F32 => 8,
-                            EvoIRType::F128 => 32,
-                            _ => 16,
-                        }
+                        width = constant_digits(&operation.result.ty)
                     )
                 } else {
                     format!(

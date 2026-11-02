@@ -46,11 +46,40 @@ fn a_mark_names_its_classes_and_round_trips() {
             " byval(0, 1, sysv=empty)",
             ParamMark::ByVal(shape(0, 1, SysvClasses::Empty)),
         ),
+        (
+            " sret(16, 16, sysv=x87)",
+            ParamMark::Sret(shape(16, 16, SysvClasses::X87)),
+        ),
+        (
+            " byval(32, 16, sysv=cx87)",
+            ParamMark::ByVal(shape(32, 16, SysvClasses::ComplexX87)),
+        ),
     ] {
         let module = parse_section9_module(declaration(text).as_bytes()).unwrap();
         validate_module(&module).unwrap();
         assert_eq!(module.declares[0].param_marks[0], expected, "{text}");
         assert_eq!(render_module(&module), declaration(text), "{text}");
+    }
+}
+
+#[test]
+fn an_x87_class_names_its_size() {
+    // `x87` is a record of 16 bytes and `cx87` a `_Complex long double`.
+    for mark in [" byval(16, 1, sysv=x87)", " sret(32, 16, sysv=cx87)"] {
+        let module = parse_section9_module(declaration(mark).as_bytes()).unwrap();
+        validate_module(&module).unwrap();
+    }
+    for mark in [
+        " byval(8, 8, sysv=x87)",
+        " byval(32, 16, sysv=x87)",
+        " byval(16, 16, sysv=cx87)",
+        " byval(16, 16, sysv=x87.x87)",
+    ] {
+        let rejected = match parse_section9_module(declaration(mark).as_bytes()) {
+            Err(_) => true,
+            Ok(module) => validate_module(&module).is_err(),
+        };
+        assert!(rejected, "{mark} must not validate");
     }
 }
 

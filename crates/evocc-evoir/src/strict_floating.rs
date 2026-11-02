@@ -175,10 +175,14 @@ pub(super) fn execute(
         .iter()
         .map(|value| read_value(values, value, block))
         .collect::<Result<Vec<_>, _>>()?;
+    if !operation.instruction.operands_computable(&inputs) {
+        return Err(InterpreterError::NonCanonicalOperand { block });
+    }
     let environment = state.world.fp_environment();
-    let result = operation
-        .instruction
-        .evaluate_strict(&inputs, environment.rounding);
+    let result =
+        operation
+            .instruction
+            .evaluate_strict_in(state.fp_model, &inputs, environment.rounding);
     state.world = state
         .world
         .with_fp_environment(environment.raised(result.status));

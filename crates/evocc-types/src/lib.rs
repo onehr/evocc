@@ -25,7 +25,8 @@ mod target;
 pub use lp64d::{Lp64dPiece, Lp64dPieces};
 use target::{bit_field_layout, explicit_alignment, packs_bit_field, place_bit_field};
 pub use target::{
-    Isa, ObjectFormat, OperatingSystem, SysvClass, SysvClasses, TargetPlatform, VaListKind,
+    canonical_marks, param_mark, Isa, ObjectFormat, OperatingSystem, SysvClass, SysvClasses,
+    TargetPlatform, VaListKind,
 };
 
 /// The requested ELF TLS addressing contract. It is independent of C linkage.
@@ -1651,24 +1652,6 @@ impl ParamMark {
     }
 }
 
-/// The mark at one parameter position of a canonical mark list.
-#[must_use]
-pub fn param_mark(marks: &[ParamMark], index: usize) -> ParamMark {
-    marks.get(index).copied().unwrap_or(ParamMark::None)
-}
-
-/// The canonical form of a mark list for `count` parameters: empty when every
-/// mark is [`ParamMark::None`], and otherwise the list itself.
-#[must_use]
-pub fn canonical_marks(marks: Vec<ParamMark>, count: usize) -> Vec<ParamMark> {
-    if marks.iter().all(|mark| matches!(mark, ParamMark::None)) {
-        return Vec::new();
-    }
-    let mut marks = marks;
-    marks.resize(count, ParamMark::None);
-    marks
-}
-
 /// EvoIR type: the narrowing of C's rich type system into bit-level and
 /// memory-level representations suitable for equality saturation.
 ///
@@ -1689,6 +1672,10 @@ pub enum EvoIRType {
     F32,
     F64,
     F128,
+    /// The x87 double-extended format: a sign, 15 exponent bits, an explicit
+    /// integer bit and 63 fraction bits (EvoIR 3.13.7). Its object is 16 bytes
+    /// wide, but a scalar access reads and writes the first 10.
+    F80,
     /// Typed pointer into one address space.
     Ptr(AddressSpace),
     /// Pointer to one complete lowered function interface. The final

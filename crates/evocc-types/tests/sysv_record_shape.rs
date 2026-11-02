@@ -15,6 +15,8 @@ fn class_count_and_size_agree() {
             SysvClasses::Two(SysvClass::Integer, SysvClass::NoClass),
             SysvClasses::Two(SysvClass::NoClass, SysvClass::Sse),
             SysvClasses::Two(SysvClass::Sse, SysvClass::Integer),
+            SysvClasses::X87,
+            SysvClasses::ComplexX87,
         ] {
             let expected = match classes {
                 SysvClasses::Empty => size == 0,
@@ -23,6 +25,8 @@ fn class_count_and_size_agree() {
                 | SysvClasses::Two(SysvClass::NoClass, SysvClass::NoClass) => false,
                 SysvClasses::One(_) => size > 0 && size <= 8,
                 SysvClasses::Two(_, _) => size > 8 && size <= 16,
+                SysvClasses::X87 => size == 16,
+                SysvClasses::ComplexX87 => size == 32,
             };
             assert_eq!(classes.valid(size), expected, "{classes}, size={size}");
             assert_eq!(classes.to_string().parse::<SysvClasses>().unwrap(), classes);
@@ -69,7 +73,9 @@ fn class_spelling_has_no_aliases_or_extra_pieces() {
     for text in [
         "",
         "INTEGER",
-        "x87",
+        "x87.x87",
+        "cx87.sse",
+        "x87up",
         "empty.none",
         "memory.integer",
         "integer.",

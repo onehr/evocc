@@ -111,6 +111,7 @@ pub(crate) fn promoted_type(ty: &EvoIRType) -> bool {
                 | EvoIRType::BF16
                 | EvoIRType::F64
                 | EvoIRType::F128
+                | EvoIRType::F80
                 | EvoIRType::Ptr(_)
                 | EvoIRType::FnPtr { .. }
         )
