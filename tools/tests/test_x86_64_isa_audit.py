@@ -54,6 +54,12 @@ class Allowlist(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(audit.allowed(name))
 
+    def test_the_instructions_of_a_user_template_are_read_like_the_rest(self) -> None:
+        for name in ("rdtsc", "cpuid", "bswap", "xadd", "cmpxchg", "xchg", "sqrtsd", "movsb", "mul"):
+            with self.subTest(name=name):
+                self.assertTrue(audit.allowed(name))
+        self.assertFalse(audit.allowed("rdrand"))
+
     def test_an_instruction_above_the_baseline_is_refused(self) -> None:
         for name in ("vaddsd", "vmovdqu", "vfmadd231sd", "tzcnt", "lzcnt", "popcnt", "andn", "bzhi", "shlx",
                      "pdep", "pshufb", "pmulld", "roundsd", "haddpd", "movbe", "cmpxchg16b", "fld", "fisttpl", "fisttpll",

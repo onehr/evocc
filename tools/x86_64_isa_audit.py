@@ -12,7 +12,10 @@ a run under `qemu-x86_64 -cpu qemu64` find an instruction above the baseline
 The modes, the command file and the report are those of tools/riscv64/audit.py,
 whose helpers this tool reuses. The tool decodes each object with
 `objdump -d --no-show-raw-insn`. An object passes when it is an x86-64 object,
-every mnemonic is in the allowlist and nothing is undecodable. The producer of
+every mnemonic is in the allowlist and nothing is undecodable. An object file
+does not say which instructions came from the template of a user `asm`, so the
+audit reads them like the rest: an instruction of a template above the
+baseline is an offense of its object. The producer of
 an EvoCC object is the line "EvoCC VERSION TARGET" of .comment. The exit status
 is 0 when no object has an offense, no object has another producer than EvoCC
 and no command failed.
@@ -53,7 +56,7 @@ ALLOWED = frozenset("""
 mov movb movw movl movabs lea push pop pushf popf leave ret call jmp nop nopw nopl xchg cltq cltd cqto cwtl cwtd cbtw
 add adc sub sbb inc dec neg not mul imul div idiv and or xor test cmp shl sal shr sar rol ror rcl rcr shld shrd
 bt bts btr btc bsf bsr bswap xadd cmpxchg cmpxchg8b cmc clc stc cld std lahf sahf
-ud1 ud1l ud2 hlt int3 syscall rdtsc endbr64 lfence mfence sfence pause prefetcht0 prefetcht1 prefetcht2 prefetchnta
+ud1 ud1l ud2 hlt int3 syscall rdtsc cpuid endbr64 lfence mfence sfence pause prefetcht0 prefetcht1 prefetcht2 prefetchnta
 movs stos lods scas cmps movsb movsw movsl movsq stosb stosw stosl stosq lodsb lodsw lodsl lodsq
 scasb scasw scasl scasq cmpsb cmpsw cmpsl cmpsq movslq movnti ldmxcsr stmxcsr
 movss movsd movaps movups movapd movupd movdqa movdqu movd movq movhps movlps movhpd movlpd movmskps movmskpd
