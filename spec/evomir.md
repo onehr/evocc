@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.25.0** | **Pinned ground truth**
+**Revision 1.26.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -191,7 +191,11 @@ argument that needs more registers than remain goes to the stack whole, and a
 later argument can still use a free register. Results use `%rax` and `%rdx`. A narrow integer uses the Section 6.2 extension rule.
 
 `float` and `double` travel in `%xmm0` to `%xmm7`, counted apart from the
-general registers, and a result in `%xmm0` and `%xmm1`. A record of one or two
+general registers, and a result in `%xmm0` and `%xmm1`. A `long double`
+argument is in memory, 16-byte aligned, and takes no register; its result is
+in `%st(0)`. A record of class `x87` is a memory argument and a result in
+`%st(0)`; a record of class `cx87` is a memory argument and a result in
+`%st(0)` and `%st(1)`. A record of one or two
 eightbytes takes, for each eightbyte, the next general register when its class
 is `integer` and the next SSE register when it is `sse`, all of them or, when a
 bank lacks a register, none: the record then goes to the stack whole, and a
@@ -277,6 +281,47 @@ admits the four rounding modes. The check is `stmxcsr -4(%rsp); movl -4(%rsp),
 %r10d; andl mask, %r10d; cmpl $0x1f80, %r10d; je ok; ud1l 3064(%eax), %eax`,
 placed where the analysis of Section 2.6 puts it. The code never writes MXCSR.
 
+#### x87 forms
+
+A value of `f80` is a `simd128` register: no value stays on the x87 stack
+between two forms. A form copies its operands with `movups` to the 64 bytes
+below `%rsp`, loads them with `fldt`, runs the x87 instruction, stores the
+result with `fstpt` and loads it back into the register. No call and no push
+comes between, so the bytes are not disturbed. The registers that a form
+writes besides its destination are `%r10` and, for a conversion to an integer,
+its destination. Every form uses only the baseline of x86-64: there is no
+`fisttp`.
+
+| Form | Expansion |
+|---|---|
+| `fp.add`, `sub`, `mul`, `div` | `fldt a; fldt b; faddp`, `fsubrp`, `fmulp` or `fdivrp %st, %st(1)` |
+| `fp.neg` | `pextrw $4`, `xorl $0x8000`, `pinsrw $4`; no x87 instruction, so no quieting |
+| `fp.to_bits`, `from_bits` | `movq` and `pextrw $4`, `movq` and `pinsrw $4` |
+| `fp.convert` | `fstps`, `fstpl` and `movss`, `movsd`; `movss`, `movsd` and `flds`, `fldl` |
+| `fp.from_signed`, `from_unsigned` | `fildl`, `fildq`; an unsigned 64-bit value with its top bit set adds `2^64` with `fadds` |
+| `fp.oeq`, `une`, `quiet_*` | `fucomip`, with `fstp %st(0)`, `sete` and `setnp` or `setne` and `setp` |
+| `fp.olt`, `ole`, `ogt`, `oge` | `fcomip` of the swapped operands, `seta` or `setae` |
+| `fp.to_signed`, `to_unsigned`, `to_int_defined` | the NaN test on the exponent, two `fcomip` against the exact bounds, then `fistpl` or `fistpq` with the rounding of the control word set to zero; zero where a test fails |
+| `ldr.t`, `str.t` | `movq (m), %r10; movq %r10, x; movzwl 8(m), %r10d; pinsrw $4, %r10d, x` and the reverse with `pextrw`. A volatile access is one `fldt` or one `fstpt`. |
+
+The call that returns an `f80` pops `%st(0)` and `%st(1)` into `%xmm0` and
+`%xmm1` at once, and `ret` pushes the values it returns. `fcomip` raises
+INVALID for any NaN, `fucomip` for a signaling NaN only. A conversion to an
+integer raises INVALID, through `0 / 0`, for a value outside the range.
+
+An `f80` operation of the fixed profile requires the control word with
+`(CW & 0xf3f) == 0x33f`: extended precision, round to nearest and every
+exception masked. A strict operation masks with `0x33f`. The check is `fnstcw
+-4(%rsp); movzwl -4(%rsp), %r10d; andl mask, %r10d; cmpl $0x33f, %r10d; je ok;
+ud1l 3064(%eax), %eax`, placed with the check of MXCSR.
+
+A product or a quotient of complex values calls `__mulsc3`, `__muldc3`,
+`__mulxc3`, `__divsc3`, `__divdc3` or `__divxc3`. The two floats of a
+`_Complex float` result share `%xmm0`; the lowering splits them with bit
+moves. The four arguments of an `f80` helper are in memory and its two parts
+return in `%st(0)` and `%st(1)`. A conversion between an `f80` and an integer
+of 128 bits calls `__floattixf`, `__floatuntixf`, `__fixxfti` or `__fixunsxfti`.
+
 #### Variadic functions
 
 A variadic callee stores `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8` and `%r9` and
@@ -348,15 +393,14 @@ The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
 
 #### Limits
 
-This target admits signatures of integers, pointers, `float` and `double`,
-variadic functions, integer and SSE2 scalar operations, scalar loads and
+This target admits signatures of integers, pointers, `float`, `double` and
+`long double`, variadic functions, integer and SSE2 scalar operations, scalar loads and
 stores, register pairs, fixed and dynamic frame objects, spills, branches,
 calls, records that SysV passes in registers or in memory, globals, block
 addresses, `mem.copy`, atomics of one to eight bytes, operand-free inline
 assembly and symbol metadata.
 It refuses more than two integer or two SSE results, TLS, binary128, the half
-formats, x87 values, vectors, complex multiplication and division, inline
-assembly operands and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
+formats, vectors, inline assembly operands and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -377,7 +421,7 @@ physical registers, spill slots and frame offsets.
 | `gpr64` | `bits<N>` with `33 <= N <= 64`; every pointer; each half of a `bits<128>` | `x` |
 | `simd32` | `f32` | `s` |
 | `simd64` | `f64`; an 8-byte integer or floating vector | `d` |
-| `simd128` | `f128` (Linux ABI profile only); a 16-byte integer or floating vector; AES operands | `q` |
+| `simd128` | `f128` (Linux ABI profile only); an `f80` on x86-64, where bits 0 to 79 hold the value and the others are zero; a 16-byte integer or floating vector; AES operands | `q` |
 | `flags` | The NZCV result of a comparison or a flag-setting form | none |
 
 The general classes and the SIMD classes are views of two register files.
@@ -643,6 +687,7 @@ virtual register.
 | `ldr.p`, `ldr.pf` / `str.p` | An 8-byte load of an object pointer or a function pointer, or a store of a pointer. Emitted as `ldr`/`str`. The interpreter reconstructs provenance as EvoIR Sections 5.3 and 5.4 do and reports `E3013` on a partial shadow. |
 | `strb`, `strh`, `str.w`, `str.x rt, [rn, #off]` | 1, 2, 4 or 8 bytes at `rn + off` `:=` the low bytes of `rt`. |
 | `ldr.s`, `ldr.d`, `ldr.q` / `str.s`, `str.d`, `str.q` | Load or store of a `simd32`, `simd64` or `simd128` value. |
+| `ldr.t` / `str.t` | Ten bytes between memory and the low ten bytes of a `simd128` register that holds an `f80`; a load makes the other six bytes of the value zero, and a store leaves bytes 10 to 15 of the object as they are. x86-64 only. |
 | `ldr.h` / `str.h` | Two bytes between memory and the `h` view of a `simd32` register; a load makes the other bits of the register zero. A binary16 HFA member moves with them (Section 6.3). |
 | `ldp rd1, rd2, [rn, #off]` / `stp rt1, rt2, [rn, #off]` | Two `gpr64` registers at `rn + off` and `rn + off + 8`, optional writeback `!`. Lowering uses them for a `bits<128>` access at alignment 8 or more without a mask and for a 128-bit `va_arg`; a masked `bits<128>` access uses two `ldr.x` or `str.x`, each with its half of the mask. Not single-copy atomic. |
 | ` volatile` marker | The access appears in the volatile trace (EvoIR Section 4.3) and is never merged with a neighbor. |
@@ -2180,13 +2225,13 @@ value-form      := "mov " use | "mov #" int
                  | "atomic.load." atomic-kind " " atomic-order [" volatile"] " [" use "]"
                  | "atomic.rmw." rmw-op "." atomic-kind " " atomic-order [" volatile"]
                    " " use ", [" use "]" [", " use]
-                 | "fp." ["strict."] fp-op [".i" int] (".f32" | ".f64") " (" uses ")"
+                 | "fp." ["strict."] fp-op [".i" int] (".f32" | ".f64" | ".f80") " (" uses ")"
                  | "vec." ("pack" | "extract") "." int "." int " (" uses ")"
                  | "crypto." ("aese" | "aesd" | "aesmc" | "aesimc") " (" uses ")"
                  | "frame.address [" ("incoming" | "gr_top" | "saved_lr" | "fp" | "fp_" int) "]"
 load-op         := "ldrb" | "ldrh" | "ldrsb" | "ldrsh" | "ldrsw"
-                 | "ldr.w" | "ldr.x" | "ldr.p" | "ldr.pf" | "ldr.s" | "ldr.d" | "ldr.q"
-store-op        := "strb" | "strh" | "str.w" | "str.x" | "str.p" | "str.s" | "str.d" | "str.q"
+                 | "ldr.w" | "ldr.x" | "ldr.p" | "ldr.pf" | "ldr.s" | "ldr.d" | "ldr.q" | "ldr.t"
+store-op        := "strb" | "strh" | "str.w" | "str.x" | "str.p" | "str.s" | "str.d" | "str.q" | "str.t"
 binop           := "add" | "sub" | "mul" | "sdiv" | "udiv" | "and" | "orr" | "eor"
                  | "lsl" | "lsr" | "asr"
 cond            := "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "lo" | "ls" | "hi" | "hs"
@@ -2293,6 +2338,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.26.0, 2026-11-03.** The x86-64 target emits `long double` values: the class `simd128` holds an `f80`, the kinds `ldr.t` and `str.t` move ten bytes, and each x87 form runs through the 64 bytes below `%rsp` (Section 1.5). It passes an `f80` and the records of class `x87` and `cx87` in memory, returns them in `%st(0)` and `%st(1)`, calls the libgcc helpers of complex products and quotients and checks the control word of the x87. No AArch64 or RISC-V64 rule or emitted byte changes.
 
 **Revision 1.25.0, 2026-11-01.** The x86-64 target emits `float` and `double` operations in SSE2, passes `sse` eightbytes of records in SSE registers, checks MXCSR as the fixed and the strict profile require, calls the hosted `fma` for an explicit fused operation, and supports variadic functions with a register save area and the `va_list` of the psABI (Section 1.5). No AArch64 rule or emitted byte changes.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Generate call pairs for the SysV cross-compiler test: integer shapes, and
-with --sse the floating-point and mixed ones."""
+"""Generate call pairs for the SysV cross-compiler test: integer shapes, with
+--sse the floating-point and mixed ones, and with --x87 the shapes of `long
+double` and of the three _Complex types."""
 
 import argparse
 import functools
@@ -99,6 +100,49 @@ SSE_RECORDS = {
     "sm24": ("struct { double t[3]; }", "{ { 1.5, 2.5, 3.5 } }", [("t[0]", "1.5"), ("t[1]", "2.5"), ("t[2]", "3.5")]),
     "sm20": ("struct { float t[5]; }", "{ { 1.5f, 2.5f, 3.5f, 4.5f, 5.5f } }", [("t[0]", "1.5f"), ("t[4]", "5.5f")]),
 }
+# The x87 and complex classes. A `long double` is X87 and X87UP: memory as an
+# argument, `%st(0)` as a result. A record of exactly one is `x87`, and so is a
+# union of one or of two. A bare `_Complex long double` returns in `%st(0)` and
+# `%st(1)`, and the record that holds one is memory. `_Complex float` is one SSE
+# eightbyte and `_Complex double` two.
+X87_SCALARS = [
+    ("ldouble", "long double", ["0.0L", "-1.5L", "3.14159265358979323846264338327950288L", "1e4000L"]),
+    ("cfloat", "float _Complex", ["__builtin_complex(1.5f, -2.5f)", "__builtin_complex(0.0f, 16777216.0f)"]),
+    ("cdouble", "double _Complex", ["__builtin_complex(1.5, -2.5)", "__builtin_complex(1e300, -0.0)"]),
+    ("cldouble", "long double _Complex",
+     ["__builtin_complex(1.5L, -2.5L)", "__builtin_complex(1e4000L, 3.14159265358979323846264338327950288L)"]),
+]
+X87_RECORDS = {
+    "xld": ("struct { long double x; }", "{ 1.5L }", [("x", "1.5L")]),
+    "xarr": ("struct { long double t[1]; }", "{ { -2.5L } }", [("t[0]", "-2.5L")]),
+    "xnest": ("struct { struct { long double x; } in; }", "{ { 3.25L } }", [("in.x", "3.25L")]),
+    "xun": ("union { long double x; }", "{ 4.5L }", [("x", "4.5L")]),
+    "xun2": ("union { long double x; long double y; }", "{ 5.5L }", [("x", "5.5L")]),
+    "xemp": ("struct { long double x; struct { } e; }", "{ 6.5L }", [("x", "6.5L")]),
+    "xpk1": ("struct __attribute__((packed)) { long double x; }", "{ 7.5L }", [("x", "7.5L")]),
+    "xld2": ("struct { long double a, b; }", "{ 1.25L, -2.75L }", [("a", "1.25L"), ("b", "-2.75L")]),
+    "xldi": ("struct { long double x; int i; }", "{ 8.5L, -9 }", [("x", "8.5L"), ("i", "-9")]),
+    "xild": ("struct { int i; long double x; }", "{ 10, -11.5L }", [("i", "10"), ("x", "-11.5L")]),
+    "xund": ("union { long double x; double d; }", "{ 12.5L }", [("x", "12.5L")]),
+    "xunl": ("union { long double x; long l; }", "{ 13.5L }", [("x", "13.5L")]),
+    "xsb": ("struct { long double x; } __attribute__((aligned(32)))", "{ 14.5L }", [("x", "14.5L")]),
+    "xpk": ("struct __attribute__((packed)) { char c; long double x; }", "{ 'p', 15.5L }",
+            [("c", "'p'"), ("x", "15.5L")]),
+    "xcf": ("struct { float _Complex z; }", "{ __builtin_complex(1.5f, -2.5f) }", [("z", "__builtin_complex(1.5f, -2.5f)")]),
+    "xcd": ("struct { double _Complex z; }", "{ __builtin_complex(3.5, -4.5) }", [("z", "__builtin_complex(3.5, -4.5)")]),
+    "xcl": ("struct { long double _Complex z; }", "{ __builtin_complex(5.5L, -6.5L) }",
+            [("z", "__builtin_complex(5.5L, -6.5L)")]),
+    "xcfi": ("struct { float _Complex z; int i; }", "{ __builtin_complex(1.25f, 2.25f), -7 }",
+             [("z", "__builtin_complex(1.25f, 2.25f)"), ("i", "-7")]),
+    "xcdl": ("struct { double _Complex z; long l; }", "{ __builtin_complex(1.25, 2.25), -8L }",
+             [("z", "__builtin_complex(1.25, 2.25)"), ("l", "-8L")]),
+    "xcc": ("struct { float _Complex a; double _Complex b; }", "{ __builtin_complex(1.5f, 2.5f), __builtin_complex(3.5, 4.5) }",
+            [("a", "__builtin_complex(1.5f, 2.5f)"), ("b", "__builtin_complex(3.5, 4.5)")]),
+}
+X87_SSE_NAMES = ["xcf", "xcd", "xcfi", "xcdl"]
+X87_SRET = ["xld2", "xsb", "xpk", "xcl"]
+# Records of the three classes in one call: the SSE registers and the stack mix.
+MANY_X87 = ["xld", "xcd", "xcl", "xld2", "xcf", "xund", "sd2", "xcdl", "xarr", "xcc"]
 SSE_NAMES_ALL = ["sd1", "sf1", "sf2", "sf3", "sf4", "sd2", "sdl", "sld", "sfi", "sfd", "sdf", "sun", "suf",
              "snest", "sarr", "sdarr", "sbit", "sempty", "sal16", "szu", "szw", "szn", "szs", "sm24", "sm20", "r16", "pad", "m24"]
 MEMORY = {"m24", "m17", "m104", "pk"}
@@ -125,6 +169,15 @@ def enable_sse():
     SRET_CHECKED.extend(["sm24", "sm20"])
     SSE_NAMES.extend(SSE_NAMES_ALL)
     SCALARS.extend(FLOATING)
+def enable_x87():
+    """Add the shapes of `long double` and of the _Complex types; they need `enable_sse`."""
+    RECORDS.update(X87_RECORDS)
+    MEMORY.update({"xld2", "xund", "xunl", "xsb", "xpk", "xcl"})
+    SRET_CHECKED.extend(X87_SRET)
+    SSE_NAMES.extend(X87_SSE_NAMES)
+    SCALARS.extend(X87_SCALARS)
+
+
 LEAD = "0x1111111111111111L"
 TAIL = "(-0x2222222222222222L)"
 
@@ -270,9 +323,12 @@ def sret_checks():
     return out
 
 
-def sources(sse=False):
+def sources(sse=False, x87=False):
+    sse = sse or x87
     if sse:
         enable_sse()
+    if x87:
+        enable_x87()
     subject, reference, declarations, checks = [], [], [], []
     for name, ty, values in SCALARS:
         subject += [f"{ty} ev_{name}({ty} x) {{ return x; }}",
@@ -346,7 +402,9 @@ def sources(sse=False):
     checks += ['long x=41; if(ev_ptr(&x)!=&x || through_ptr()) { puts("FAIL pointer"); failed=1; }',
                'if(ev_fn(add)(11)!=18 || through_fn()) { puts("FAIL function pointer"); failed=1; }']
     # The lists of `many`: the integer one, and the floating-point one with `sse`.
-    lists = [{}, {"names": MANY_SSE, "suffix": "_sse"}][: 2 if sse else 1]
+    lists = [{}, {"names": MANY_SSE, "suffix": "_sse"}][: 2 if sse or x87 else 1]
+    if x87:
+        lists.append({"names": MANY_X87, "suffix": "_x87"})
     subject = ['#include "shapes.h"', *declarations_of("ref_"),
                *[line for kw in lists for line in many_declaration("ref_", **kw)], *subject,
                *functions("ev_"), *caller("ev_", "ref_"),
@@ -380,7 +438,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--sse", action="store_true", help="add floating-point and mixed shapes")
+    parser.add_argument("--x87", action="store_true", help="add long double and _Complex shapes; implies --sse")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for name, text in sources(args.sse).items():
+    for name, text in sources(args.sse, args.x87).items():
         (args.output / name).write_text(text)

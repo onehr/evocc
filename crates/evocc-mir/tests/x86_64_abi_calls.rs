@@ -88,6 +88,16 @@ fn sse_and_mixed_calls_agree_with_gcc_and_clang_in_both_directions() {
     generated_calls_agree("sse", &["--sse"], 251);
 }
 
+/// Design Section 5.5 for the x87 and complex classes: a `long double` and the
+/// three `_Complex` types as scalars, as results and in records (X87 and X87UP
+/// alone, in a union, nested, with an empty member, packed, with an integer, in
+/// memory, aligned to 32), and the records of the three classes in one call.
+/// Clang 19 agrees with GCC 14 on all of them.
+#[test]
+fn x87_and_complex_calls_agree_with_gcc_and_clang_in_both_directions() {
+    generated_calls_agree("x87", &["--sse", "--x87"], 311);
+}
+
 /// The integer programs of `tests/riscv64/abi` have no target in them: records
 /// of every size and class, `__int128`, stack arguments and callee-saved
 /// registers. EvoCC compiles each callee, which also calls back into its

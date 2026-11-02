@@ -153,13 +153,42 @@ def layout_member(rng, index, earlier):
     return f"{t} : {width}{member_attributes(rng)};", [], []
 
 
-def layout_source(seed, count):
+# The _Complex types and a value of each part: the real and the imaginary part.
+COMPLEX = [
+    ("float _Complex", "float", "1.5f", "-2.25f"),
+    ("double _Complex", "double", "2.25", "-3.5"),
+    ("long double _Complex", "long double", "3.5L", "-4.25L"),
+]
+
+
+def complex_member(rng, index, check=True):
+    """A _Complex member: its declaration and the (path, value, type) triples to set and check.
+    It draws from its own generator, so that the records of a seed stay the same without --complex."""
+    t, part, re_, im = rng.choice(COMPLEX)
+    name = f"m{index}"
+    value = f"__builtin_complex(({part}){re_}, ({part}){im})"
+    form = rng.random()
+    if form < 0.6:
+        return f"{t} {name};", [(name, value, t)]
+    if form < 0.8:
+        c = rng.randint(1, 3)
+        return f"{t} {name}[{c}];", [(f"{name}[{j}]", value, t) for j in range(c)]
+    return f"struct {{ char c; {t} z; }} {name};", [(f"{name}.c", "65", "char"), (f"{name}.z", value, t)]
+
+
+def layout_source(seed, count, complex_types=False):
     rng = random.Random(seed)
+    crng = random.Random(f"complex-layout-{seed}")
     body, main, earlier = [], [], []
     for k in range(count):
         keyword = "union" if rng.random() < 0.25 else "struct"
         attr = record_attribute(rng, [2, 4, 8, 16])
         members = [layout_member(rng, i, earlier) for i in range(rng.randint(1, 6))]
+        if complex_types:
+            members = [
+                (complex_member(crng, i)[0], [f"m{i}"], []) if crng.random() < 0.25 else m
+                for i, m in enumerate(members)
+            ]
         record = f"{keyword}{attr} r{k} {{ {' '.join(m[0] for m in members)} }};"
         body.append(wrap_pack(rng, record))
         earlier.append((keyword, f"r{k}"))
@@ -228,10 +257,11 @@ def compare(reference, mine, source=None, show=12):
 
 
 class Options:
-    def __init__(self, int_only=False, no_variadic=False, no_long_double=False):
+    def __init__(self, int_only=False, no_variadic=False, no_long_double=False, complex_types=False):
         self.int_only = int_only
         self.no_variadic = no_variadic
         self.no_long_double = no_long_double
+        self.complex_types = complex_types
 
 
 def abi_member(rng, index, opts, earlier):
@@ -304,9 +334,14 @@ class Call:
 
 def abi_records(seed, count, opts):
     rng = random.Random(seed)
+    crng = random.Random(f"complex-abi-{seed}")
     records, earlier = [], []
     for k in range(count):
         members = [abi_member(rng, i, opts, earlier) for i in range(rng.randint(1, 5))]
+        if opts.complex_types:
+            members = [
+                complex_member(crng, i) if crng.random() < 0.3 else m for i, m in enumerate(members)
+            ]
         if not any(sets for _, sets in members):
             z = ("float z;", [("z", "1.5f", "float")])
             if opts.int_only:
@@ -544,8 +579,8 @@ def run_target(args):
     target = args.target
     directory = (Path(args.work) / target).resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    opts = Options(args.int_only, args.no_variadic, args.no_long_double)
-    (directory / "d1.c").write_text(layout_source(args.seed, args.layout_count))
+    opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex)
+    (directory / "d1.c").write_text(layout_source(args.seed, args.layout_count, args.complex))
     abi_sources(args.seed, args.abi_count, directory, opts)
     evocc_assembly(args.evocc, target, "d1.c", directory, [])
     evocc_assembly(args.evocc, target, "a.c", directory, [args.evocc_opt] if args.evocc_opt else [])
@@ -607,11 +642,13 @@ def main():
         parser_.add_argument("--int-only", action="store_true", help="no floating types")
         parser_.add_argument("--no-variadic", action="store_true")
         parser_.add_argument("--no-long-double", action="store_true")
+        parser_.add_argument("--complex", action="store_true", help="members of the three _Complex types")
+    layout.add_argument("--complex", action="store_true", help="members of the three _Complex types")
     args = parser.parse_args()
     if args.verb == "layout":
-        sys.stdout.write(layout_source(args.seed, args.count))
+        sys.stdout.write(layout_source(args.seed, args.count, args.complex))
     elif args.verb == "abi":
-        opts = Options(args.int_only, args.no_variadic, args.no_long_double)
+        opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex)
         abi_sources(args.seed, args.count, args.directory, opts)
     elif args.verb == "compare":
         return 1 if compare(args.reference, args.mine, args.source, args.show) else 0
