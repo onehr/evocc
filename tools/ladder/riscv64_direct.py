@@ -957,8 +957,8 @@ def ctest(args) -> dict:
                         "root": f"tools/ladder/{lane.root}/environment.sh", "shims": []},
         "commands": {"build": "$CC $program.c -o $program -lm",
                      "test": "timeout 60 ./$program; exit 0 and stdout equal to $program.c.expected"},
-        "units": {"compileCommands": len(programs), "sources": len(programs),
-                  "files": [path.name for path in programs]},
+        "units": {"compileCommands": len(programs), "sources": len(units),
+                  "files": [unit["source"] for unit in units], "refusedByName": sorted(refused)},
         "audit": audit, "reference": results.get("reference"), "evocc": results["evocc"],
         "harness": [], "notes": [
             "The programs, their expected output and the pass rule are those of the AArch64 rung "
