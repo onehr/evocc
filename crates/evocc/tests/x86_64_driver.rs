@@ -572,6 +572,8 @@ fn long_double_and_complex_programs_end_as_gcc_14_ends_them() {
                    if (__real__ d != 1.0 || __imag__ d != 0.0) return 15;\n\
                    _Complex float f = __builtin_complex(1.0f, 1.0f); f = f * f;\n\
                    if (__real__ f != 0.0f || __imag__ f != 2.0f) return 16;\n\
+                   union { long double x; unsigned long long w[2]; } u; u.x = -2.5L;\n\
+                   if (u.w[0] != 0xa000000000000000ULL || (u.w[1] & 0xffff) != 0xc000) return 17;\n\
                    return 0; }\n",
                 0,
             ),
