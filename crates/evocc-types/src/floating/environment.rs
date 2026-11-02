@@ -97,6 +97,16 @@ impl FpModel {
             crate::Isa::X86_64 => Self::X86_64,
         }
     }
+
+    /// The model of an operation that names none. The x87 format exists in
+    /// the x86-64 model only, so an operand of that format decides.
+    pub(super) const fn implied(kinds: [FloatKind; 2]) -> Self {
+        if matches!(kinds[0], FloatKind::X87) || matches!(kinds[1], FloatKind::X87) {
+            Self::X86_64
+        } else {
+            Self::Aarch64
+        }
+    }
 }
 
 /// Five logical status bits, deliberately independent of libc's fenv_t.
@@ -448,7 +458,8 @@ impl FloatBits {
         op: FiniteOp,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
-        self.target_binary_round_in(FpModel::Aarch64, other, op, rounding)
+        let model = FpModel::implied([self.kind, other.kind]);
+        self.target_binary_round_in(model, other, op, rounding)
     }
 
     pub fn target_binary_round_in(
@@ -649,7 +660,8 @@ impl FloatBits {
         kind: FloatKind,
         rounding: FpRounding,
     ) -> Option<FpResult<Self>> {
-        self.target_convert_round_in(FpModel::Aarch64, kind, rounding)
+        let model = FpModel::implied([self.kind, kind]);
+        self.target_convert_round_in(model, kind, rounding)
     }
 
     pub fn target_convert_round_in(

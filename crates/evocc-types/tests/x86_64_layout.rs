@@ -57,20 +57,28 @@ fn long_double_format_and_storage_are_not_binary128() {
 
 #[test]
 fn extended_constants_enter_target_arithmetic_only_in_the_x86_64_model() {
-    use evocc_types::floating::{FiniteOp, FloatBits, FpRounding};
+    use evocc_types::floating::{FiniteOp, FloatBits, FpModel, FpRounding};
     let one = FloatBits::parse(FloatKind::X87, "1.0").unwrap();
     assert_eq!(one.bits(), 0x3fff8000000000000000);
     assert_eq!(one.kind(), FloatKind::X87);
     assert!(FloatBits::from_bits(FloatKind::X87, 1 << 80).is_none());
-    assert!(one.target_binary(one, FiniteOp::Add).is_none());
-    assert!(one.target_convert(FloatKind::F128).is_none());
+    // The other models have no x87 format.
+    for model in [FpModel::Aarch64, FpModel::Riscv64] {
+        assert!(one.target_binary_in(model, one, FiniteOp::Add).is_none());
+        assert!(one.target_convert_in(model, FloatKind::F128).is_none());
+    }
+    // A call that names no model takes the one that has the format.
+    assert_eq!(
+        one.target_binary(one, FiniteOp::Add).unwrap().bits(),
+        0x4000_8000_0000_0000_0000
+    );
     // A comparison has no model; the arithmetic is `tests/x87_model.rs`.
     assert!(one.target_compare(one, false).is_some());
     let quad = FloatBits::parse(FloatKind::F128, "1.0").unwrap();
     assert_ne!(one.bits(), quad.bits());
     for value in [one, quad] {
         assert!(value
-            .target_convert_round(FloatKind::X87, FpRounding::NearestEven)
+            .target_convert_round_in(FpModel::Aarch64, FloatKind::X87, FpRounding::NearestEven)
             .is_none());
     }
 }

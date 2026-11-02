@@ -1,7 +1,7 @@
 //! Exact binary32/binary64 operations, excluded from the scalar EqSat allowlist.
 use crate::*;
 use evocc_types::floating::{
-    libgcc_complex, ComplexArithmetic, FiniteOp, FloatBits, FpModel, FpResult, FpRounding,
+    libgcc_complex_in, ComplexArithmetic, FiniteOp, FloatBits, FpModel, FpResult, FpRounding,
 };
 use evocc_types::FloatKind;
 use std::cmp::Ordering;
@@ -304,7 +304,8 @@ impl FloatingInst {
             FromBits if self.result.ty == EvoIRType::F80 => inputs[0] & ((1u128 << 80) - 1),
             FromBits => inputs[0],
             ComplexMul { .. } | ComplexDiv { .. } => {
-                self.evaluate_complex(inputs, FpRounding::NearestEven).value
+                self.evaluate_complex(model, inputs, FpRounding::NearestEven)
+                    .value
             }
             Oeq | Une | Olt | Ole | Ogt | Oge | QuietOlt | QuietOle | QuietOgt | QuietOge => {
                 let order = float(0).compare(float(1));
@@ -352,7 +353,12 @@ impl FloatingInst {
 
     /// The part of the qualified Linux helper's result that this
     /// instruction names, in `rounding`, with the status of the whole helper.
-    pub(crate) fn evaluate_complex(&self, inputs: &[u128], rounding: FpRounding) -> FpResult<u128> {
+    pub(crate) fn evaluate_complex(
+        &self,
+        model: FpModel,
+        inputs: &[u128],
+        rounding: FpRounding,
+    ) -> FpResult<u128> {
         let kind = floating_kind(&self.result.ty).expect("validated complex part format");
         let part = |index: usize| FloatBits::from_bits(kind, inputs[index]).expect("operand bits");
         let (op, imaginary) = match self.op {
@@ -360,7 +366,7 @@ impl FloatingInst {
             FloatingOp::ComplexDiv { imaginary } => (ComplexArithmetic::Divide, imaginary),
             _ => unreachable!("validated complex part"),
         };
-        let result = libgcc_complex(op, [part(0), part(1), part(2), part(3)], rounding)
+        let result = libgcc_complex_in(model, op, [part(0), part(1), part(2), part(3)], rounding)
             .expect("validated complex operands share one executable format");
         FpResult {
             value: result.value[usize::from(imaginary)].bits(),

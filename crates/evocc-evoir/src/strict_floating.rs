@@ -102,7 +102,7 @@ impl FloatingInst {
                     .target_fma_round_in(model, float(1), float(2), rounding)
                     .unwrap(),
             ),
-            ComplexMul { .. } | ComplexDiv { .. } => self.evaluate_complex(inputs, rounding),
+            ComplexMul { .. } | ComplexDiv { .. } => self.evaluate_complex(model, inputs, rounding),
             Convert => pack(
                 float(0)
                     .target_convert_round_in(model, target(), rounding)

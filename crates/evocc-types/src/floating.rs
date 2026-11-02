@@ -58,7 +58,7 @@ macro_rules! with_format {
 
 mod complex;
 mod environment;
-pub use complex::{libgcc_complex, ComplexArithmetic};
+pub use complex::{libgcc_complex, libgcc_complex_in, ComplexArithmetic};
 pub use environment::{FpEnvironment, FpModel, FpResult, FpRounding, FpStatus};
 
 impl FloatBits {
@@ -129,7 +129,7 @@ impl FloatBits {
     /// Operand order is semantic: signaling NaNs first, then the first quiet
     /// NaN. Invalid non-NaN arithmetic produces the positive default NaN.
     pub fn target_binary(self, other: Self, op: FiniteOp) -> Option<Self> {
-        self.target_binary_in(FpModel::Aarch64, other, op)
+        self.target_binary_in(FpModel::implied([self.kind, other.kind]), other, op)
     }
 
     pub fn target_binary_in(self, model: FpModel, other: Self, op: FiniteOp) -> Option<Self> {
@@ -140,7 +140,7 @@ impl FloatBits {
     /// Numerical format conversion (not object copying). Widening/narrowing a
     /// NaN preserves sign and the most significant payload bits and quiets it.
     pub fn target_convert(self, kind: FloatKind) -> Option<Self> {
-        self.target_convert_in(FpModel::Aarch64, kind)
+        self.target_convert_in(FpModel::implied([self.kind, kind]), kind)
     }
 
     pub fn target_convert_in(self, model: FpModel, kind: FloatKind) -> Option<Self> {

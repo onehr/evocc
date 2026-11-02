@@ -10,6 +10,16 @@
 //! flags agree bit for bit. The binary128 helpers call the soft-fp
 //! operations, which the scalar binary128 rules model.
 //!
+//! The x86-64 models follow the helpers `__mulsc3`, `__muldc3`, `__mulxc3`,
+//! `__divsc3`, `__divdc3` and `__divxc3` of the libgcc.a of GCC 14.2.0-19
+//! (Debian) for x86_64-linux-gnu, SHA-256
+//! c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d. That
+//! baseline has no fused multiply-add. An SSE operation takes the first NaN
+//! operand, so the order of the operands of each instruction is part of the
+//! model; the x87 picks the NaN by its significand, so no order matters there.
+//! `tests/fixtures/floating-complex-grid-x86_64.out` records the hashes of the
+//! helpers.
+//!
 //! The interpreters and constant folding use these models. The Darwin
 //! helpers of compiler-rt are another sequence, which this module does not
 //! model.
@@ -27,16 +37,30 @@ pub enum ComplexArithmetic {
 /// operand of another format or of a format without a helper.
 pub fn libgcc_complex(
     op: ComplexArithmetic,
+    parts: [FloatBits; 4],
+    rounding: FpRounding,
+) -> Option<FpResult<[FloatBits; 2]>> {
+    libgcc_complex_in(FpModel::Aarch64, op, parts, rounding)
+}
+
+/// The same, for the helpers that `model` runs: the x86-64 helpers have no
+/// fused multiply-add, and `long double` is the x87 format there.
+pub fn libgcc_complex_in(
+    model: FpModel,
+    op: ComplexArithmetic,
     [a, b, c, d]: [FloatBits; 4],
     rounding: FpRounding,
 ) -> Option<FpResult<[FloatBits; 2]>> {
     let kind = a.kind();
+    let x86 = model == FpModel::X86_64;
     if [b, c, d].iter().any(|value| value.kind() != kind)
-        || !matches!(kind, FloatKind::F32 | FloatKind::F64 | FloatKind::F128)
+        || !(matches!(kind, FloatKind::F32 | FloatKind::F64)
+            || kind == if x86 { FloatKind::X87 } else { FloatKind::F128 })
     {
         return None;
     }
     let mut machine = Machine {
+        model: if x86 { model } else { FpModel::Aarch64 },
         rounding,
         status: FpStatus::NONE,
     };
@@ -54,6 +78,9 @@ pub fn libgcc_complex(
 /// One logical execution of a helper: the dynamic rounding direction and
 /// the status that its executed operations raise.
 struct Machine {
+    /// The model of the arithmetic: x86-64, or AArch64 for the helpers of
+    /// AArch64 and RISC-V64.
+    model: FpModel,
     rounding: FpRounding,
     status: FpStatus,
 }
@@ -101,7 +128,7 @@ fn infinity(kind: FloatKind) -> FloatBits {
             FloatKind::F128 => 0x7fff0000000000000000000000000000,
             FloatKind::F16 => 0x7c00,
             FloatKind::BF16 => 0x7f80,
-            FloatKind::X87 => unreachable!("x87 complex arithmetic is not admitted"),
+            FloatKind::X87 => 0x7fff_8000_0000_0000_0000,
         },
     )
 }
@@ -115,7 +142,7 @@ fn largest(kind: FloatKind) -> FloatBits {
             FloatKind::F128 => 0x7ffeffffffffffffffffffffffffffff,
             FloatKind::F16 => 0x7bff,
             FloatKind::BF16 => 0x7f7f,
-            FloatKind::X87 => unreachable!("x87 complex arithmetic is not admitted"),
+            FloatKind::X87 => 0x7ffe_ffff_ffff_ffff_ffff,
         },
     )
 }
@@ -132,6 +159,17 @@ struct Scaling {
 
 fn scaling(kind: FloatKind) -> Scaling {
     let value = |bits| constant(kind, bits);
+    if kind == FloatKind::X87 {
+        // LDBL_MAX / 2, LDBL_MIN, LDBL_EPSILON, RBIG * RMIN2 and
+        // 1 / LDBL_EPSILON.
+        return Scaling {
+            big: value(0x7ffd_ffff_ffff_ffff_ffff),
+            min: value(0x0001_8000_0000_0000_0000),
+            min2: value(0x3fc0_8000_0000_0000_0000),
+            max2: value(0x7fbe_ffff_ffff_ffff_ffff),
+            scale: value(0x403e_8000_0000_0000_0000),
+        };
+    }
     if kind == FloatKind::F64 {
         Scaling {
             big: value(0x7fdfffffffffffff),
@@ -159,7 +197,7 @@ impl Machine {
 
     fn binary(&mut self, a: FloatBits, b: FloatBits, op: FiniteOp) -> FloatBits {
         let result = a
-            .target_binary_round(b, op, self.rounding)
+            .target_binary_round_in(self.model, b, op, self.rounding)
             .expect("helper operands share an executable format");
         self.record(result)
     }
@@ -192,7 +230,7 @@ impl Machine {
 
     fn convert(&mut self, value: FloatBits, kind: FloatKind) -> FloatBits {
         let result = value
-            .target_convert_round(kind, self.rounding)
+            .target_convert_round_in(self.model, kind, self.rounding)
             .expect("helper formats are executable");
         self.record(result)
     }
@@ -264,8 +302,15 @@ impl Machine {
         }
     }
 
-    /// MULC3. The binary32 and binary64 helpers fuse the recomputation of
-    /// their recovery path; the binary128 one calls soft-fp operations.
+    /// Whether the helper of `kind` fuses a product with a sum: the binary32
+    /// and binary64 helpers of AArch64 do, the binary128 helper calls soft-fp
+    /// operations, and the x86-64 baseline has no fused instruction.
+    fn fused(&self, kind: FloatKind) -> bool {
+        self.model != FpModel::X86_64 && kind != FloatKind::F128
+    }
+
+    /// MULC3. The binary32 and binary64 helpers of AArch64 fuse the
+    /// recomputation of their recovery path.
     fn multiply(
         &mut self,
         a: FloatBits,
@@ -316,7 +361,7 @@ impl Machine {
             return [x, y];
         }
         let infinity = infinity(kind);
-        let (x, y) = if kind == FloatKind::F128 {
+        let (x, y) = if !self.fused(kind) {
             let ac = self.mul(a, c);
             let bd = self.mul(b, d);
             let x = self.sub(ac, bd);
@@ -347,12 +392,25 @@ impl Machine {
         let dd = self.convert(d, wide);
         let aa = self.convert(a, wide);
         let cc = self.convert(c, wide);
-        let bd = self.mul(bb, dd);
-        let dd2 = self.mul(dd, dd);
-        let denominator = self.fma(cc, cc, dd2);
-        let real = self.fma(aa, cc, bd);
-        let ad = self.mul(aa, dd);
-        let imaginary = self.fma(bb, cc, ad.negated());
+        let (real, imaginary, denominator) = if self.fused(FloatKind::F64) {
+            let bd = self.mul(bb, dd);
+            let dd2 = self.mul(dd, dd);
+            let denominator = self.fma(cc, cc, dd2);
+            let real = self.fma(aa, cc, bd);
+            let ad = self.mul(aa, dd);
+            (real, self.fma(bb, cc, ad.negated()), denominator)
+        } else {
+            // The SSE2 sequence: c * b, not b * c, in the imaginary part.
+            let cc2 = self.mul(cc, cc);
+            let dd2 = self.mul(dd, dd);
+            let bd = self.mul(bb, dd);
+            let denominator = self.add(cc2, dd2);
+            let ac = self.mul(aa, cc);
+            let ad = self.mul(aa, dd);
+            let bc = self.mul(cc, bb);
+            let real = self.add(ac, bd);
+            (real, self.sub(bc, ad), denominator)
+        };
         let real = self.div(real, denominator);
         let imaginary = self.div(imaginary, denominator);
         let x = self.convert(real, FloatKind::F32);
@@ -371,7 +429,10 @@ impl Machine {
         d: FloatBits,
     ) -> [FloatBits; 2] {
         let kind = a.kind();
-        let fused = kind == FloatKind::F64;
+        let fused = kind == FloatKind::F64 && self.fused(kind);
+        // The x86-64 code multiplies the ratio by `b` and by `a`, in that
+        // order, in the numerators of the main branches.
+        let ratio_first = self.model == FpModel::X86_64;
         let limits = scaling(kind);
         let half = FloatBits::parse(kind, "0.5").expect("one half");
         let (mut a, mut b, mut c, mut d) = (a, b, c, d);
@@ -422,7 +483,11 @@ impl Machine {
                 } else {
                     let product = self.mul(a, ratio);
                     let x = self.add(product, b);
-                    let product = self.mul(b, ratio);
+                    let product = if ratio_first {
+                        self.mul(ratio, b)
+                    } else {
+                        self.mul(b, ratio)
+                    };
                     (x, self.sub(product, a))
                 }
             } else if fused {
@@ -455,7 +520,11 @@ impl Machine {
                 } else {
                     let product = self.mul(b, ratio);
                     let x = self.add(product, a);
-                    let product = self.mul(a, ratio);
+                    let product = if ratio_first {
+                        self.mul(ratio, a)
+                    } else {
+                        self.mul(a, ratio)
+                    };
                     (x, self.sub(b, product))
                 }
             } else if fused {
@@ -502,7 +571,7 @@ impl Machine {
         if (self.is_infinite(a) || self.is_infinite(b)) && self.is_finite(c) && self.is_finite(d) {
             let a = self.boxed(a);
             let b = self.boxed(b);
-            let (x, y) = if kind == FloatKind::F128 {
+            let (x, y) = if !self.fused(kind) {
                 let first = self.mul(c, a);
                 let second = self.mul(d, b);
                 let x = self.add(first, second);
@@ -521,7 +590,7 @@ impl Machine {
         if (self.is_infinite(c) || self.is_infinite(d)) && self.is_finite(a) && self.is_finite(b) {
             let c = self.boxed(c);
             let d = self.boxed(d);
-            let (x, y) = if kind == FloatKind::F128 {
+            let (x, y) = if !self.fused(kind) {
                 let first = self.mul(a, c);
                 let second = self.mul(b, d);
                 let x = self.add(first, second);
@@ -552,6 +621,7 @@ mod tests {
         let (subnormal, quiet, payload_positive, payload_negative) = match kind {
             FloatKind::F32 => (1u128, 1u128 << 22, 0x123, 0x456),
             FloatKind::F64 => (1, 1 << 51, 0x123, 0x456),
+            FloatKind::X87 => (1, 1 << 62, 0x123, 0x456),
             _ => (1, 1 << 111, 0x123, 0x456),
         };
         let nan = |payload| constant(kind, infinity(kind).bits() | quiet | payload);
@@ -581,7 +651,7 @@ mod tests {
 
     fn part(mut hash: u64, value: FloatBits) -> u64 {
         hash = mix(hash, value.bits() as u64);
-        if value.kind() == FloatKind::F128 {
+        if matches!(value.kind(), FloatKind::F128 | FloatKind::X87) {
             hash = mix(hash, (value.bits() >> 64) as u64);
         }
         hash
@@ -612,20 +682,57 @@ mod tests {
             .collect()
     }
 
+    /// The flags as `fetestexcept` returns them: the five low bits of the
+    /// status on AArch64, and the bits of the x87 status word on x86-64.
+    fn flag_word(model: FpModel, status: FpStatus) -> u64 {
+        if model != FpModel::X86_64 {
+            return u64::from(status.bits());
+        }
+        [
+            (FpStatus::INVALID, 0x01),
+            (FpStatus::DIV_BY_ZERO, 0x04),
+            (FpStatus::OVERFLOW, 0x08),
+            (FpStatus::UNDERFLOW, 0x10),
+            (FpStatus::INEXACT, 0x20),
+        ]
+        .into_iter()
+        .filter(|(flag, _)| status.contains(*flag))
+        .map(|(_, bit)| bit)
+        .sum()
+    }
+
+    /// The x86-64 records of binary32 and binary64 take every NaN as the
+    /// positive quiet NaN: QEMU picks the larger significand of two NaN
+    /// operands of an SSE instruction, and the model, as the SDM, the first.
+    fn canonical(model: FpModel, value: FloatBits) -> FloatBits {
+        if model == FpModel::X86_64 && value.kind() != FloatKind::X87 && value.is_nan() {
+            constant(
+                value.kind(),
+                if value.kind() == FloatKind::F32 {
+                    0x7fc0_0000
+                } else {
+                    0x7ff8_0000_0000_0000
+                },
+            )
+        } else {
+            value
+        }
+    }
+
     fn grid_hashes(
+        model: FpModel,
         kind: FloatKind,
         op: ComplexArithmetic,
-        rounding: FpRounding,
-        sample: bool,
+        (rounding, sample): (FpRounding, bool),
     ) -> (u64, u64) {
         let values = grid_values(kind);
         let (mut bits, mut flags) = (0xcbf29ce484222325, 0xcbf29ce484222325);
         for [i, j, k, l] in grid_cells(sample) {
             let operands = [values[i], values[j], values[k], values[l]];
-            let result = libgcc_complex(op, operands, rounding).unwrap();
-            bits = part(bits, result.value[0]);
-            bits = part(bits, result.value[1]);
-            flags = mix(flags, u64::from(result.status.bits()));
+            let result = libgcc_complex_in(model, op, operands, rounding).unwrap();
+            bits = part(bits, canonical(model, result.value[0]));
+            bits = part(bits, canonical(model, result.value[1]));
+            flags = mix(flags, flag_word(model, result.status));
         }
         (bits, flags)
     }
@@ -635,6 +742,18 @@ mod tests {
     #[test]
     fn grid_hashes_match_the_recorded_libgcc_helpers() {
         let source = include_str!("../../../../tests/fixtures/floating-complex-grid.out");
+        check_records(FpModel::Aarch64, source);
+    }
+
+    /// The same for the helpers of x86-64, where `long double` is the x87
+    /// format and the baseline has no fused multiply-add.
+    #[test]
+    fn grid_hashes_match_the_recorded_x86_64_helpers() {
+        let source = include_str!("../../../../tests/fixtures/floating-complex-grid-x86_64.out");
+        check_records(FpModel::X86_64, source);
+    }
+
+    fn check_records(model: FpModel, source: &str) {
         let (_, records) = source.split_once("\nrecords:\n").unwrap();
         let mut checked = 0;
         for line in records.lines() {
@@ -644,6 +763,7 @@ mod tests {
             let kind = match kind {
                 "32" => FloatKind::F32,
                 "64" => FloatKind::F64,
+                _ if model == FpModel::X86_64 => FloatKind::X87,
                 _ => FloatKind::F128,
             };
             let rounding = match words[2] {
@@ -658,7 +778,7 @@ mod tests {
                 (ComplexArithmetic::Divide, words[7], words[8]),
             ] {
                 assert_eq!(
-                    grid_hashes(kind, op, rounding, sample),
+                    grid_hashes(model, kind, op, (rounding, sample)),
                     (hex(bits), hex(flags)),
                     "{line} {op:?}"
                 );

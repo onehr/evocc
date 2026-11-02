@@ -1,0 +1,53 @@
+Floating-complex special-value grid, x86-64 libgcc helper references, 2026-11-03.
+Fixture: tests/fixtures/floating-complex-grid-x86_64.c
+Fixture SHA-256: 36dae23884f883803f238ed377400c656f0a153252911dce5c7165b19872cdf2
+Build image: evo-nexlab-amd64:sealed, linux/amd64, network none, digest
+sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac.
+Run image: evo-riscv64-probe:20261028, linux/arm64, qemu-x86_64 -cpu qemu64 (QEMU 10.0.11), network none.
+Helpers: libgcc.a of gcc-14 (Debian 14.2.0-19) 14.2.0 for x86_64-linux-gnu, SHA-256
+c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d.
+
+Command, for CC in gcc-14 and clang-19, LEVEL in -O0 and -O2, KIND in 32, 64
+and 128 (the x87 long double), FORM in 1 (the helper through a pointer) and 0
+(the operators), and SELECT empty (the grid) or -DSAMPLE (the 50 sample operand sets):
+  CC -std=gnu11 LEVEL -frounding-math -ffp-contract=off -DKIND=KIND
+     -DFORM=FORM -DMODES=4 SELECT floating-complex-grid-x86_64.c -static -o grid -lm
+  qemu-x86_64 -cpu qemu64 ./grid
+
+All 48 executions print the same four lines for each KIND and selection.
+Each record is K=KIND for the grid or S=KIND for the sample, the rounding
+mode (0 nearest, 1 upward, 2 downward, 3 toward zero), then the bits hash
+and the flags hash of the products and of the quotients. The bits of an x87
+value are its first 10 bytes. The hashes of KIND 32 and 64 take every NaN as the
+positive quiet NaN of its format, because QEMU 10.0.11 picks the NaN of two NaN
+operands of an SSE instruction by the larger significand, as the x87 does, and the
+Intel SDM, Table 4-7, and the model pick the first operand. Every other result and
+every flag is the same. The flags are the glibc bits of x86-64: 0x01
+invalid, 0x04 division by zero, 0x08 overflow, 0x10 underflow and 0x20 inexact.
+The machine-read lines follow the marker.
+
+records:
+K=32 mode 0 mul 60f574206c66acc5 f4f44fe91a3434a5 div 20da8a2e7124cb05 8d7c3915dd533e05
+K=32 mode 1 mul 6abf01dadceb2875 2a402fafb0371b01 div 5f4d1454d8e2fb95 f72f942c361d9605
+K=32 mode 2 mul 1b98b5e12dd7d32d 1fe195bd9053d9a9 div 21ced82fdc25b08d 157b51e397634005
+K=32 mode 3 mul ef0415a95b39a0c5 089286e0f34933f5 div e5b5f12bafca1245 b15063822eca8e85
+S=32 mode 0 mul 0235be249901ec35 d15b7347ddedfc38 div f2796552a7afc09d 8f28973dd02ba5e8
+S=32 mode 1 mul 528f1a8366407145 84e4e4da731fe4ae div 9960af38168648b5 8f28973dd02ba5e8
+S=32 mode 2 mul 9f99ec70d04d5f2d d6d160300b99343a div e3fd7c961c0b43b9 8f28973dd02ba5e8
+S=32 mode 3 mul ed10207bfccd5f2d 592ba58511b56dc0 div 4a9c432885b1e831 8f28973dd02ba5e8
+K=64 mode 0 mul 2ec41ede4746acc5 f4f44fe91a3434a5 div 997f10ee321c3225 b8d3eeaca451a015
+K=64 mode 1 mul fe3f3db0738b2875 2a402fafb0371b01 div 9aecfa2df9163257 cdae9fd4d5961523
+K=64 mode 2 mul 3323bd786057d32d 1fe195bd9053d9a9 div c094a308eacd33cc 569d2be7cd26ac33
+K=64 mode 3 mul 85a9f3c10db9a0c5 089286e0f34933f5 div 7c33ac00bf0bb885 69df711467ba3185
+S=64 mode 0 mul 90b161a7d341ec35 d15b7347ddedfc38 div 22b436a8c0c55a6d 2b8ada929a4bbf67
+S=64 mode 1 mul 5c78dd4909807145 84e4e4da731fe4ae div a5ce79e804498a1d 2b8ada929a4bbf67
+S=64 mode 2 mul 6b4698738f8d5f2d d6d160300b99343a div 0dd32793b87e0351 6c349f6f030e8b9d
+S=64 mode 3 mul 15b698738f8d5f2d 592ba58511b56dc0 div 254632273ca4a7c9 6c349f6f030e8b9d
+K=128 mode 0 mul 84ae54578e99ddf5 f4f44fe91a3434a5 div 24e783f7c02c9405 dd60798264fb8795
+K=128 mode 1 mul 516366ead7b438c5 2a402fafb0371b01 div 361a563e8b3e204b 10fa8843f24597e3
+K=128 mode 2 mul 34684917f79f750d 1fe195bd9053d9a9 div 6316cce85a617f6e a8bc8d784c7c7173
+K=128 mode 3 mul 191d3781298e7475 089286e0f34933f5 div 802bda8c95603965 e8f4bef0ae841a85
+S=128 mode 0 mul dcd6d39607a95cb9 d15b7347ddedfc38 div cf24150dad26946a 2b8ada929a4bbf67
+S=128 mode 1 mul f2079a2fe9513259 84e4e4da731fe4ae div 48a0b152fe7f8c9a 2b8ada929a4bbf67
+S=128 mode 2 mul 93f8bff2fd4c8a01 d6d160300b99343a div 34a37ece274a745e 6c349f6f030e8b9d
+S=128 mode 3 mul 1eb4e4df80210a01 592ba58511b56dc0 div 08869ac5e6c81eae 6c349f6f030e8b9d
