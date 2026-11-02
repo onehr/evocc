@@ -16,6 +16,7 @@ pub(crate) use crate::isa::aarch64::lower::*;
 pub(crate) use crate::isa::target::LoweringAbi;
 mod instructions;
 mod integer_width;
+mod private_arguments;
 mod quad;
 mod zero_test;
 
@@ -160,6 +161,7 @@ pub fn lower_module_for_profile(
         &BTreeMap::new(),
         false,
         false,
+        false,
     )
 }
 
@@ -183,6 +185,7 @@ pub fn lower_module_for_options(
         &BTreeMap::new(),
         options.anonymous_on_stack,
         options.strict_alignment,
+        options.exact_joins,
     )
 }
 
@@ -202,9 +205,11 @@ pub fn lower_module_for_guard_attribution(
         true_predicates,
         false,
         false,
+        false,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_module_with_guard_control(
     target: Target,
     module: &Module,
@@ -213,6 +218,7 @@ fn lower_module_with_guard_control(
     true_predicates: &BTreeMap<String, BTreeSet<u32>>,
     anonymous_on_stack: bool,
     strict_alignment: bool,
+    exact_joins: bool,
 ) -> Result<MModule, Vec<Refusal>> {
     let _quad = crate::isa::riscv64::quad::scope(target);
     let mut refusals = Vec::new();
@@ -289,6 +295,7 @@ fn lower_module_with_guard_control(
                 .unwrap_or_default(),
             anonymous_on_stack,
             strict_alignment,
+            exact_joins,
         ) {
             Ok(lowered) => functions.push(lowered),
             Err(detail) => refusals.push(Refusal {
@@ -302,76 +309,13 @@ fn lower_module_with_guard_control(
         }
     }
     if refusals.is_empty() {
-        omit_unused_private_arguments(module, &mut functions);
+        private_arguments::omit_unused(module, &mut functions);
         Ok(MModule {
             globals: module.globals.clone(),
             functions,
         })
     } else {
         Err(refusals)
-    }
-}
-
-fn omit_unused_private_arguments(module: &Module, functions: &mut [MFunction]) {
-    let unused: HashMap<_, _> = module
-        .functions
-        .iter()
-        .zip(functions.iter())
-        .filter(|(source, _)| {
-            source.visibility == evocc_evoir::GlobalVisibility::Internal
-                && !source.variadic
-                && source
-                    .param_marks
-                    .iter()
-                    .all(|mark| *mark == ParamMark::None)
-        })
-        .map(|(source, machine)| {
-            (
-                source.name.as_str(),
-                crate::regalloc::unused_parameters(machine),
-            )
-        })
-        .filter(|(_, mask)| mask.iter().any(|unused| *unused))
-        .collect();
-    if unused.is_empty() {
-        return;
-    }
-    for function in functions {
-        let mut next = function
-            .blocks
-            .iter()
-            .flat_map(|b| {
-                b.args
-                    .iter()
-                    .copied()
-                    .chain(b.insts.iter().flat_map(crate::inst_defs))
-            })
-            .map(|v| v.id)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        for block in &mut function.blocks {
-            let mut rewritten = Vec::with_capacity(block.insts.len());
-            for mut inst in std::mem::take(&mut block.insts) {
-                if let MInst::Bl { symbol, args, .. } = &mut inst {
-                    if let Some(mask) = unused
-                        .get(symbol.as_str())
-                        .filter(|mask| mask.len() == args.len())
-                    {
-                        for (arg, unused) in args.iter_mut().zip(mask) {
-                            if *unused {
-                                let value = VReg::new(next, arg.class);
-                                next += 1;
-                                rewritten.push(MInst::MovImm { dst: value, imm: 0 });
-                                *arg = value;
-                            }
-                        }
-                    }
-                }
-                rewritten.push(inst);
-            }
-            block.insts = rewritten;
-        }
     }
 }
 
@@ -1820,6 +1764,7 @@ fn lower_function(
     diagnostic_true_predicates: BTreeSet<u32>,
     anonymous_on_stack: bool,
     strict_alignment: bool,
+    exact_joins: bool,
 ) -> Result<MFunction, String> {
     let entry = function
         .blocks
@@ -1895,7 +1840,7 @@ fn lower_function(
         lowerer.next_vreg = next;
     }
     crate::isa::riscv64::lower::widen_results(target, &mut lowerer);
-    integer_width::select(&mut lowerer.blocks);
+    integer_width::select(&mut lowerer.blocks, exact_joins);
     zero_test::select(&mut lowerer.blocks);
     Ok(MFunction {
         name: function.name.clone(),

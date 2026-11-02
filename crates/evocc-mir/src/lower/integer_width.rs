@@ -6,7 +6,7 @@
 //! each register changes at most 64 times, including in cyclic control flow.
 //!
 //! The proof path keeps the sign extension of a block parameter
-//! (`crate::asm_ast::with_exact_joins`).
+//! (`CodegenOptions::exact_joins`).
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::{inst_defs, inst_uses, term_edges, BinOp, ExtOp, MBlock, MInst, RegClass, VReg};
@@ -130,9 +130,9 @@ fn joins(blocks: &[MBlock]) -> BTreeSet<VReg> {
         .collect()
 }
 
-pub(super) fn select(blocks: &mut [MBlock]) {
+pub(super) fn select(blocks: &mut [MBlock], exact_joins: bool) {
     let known = facts(blocks);
-    let kept = if crate::asm_ast::exact_joins() {
+    let kept = if exact_joins {
         joins(blocks)
     } else {
         BTreeSet::new()

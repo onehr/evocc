@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.1.1** | **Pinned ground truth**
+**Revision 2.1.2** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -487,7 +487,8 @@ The SSA and post-SSA programs must come from the ordinary backend
 `evocc_mir::regalloc::checked_out_of_ssa`, which validates its SSA input and runs the E4021
 transport check on the result). The proof path keeps the sign extension of a block parameter, which
 the ordinary backend replaces with a move when the bit-width analysis shows that the parameter is
-small (`evocc_mir::asm_ast::with_exact_joins`). The checker has no range fact for a block parameter.
+small (`CodegenOptions::exact_joins`, set by `--proof-required` and by
+`evocc_mir::asm_ast::proof_options`). The checker has no range fact for a block parameter.
 The SSA, the assembly AST and the published text all come from this lowering, so the text of such a
 program differs from the ordinary output in that instruction.
 Snapshots, hints and proposals are untrusted. The readers are trusted (section 8): they decode,

@@ -479,9 +479,7 @@ pub(crate) fn run(
     };
     artifacts.extend(generated_proposals(options, proof, unit, locations));
     // The text comes from the lowering of the proof path, like the SSA.
-    let assembly = match evocc_mir::asm_ast::with_exact_joins(|| {
-        crate::assemble(options, module, resolved, pp)
-    }) {
+    let assembly = match crate::assemble(options, module, resolved, pp) {
         Ok(assembly) => assembly,
         Err(code) => return code,
     };

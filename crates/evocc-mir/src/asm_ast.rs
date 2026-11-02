@@ -11,7 +11,6 @@
 //! it. Export is not proof admission: the Lean print check and the Lean
 //! checker decide.
 
-use std::cell::Cell;
 use std::fmt::Write as _;
 
 use evocc_evoir::{GlobalVisibility, Linkage, Module};
@@ -25,32 +24,18 @@ use crate::{
 
 pub type Result<T> = std::result::Result<T, String>;
 
-thread_local! {
-    static EXACT_JOINS: Cell<bool> = const { Cell::new(false) };
-}
-
-struct Restore(bool);
-
-impl Drop for Restore {
-    fn drop(&mut self) {
-        EXACT_JOINS.set(self.0);
+/// The options of the proof path: the checked UB profile, no backend variant,
+/// and the sign extension of a block parameter kept. The checker has no range
+/// fact for a block parameter, so it cannot show that the extension of a join
+/// of small constants is a plain move. The SSA, the assembly AST and the
+/// published text must all come from these options (`spec/verification.md`
+/// section 6); the ordinary path does not set `exact_joins`.
+pub fn proof_options() -> crate::emit::CodegenOptions {
+    crate::emit::CodegenOptions {
+        ub_checks: crate::UbCheckProfile::Checked,
+        exact_joins: true,
+        ..Default::default()
     }
-}
-
-/// Whether this thread lowers for the proof path.
-pub(crate) fn exact_joins() -> bool {
-    EXACT_JOINS.get()
-}
-
-/// Run `body` as the lowering of the proof path (`--proof-required`): the sign
-/// extension of a block parameter stays. The checker has no range fact for a
-/// block parameter, so it cannot show that the extension of a join of small
-/// constants is a plain move. The ordinary path, outside this call, is unchanged.
-/// The SSA, the assembly AST and the published text must all come from calls of
-/// this function.
-pub fn with_exact_joins<T>(body: impl FnOnce() -> T) -> T {
-    let _restore = Restore(EXACT_JOINS.replace(true));
-    body()
 }
 
 /// The SSA lowering of the proof path with the checked UB profile.
@@ -59,9 +44,7 @@ pub fn lower_module_for_proof(
     module: &Module,
     external: &dyn Fn(&str) -> bool,
 ) -> std::result::Result<crate::MModule, Vec<crate::Refusal>> {
-    with_exact_joins(|| {
-        crate::lower_module_for_profile(target, module, external, crate::UbCheckProfile::Checked)
-    })
+    crate::lower_module_for_options(target, module, external, &proof_options())
 }
 
 /// Export the assembly AST with the frame hints, and the assembly text, of one
@@ -75,10 +58,6 @@ pub fn export_core_asm(module: &Module) -> Result<(String, String)> {
 
 /// Keep the same explicit callable roots as the proof-required native path.
 pub fn export_core_asm_with_entries(module: &Module, entries: &[&str]) -> Result<(String, String)> {
-    with_exact_joins(|| export_core_asm_of_proof_path(module, entries))
-}
-
-fn export_core_asm_of_proof_path(module: &Module, entries: &[&str]) -> Result<(String, String)> {
     if !module.globals.is_empty()
         || !module.aliases.is_empty()
         || !module.assembly.is_empty()
@@ -107,10 +86,11 @@ fn export_core_asm_of_proof_path(module: &Module, entries: &[&str]) -> Result<(S
         }
     }
     let target = crate::Target::Linux;
-    let profile = crate::UbCheckProfile::Checked;
+    let options = proof_options();
+    let profile = options.ub_checks;
     let keep = crate::emitted_functions_with_entries(module, entries);
     let lowered =
-        crate::lower_module_for_profile(target, module, &|name| !keep.contains(name), profile)
+        crate::lower_module_for_options(target, module, &|name| !keep.contains(name), &options)
             .map_err(|e| format!("{e:?}"))?;
     let mut functions = Vec::new();
     for function in &lowered.functions {
@@ -137,7 +117,7 @@ fn export_core_asm_of_proof_path(module: &Module, entries: &[&str]) -> Result<(S
         module,
         &|_| true,
         crate::RelocationModel::PositionIndependent,
-        &crate::emit::CodegenOptions::default(),
+        &options,
         entries,
     )
     .map_err(|e| format!("{e:?}"))?;
