@@ -71,10 +71,19 @@ pub(super) fn execute(
         FpRounding::NearestEven
     };
     if helper.is_complex() {
-        // Both parts return in two SIMD registers of the part format.
-        let result = helper.evaluate_parts(&values, rounding);
+        // Both parts return in two SIMD registers of the part format. On
+        // x86-64 the two floats of `__mulsc3` and `__divsc3` share one.
+        let result = helper.evaluate_parts(model, &values, rounding);
         if strict {
             *world = world.with_fp_environment(environment.raised(result.status));
+        }
+        if model == FpModel::X86_64 && *helper.result_type() == EvoIRType::F32 {
+            let mut repr = evocc_memory::ObjectRepresentation::uninitialized(8)
+                .map_err(|e| memory_error(&e))?;
+            let packed = result.value[0] | (result.value[1] << 32);
+            repr.write_integer(0, 8, Some(packed), evocc_memory::ByteOrder::Little)
+                .map_err(|e| memory_error(&e))?;
+            return Ok(Some(vec![MirValue::Vector(repr)]));
         }
         let bytes = match helper.result_type() {
             EvoIRType::F32 => 4,

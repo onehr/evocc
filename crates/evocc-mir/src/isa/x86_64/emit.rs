@@ -32,6 +32,7 @@ fn physical(number: u8, bits: u16) -> String {
 mod floating;
 mod frame;
 mod memory;
+mod x87;
 
 /// What the unit emitter knows about one function besides its code: the
 /// frame, the symbols that need indirection and the placement of the function.
@@ -92,15 +93,6 @@ pub(crate) fn emit_function_for<'a>(
 fn emit_function_in(allocated: &Allocated, env: FunctionEnv<'_>) -> Result<String, String> {
     crate::verify_allocation_for(Target::LinuxX86_64, allocated)
         .map_err(|error| format!("{}: {}", error.code, error.detail))?;
-    if allocated
-        .blocks
-        .iter()
-        .flat_map(|b| &b.insts)
-        .flat_map(|i| crate::inst_defs(i).into_iter().chain(crate::inst_uses(i)))
-        .any(|r| r.class == RegClass::Simd128)
-    {
-        return Err("x86-64 emission admits no 128-bit vector".into());
-    }
     let frame = env.frame;
     if frame.size > i32::MAX as u64
         || frame.alignment > i32::MAX as u64
@@ -123,6 +115,10 @@ fn emit_function_in(allocated: &Allocated, env: FunctionEnv<'_>) -> Result<Strin
         alignment: env.alignment,
         weak: env.weak,
         patchable_entry: env.patchable_entry,
+        x87: allocated
+            .blocks
+            .iter()
+            .any(|block| block.insts.iter().any(x87::touches_x87)),
     };
     emitter.function()?;
     Ok(emitter.text)
@@ -138,6 +134,9 @@ struct Emitter<'a> {
     alignment: u32,
     weak: bool,
     patchable_entry: Option<(u16, u16)>,
+    /// Whether some form runs the x87, so that an environment check reads its
+    /// control word.
+    x87: bool,
 }
 
 impl Emitter<'_> {
@@ -785,26 +784,7 @@ impl Emitter<'_> {
             } => {
                 self.mem_copy(*dst, *src, *size, *align, *volatile)?;
             }
-            MInst::Load {
-                dst,
-                base,
-                offset,
-                kind,
-                ..
-            } => {
-                let address = self.address(*base, *offset);
-                self.load(*dst, *kind, &address)?;
-            }
-            MInst::Store {
-                src,
-                base,
-                offset,
-                kind,
-                ..
-            } => {
-                let address = self.address(*base, *offset);
-                self.store(*src, *kind, &address)?;
-            }
+            MInst::Load { .. } | MInst::Store { .. } => self.load_or_store(inst)?,
             MInst::SpillReload { dst, slot } => {
                 let at = self.frame_operand(self.frame.spills[slot]);
                 if dst.class.is_simd() {
@@ -874,7 +854,67 @@ impl Emitter<'_> {
             )),
             MInst::FrameAddress { dst, place } => self.frame_address(*dst, *place)?,
             MInst::FpEnvCheck { .. } | MInst::VaSaveArea { .. } => {}
-            MInst::Bl { symbol, args, .. } => {
+            MInst::Bl { .. } | MInst::Blr { .. } => self.call(inst),
+            _ => self.memory_forms(inst)?,
+        }
+        Ok(())
+    }
+
+    /// A load or a store of a scalar, of ten bytes (an x87 value) or of the
+    /// widths of the integer and SSE registers.
+    fn load_or_store(&mut self, inst: &MInst) -> Result<(), String> {
+        match inst {
+            MInst::Load {
+                dst,
+                base,
+                offset,
+                kind: LoadKind::T,
+                volatile,
+                ..
+            } => self.ten_bytes(*dst, (*base, *offset), (true, *volatile))?,
+            MInst::Store {
+                src,
+                base,
+                offset,
+                kind: StoreKind::T,
+                volatile,
+                ..
+            } => self.ten_bytes(*src, (*base, *offset), (false, *volatile))?,
+            MInst::Load {
+                dst,
+                base,
+                offset,
+                kind,
+                ..
+            } => {
+                let address = self.address(*base, *offset);
+                self.load(*dst, *kind, &address)?;
+            }
+            MInst::Store {
+                src,
+                base,
+                offset,
+                kind,
+                ..
+            } => {
+                let address = self.address(*base, *offset);
+                self.store(*src, *kind, &address)?;
+            }
+            _ => unreachable!("a load or a store"),
+        }
+        Ok(())
+    }
+
+    /// A call. The count of SSE arguments goes to `%al` for a variadic
+    /// callee, and the x87 results, if any, move to their registers.
+    fn call(&mut self, inst: &MInst) {
+        let results = match inst {
+            MInst::Bl {
+                symbol,
+                args,
+                results,
+                ..
+            } => {
                 let vectors = Self::vector_count(args);
                 self.line(format!("movl ${vectors}, %eax"));
                 self.line(format!(
@@ -888,16 +928,23 @@ impl Emitter<'_> {
                         ""
                     }
                 ));
+                results
             }
-            MInst::Blr { target, args, .. } => {
+            MInst::Blr {
+                target,
+                args,
+                results,
+                ..
+            } => {
                 self.copy(&self.reg(*target, 64), "%r10", 64);
                 let vectors = Self::vector_count(args);
                 self.line(format!("movl ${vectors}, %eax"));
                 self.line("call *%r10");
+                results
             }
-            _ => self.memory_forms(inst)?,
-        }
-        Ok(())
+            _ => unreachable!("a call"),
+        };
+        self.x87_results(results);
     }
 
     fn mem_copy(
@@ -945,15 +992,19 @@ impl Emitter<'_> {
         match reg.class {
             RegClass::Simd32 => Ok("movss"),
             RegClass::Simd64 => Ok("movsd"),
-            _ => Err("x86-64 moves only a float or a double through memory".into()),
+            RegClass::Simd128 => Ok("movups"),
+            _ => Err("x86-64 moves only a float, a double or a long double through memory".into()),
         }
     }
 
     /// The count that a variadic callee reads from `%al`: the arguments of
-    /// the call that travel in SSE registers. Eight is the most there are, and
-    /// a stack argument is no operand of the call.
+    /// the call that travel in SSE registers. Eight is the most there are. An
+    /// x87 value is an argument in memory.
     fn vector_count(args: &[VReg]) -> usize {
-        args.iter().filter(|arg| arg.class.is_simd()).count().min(8)
+        args.iter()
+            .filter(|arg| arg.class.is_simd() && arg.class != RegClass::Simd128)
+            .count()
+            .min(8)
     }
 
     fn load(&mut self, dst: VReg, kind: LoadKind, address: &str) -> Result<(), String> {
@@ -1073,7 +1124,10 @@ impl Emitter<'_> {
                 self.branch(if *nonzero { "c" } else { "nc" }, *taken, *untaken);
             }
             MTerm::Indirect { target, .. } => self.line(format!("jmp *{}", self.reg(*target, 64))),
-            MTerm::Ret { .. } => self.epilogue(),
+            MTerm::Ret { values } => {
+                self.x87_return(values);
+                self.epilogue();
+            }
             MTerm::Brk { imm } => self.line(format!("ud1l {imm}(%eax), %eax")),
             MTerm::AsmGoto { .. } => return Err("x86-64 asm goto is not supported".into()),
         }

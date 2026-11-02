@@ -36,6 +36,25 @@ pub(crate) struct Piece {
     pub sse: bool,
 }
 
+/// Whether an argument of this record is copied to the stack: a record of
+/// class MEMORY, X87 or COMPLEX_X87 takes no register.
+pub(crate) fn passed_in_memory(shape: RecordShape) -> bool {
+    matches!(
+        shape.sysv,
+        Some(SysvClasses::Memory | SysvClasses::X87 | SysvClasses::ComplexX87)
+    )
+}
+
+/// The offsets of the x87 values in a result of class X87 or COMPLEX_X87:
+/// `%st(0)`, then `%st(1)`. Each is the first ten bytes of a 16-byte value.
+pub(crate) fn x87_offsets(shape: RecordShape) -> &'static [u64] {
+    match shape.sysv {
+        Some(SysvClasses::X87) => &[0],
+        Some(SysvClasses::ComplexX87) => &[0, 16],
+        _ => &[],
+    }
+}
+
 pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<Piece>, String> {
     if !shape.valid() {
         return Err("invalid SysV record shape".into());
@@ -111,7 +130,7 @@ fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
                 // left goes to the stack whole, and a later argument still
                 // takes the registers that remain.
                 let (general, vector) = registers(&parts);
-                if shape.sysv == Some(SysvClasses::Memory)
+                if passed_in_memory(shape)
                     || cursor.used(0) + general > limits[0].count()
                     || cursor.used(1) + vector > limits[1].count()
                 {
@@ -145,6 +164,15 @@ fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
                 } else if pair {
                     let _ = cursor.place_checked(0, 1)?;
                     let _ = cursor.place_checked(0, 1)?;
+                } else if *ty == EvoIRType::F80 {
+                    // An x87 value travels in memory, 16-byte aligned, and
+                    // takes no register of either bank.
+                    let placement = ArgumentPlacement::Stack {
+                        argument: start,
+                        align: 16,
+                    };
+                    placement.place(&mut cursor, class.spill_words(), facts.stack_slot_bytes)?;
+                    plan.placements.push(placement);
                 } else {
                     let _ =
                         cursor.place_checked(usize::from(class.is_simd()), class.spill_words())?;

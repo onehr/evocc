@@ -31,6 +31,8 @@ fn need(access: &evocc_evoir::VariadicAccess) -> Result<Need, String> {
         VariadicOp::Arg(result) => match &result.ty {
             EvoIRType::Bits(128) => (2, 0, 16, 16, Vec::new()),
             EvoIRType::F64 => (0, 1, 8, 8, Vec::new()),
+            // An x87 value is always in memory: 16 bytes, aligned to 16.
+            EvoIRType::F80 => (0, 0, 16, 16, Vec::new()),
             EvoIRType::Ptr(_) | EvoIRType::FnPtr { .. } | EvoIRType::Bits(32 | 64) => {
                 (1, 0, 8, 8, Vec::new())
             }
@@ -395,8 +397,20 @@ impl<'a> Selection<'a> {
             return Ok(());
         }
         if self.need.general == 0 && self.need.vector == 0 {
-            // A record of class MEMORY: the stack alone, with no new block.
+            // A record of class MEMORY, or an x87 value: the stack alone, with
+            // no new block.
             let address = self.read_stack(lowerer, &mut cursor.insts, self.ap);
+            if let VariadicOp::Arg(result) = &self.access.op {
+                let class = class_of(&result.ty).map_err(|(code, _)| code.to_owned())?;
+                let dst = load(
+                    lowerer,
+                    &mut cursor.insts,
+                    address,
+                    0,
+                    (class, load_kind(&result.ty)?),
+                );
+                lowerer.bind(result, dst);
+            }
             if let Some(destination) = self.destination {
                 let VariadicOp::ArgRecord { shape, .. } = &self.access.op else {
                     unreachable!()

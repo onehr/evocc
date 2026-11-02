@@ -1,4 +1,4 @@
-use super::classification::{pieces, ArgumentKind, Piece, Plan};
+use super::classification::{pieces, x87_offsets, ArgumentKind, Piece, Plan};
 use crate::lower::*;
 use evocc_types::SysvClasses;
 
@@ -222,6 +222,25 @@ pub(crate) fn result(
     if shape.sysv == Some(SysvClasses::Memory) {
         return Ok(vec![base]);
     }
+    if !x87_offsets(shape).is_empty() {
+        return Ok(x87_offsets(shape)
+            .iter()
+            .map(|offset| {
+                let dst = lowerer.fresh(RegClass::Simd128);
+                insts.push(MInst::Load {
+                    align: 0,
+                    dst,
+                    base,
+                    offset: *offset as i64,
+                    kind: LoadKind::T,
+                    volatile: false,
+                    mask: None,
+                    transport: false,
+                });
+                dst
+            })
+            .collect());
+    }
     Ok(pieces(shape)?
         .into_iter()
         .map(|piece| load_piece(lowerer, insts, base, u64::from(shape.align), piece))
@@ -237,6 +256,23 @@ pub(crate) fn receive_result(
     let mut insts = Vec::new();
     if shape.sysv == Some(SysvClasses::Memory) {
         outputs.push(lowerer.fresh(RegClass::Gpr64));
+    } else if !x87_offsets(shape).is_empty() {
+        // `%st(0)` and `%st(1)` arrive in registers; the first ten bytes of
+        // each value go to the record.
+        for offset in x87_offsets(shape) {
+            let reg = lowerer.fresh(RegClass::Simd128);
+            outputs.push(reg);
+            insts.push(MInst::Store {
+                align: 0,
+                src: reg,
+                base: destination,
+                offset: *offset as i64,
+                kind: StoreKind::T,
+                volatile: false,
+                mask: None,
+                transport: false,
+            });
+        }
     } else {
         for piece in pieces(shape).expect("the call plan checked its result shape") {
             let reg = lowerer.fresh(piece_class(piece));

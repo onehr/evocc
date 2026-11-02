@@ -21,6 +21,14 @@ pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<()
             detail,
         }
     })?;
+    if target.isa() != crate::Isa::X86_64 && uses_ten_byte_access(&allocated.input) {
+        return Err(VerifierRefusal {
+            code: "E4009",
+            name: "not-lowered: unsupported-form",
+            block: 0,
+            detail: "a ten-byte access is an x86-64 form".to_owned(),
+        });
+    }
     match target.isa() {
         crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation(
             &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),
@@ -35,6 +43,25 @@ pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<()
             allocated,
         ),
     }
+}
+
+/// Whether the function loads or stores ten bytes, the `long double` of x86-64.
+fn uses_ten_byte_access(function: &MFunction) -> bool {
+    function.blocks.iter().flat_map(|b| &b.insts).any(|inst| {
+        matches!(
+            inst,
+            crate::MInst::Load {
+                kind: crate::LoadKind::T,
+                ..
+            }
+        ) || matches!(
+            inst,
+            crate::MInst::Store {
+                kind: crate::StoreKind::T,
+                ..
+            }
+        )
+    })
 }
 
 /// Bind the retained input to the caller's actual pre-allocation program.

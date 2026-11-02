@@ -20,6 +20,10 @@ pub(crate) fn hosted_conversion(symbol: &str) -> Option<(bool, bool, FloatKind)>
         "__fixdfti" => (false, true, FloatKind::F64),
         "__fixunssfti" => (false, false, FloatKind::F32),
         "__fixunsdfti" => (false, false, FloatKind::F64),
+        "__floattixf" => (true, true, FloatKind::X87),
+        "__floatuntixf" => (true, false, FloatKind::X87),
+        "__fixxfti" => (false, true, FloatKind::X87),
+        "__fixunsxfti" => (false, false, FloatKind::X87),
         _ => return None,
     })
 }
@@ -158,11 +162,35 @@ pub(crate) fn class(kind: FloatKind) -> RegClass {
     match kind {
         FloatKind::F16 | FloatKind::BF16 => RegClass::Gpr32,
         FloatKind::F32 => RegClass::Simd32,
-        FloatKind::F128 => RegClass::Simd128,
+        FloatKind::F128 | FloatKind::X87 => RegClass::Simd128,
         FloatKind::F64 => RegClass::Simd64,
-        FloatKind::X87 => unreachable!("EvoIR has no x87 scalar type"),
     }
 }
+
+/// The suffix of an instruction mnemonic that names the format.
+pub(crate) fn kind_suffix(kind: FloatKind) -> &'static str {
+    match kind {
+        FloatKind::F16 => "f16",
+        FloatKind::BF16 => "bf16",
+        FloatKind::F32 => "f32",
+        FloatKind::X87 => "f80",
+        _ => "f64",
+    }
+}
+
+/// The format that a mnemonic suffix names.
+pub(crate) fn kind_from_suffix(suffix: &str) -> Option<FloatKind> {
+    [
+        FloatKind::F16,
+        FloatKind::BF16,
+        FloatKind::F32,
+        FloatKind::F64,
+        FloatKind::X87,
+    ]
+    .into_iter()
+    .find(|kind| kind_suffix(*kind) == suffix)
+}
+
 fn ty(kind: FloatKind) -> EvoIRType {
     match kind {
         FloatKind::F16 => EvoIRType::F16,
@@ -170,7 +198,7 @@ fn ty(kind: FloatKind) -> EvoIRType {
         FloatKind::F32 => EvoIRType::F32,
         FloatKind::F128 => EvoIRType::F128,
         FloatKind::F64 => EvoIRType::F64,
-        FloatKind::X87 => unreachable!("EvoIR has no x87 scalar type"),
+        FloatKind::X87 => EvoIRType::F80,
     }
 }
 
@@ -229,6 +257,43 @@ fn half_operation(
     Ok(instruction)
 }
 
+/// The two forms that move the 80 bits of an x87 value between a `simd128`
+/// register and two `gpr64` registers: `fp.to_bits.f80` with the width 64 gives
+/// the significand and with the width 16 the sign and the exponent, and
+/// `fp.from_bits.f80` takes both. EvoIR has no instruction of this shape, so
+/// `operation` does not describe them. `None` for every other form.
+pub(crate) fn x87_halves(
+    dst: VReg,
+    op: FloatingOp,
+    kind: FloatKind,
+    args: &[VReg],
+    integer_bits: u16,
+) -> Option<Result<(), String>> {
+    if kind != FloatKind::X87 {
+        return None;
+    }
+    let shape = match op {
+        FloatingOp::ToBits => {
+            dst.class == RegClass::Gpr64
+                && matches!(integer_bits, 16 | 64)
+                && args.len() == 1
+                && args[0].class == RegClass::Simd128
+        }
+        FloatingOp::FromBits => {
+            dst.class == RegClass::Simd128
+                && integer_bits == 0
+                && args.len() == 2
+                && args.iter().all(|arg| arg.class == RegClass::Gpr64)
+        }
+        _ => return None,
+    };
+    Some(if shape {
+        Ok(())
+    } else {
+        Err("invalid x87 bit-pattern form".into())
+    })
+}
+
 /// Independent machine shape check before allocation and after reconstruction.
 pub(crate) fn operation(
     dst: VReg,
@@ -250,7 +315,9 @@ pub(crate) fn operation(
     {
         return Err("invalid semantic integer conversion width".into());
     }
-    if !matches!(kind, FloatKind::F32 | FloatKind::F64) || matches!(op, Constant(_)) {
+    if !matches!(kind, FloatKind::F32 | FloatKind::F64 | FloatKind::X87)
+        || matches!(op, Constant(_))
+    {
         return Err("invalid machine floating format/constant".into());
     }
     let source_integer = matches!(op, FromSigned | FromUnsigned | FromBits);
@@ -298,6 +365,7 @@ pub(crate) fn operation(
         Convert => match dst.class {
             RegClass::Simd32 => EvoIRType::F32,
             RegClass::Simd64 => EvoIRType::F64,
+            RegClass::Simd128 => EvoIRType::F80,
             _ => return Err("floating conversion result bank/width mismatch".into()),
         },
         _ => {

@@ -1464,13 +1464,13 @@ fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Result<(), Mir
                 return Ok(());
             }
             let value = match kind {
-                LoadKind::S | LoadKind::D | LoadKind::Q => {
+                LoadKind::S | LoadKind::D | LoadKind::Q | LoadKind::T => {
                     let (value, world) = state
                         .memory
                         .load_representation(&state.world, address, access, *volatile)
                         .map_err(|error| memory_error(&error))?;
                     state.world = world;
-                    MirValue::Vector(value)
+                    MirValue::Vector(floating::widened(value, dst.class)?)
                 }
                 // `ldr h` writes the low two bytes of the `s` view and
                 // clears the others.
@@ -1598,7 +1598,7 @@ fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Result<(), Mir
                     detail: "a mask on a store that is not an integer store".to_owned(),
                 });
             }
-            let value = read(frame, *src)?;
+            let value = floating::for_store(read(frame, *src)?, *kind)?;
             match (kind, value) {
                 // A transport store writes the low bytes of the register with
                 // their initializedness and pointer fragments (Section 4.1).
@@ -1637,7 +1637,7 @@ fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Result<(), Mir
                     state.memory = memory;
                     state.world = world;
                 }
-                (StoreKind::S | StoreKind::D | StoreKind::Q, MirValue::Vector(value)) => {
+                (kind, MirValue::Vector(value)) if kind.is_vector() => {
                     let (memory, world) = state
                         .memory
                         .store_representation(&state.world, address, access, &value, *volatile)

@@ -264,12 +264,7 @@ pub fn render_inst(inst: &MInst) -> String {
             } else {
                 String::new()
             },
-            match kind {
-                evocc_types::FloatKind::F16 => "f16",
-                evocc_types::FloatKind::BF16 => "bf16",
-                evocc_types::FloatKind::F32 => "f32",
-                _ => "f64",
-            },
+            crate::floating::kind_suffix(*kind),
             args.iter()
                 .map(|reg| use_of(*reg))
                 .collect::<Vec<_>>()

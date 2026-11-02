@@ -15,6 +15,7 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
             EvoIRType::Bits(1..=64 | 128)
                 | EvoIRType::F32
                 | EvoIRType::F64
+                | EvoIRType::F80
                 | EvoIRType::Ptr(_)
                 | EvoIRType::FnPtr { .. }
         ) || !crate::lane::is_register_type(ty)
@@ -32,7 +33,7 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                 &function.name,
                 0,
                 0,
-                "x86-64 lowering requires a signature of integers, pointers, float and double",
+                "x86-64 lowering requires a signature of integers, pointers, float, double and long double",
             ));
         }
         for block in &function.blocks {
@@ -60,11 +61,6 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                                 || !assembly.inputs.is_empty()
                                 || assembly.clobbers.iter().any(|c| c != "memory" && c != "cc")
                         }
-                        evocc_evoir::Inst::Floating(operation)
-                        | evocc_evoir::Inst::StrictFloating(evocc_evoir::StrictFloatingInst {
-                            instruction: operation,
-                            ..
-                        }) => operation.is_complex_helper(),
                         other => matches!(other, evocc_evoir::Inst::AsmGoto { .. }),
                     }
                 {

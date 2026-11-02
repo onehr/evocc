@@ -1174,13 +1174,7 @@ fn parse_defining(
         let strict = name.starts_with("strict.");
         let name = name.strip_prefix("strict.").unwrap_or(name);
         let (op, kind) = name.rsplit_once('.').ok_or("missing FP format")?;
-        let kind = match kind {
-            "f16" => evocc_types::FloatKind::F16,
-            "bf16" => evocc_types::FloatKind::BF16,
-            "f32" => evocc_types::FloatKind::F32,
-            "f64" => evocc_types::FloatKind::F64,
-            _ => return Err("unsupported FP format".into()),
-        };
+        let kind = crate::floating::kind_from_suffix(kind).ok_or("unsupported FP format")?;
         let (op, integer_bits) = if let Some((op, width)) = op.rsplit_once(".i") {
             let width = width
                 .parse::<u16>()

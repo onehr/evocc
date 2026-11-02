@@ -284,10 +284,52 @@ fn helper_shape(symbol: &str, args: &[VReg], results: &[VReg]) -> Result<(), Str
         args.iter().map(|r| r.class).collect::<Vec<_>>(),
         results.iter().map(|r| r.class).collect::<Vec<_>>(),
     );
-    if shape == helper.classes() || shape == helper.pair_classes() {
+    if shape == helper.classes()
+        || shape == helper.pair_classes()
+        || Some(&shape) == helper.packed_classes().as_ref()
+    {
         Ok(())
     } else {
         Err("strict FP helper signature mismatch".into())
+    }
+}
+
+/// The shape of a load into a SIMD register or of a `D`, `Q` or `T` load, and
+/// of the stores that mirror them. `None` for every other form.
+fn simd_access_shape(inst: &MInst) -> Option<Result<(), String>> {
+    use crate::{LoadKind as L, StoreKind as S};
+    match inst {
+        MInst::Load {
+            dst, base, kind, ..
+        } if dst.class.is_simd() || matches!(kind, L::D | L::Q | L::T) => {
+            let shape = matches!(
+                (kind, dst.class),
+                (L::S | L::Hv, RegClass::Simd32)
+                    | (L::D, RegClass::Simd64)
+                    | (L::Q | L::T, RegClass::Simd128)
+            );
+            Some(if base.class == RegClass::Gpr64 && shape {
+                Ok(())
+            } else {
+                Err("invalid SIMD load shape".into())
+            })
+        }
+        MInst::Store {
+            src, base, kind, ..
+        } if src.class.is_simd() || matches!(kind, S::D | S::Q | S::T) => {
+            let shape = matches!(
+                (kind, src.class),
+                (S::S | S::Hv, RegClass::Simd32)
+                    | (S::D, RegClass::Simd64)
+                    | (S::Q | S::T, RegClass::Simd128)
+            );
+            Some(if base.class == RegClass::Gpr64 && shape {
+                Ok(())
+            } else {
+                Err("invalid SIMD store shape".into())
+            })
+        }
+        _ => None,
     }
 }
 
@@ -356,6 +398,9 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
             "@{name} block {block}: a transport access is a byte, halfword, word or doubleword integer access without a mask and not volatile"
         ));
     }
+    if let Some(shape) = simd_access_shape(inst) {
+        return shape;
+    }
     match inst {
         MInst::BinaryImm {
             op,
@@ -382,6 +427,10 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
             kind,
             args,
         } => {
+            if let Some(shape) = crate::floating::x87_halves(*dst, *op, *kind, args, *integer_bits)
+            {
+                return shape;
+            }
             if *integer_bits != 0 && !strict {
                 return Err("integer width metadata requires strict conversion".into());
             }
@@ -469,38 +518,6 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
                 Ok(())
             } else {
                 Err("SIMD immediate is only the zero representation".into())
-            }
-        }
-        MInst::Load {
-            dst, base, kind, ..
-        } if dst.class.is_simd() || matches!(kind, crate::LoadKind::D | crate::LoadKind::Q) => {
-            if base.class == RegClass::Gpr64
-                && matches!(
-                    (kind, dst.class),
-                    (crate::LoadKind::S | crate::LoadKind::Hv, RegClass::Simd32)
-                        | (crate::LoadKind::D, RegClass::Simd64)
-                        | (crate::LoadKind::Q, RegClass::Simd128)
-                )
-            {
-                Ok(())
-            } else {
-                Err("invalid SIMD load shape".into())
-            }
-        }
-        MInst::Store {
-            src, base, kind, ..
-        } if src.class.is_simd() || matches!(kind, crate::StoreKind::D | crate::StoreKind::Q) => {
-            if base.class == RegClass::Gpr64
-                && matches!(
-                    (kind, src.class),
-                    (crate::StoreKind::S | crate::StoreKind::Hv, RegClass::Simd32)
-                        | (crate::StoreKind::D, RegClass::Simd64)
-                        | (crate::StoreKind::Q, RegClass::Simd128)
-                )
-            {
-                Ok(())
-            } else {
-                Err("invalid SIMD store shape".into())
             }
         }
         // A numeric helper returns once; only a source call returns twice.

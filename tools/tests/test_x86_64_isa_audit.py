@@ -47,9 +47,16 @@ class Allowlist(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(audit.allowed(name))
 
+    def test_the_x87_forms_of_a_long_double_are_allowed(self) -> None:
+        for name in ("fldt", "fstpt", "fstp", "fldz", "flds", "fldl", "fstps", "fstpl", "fildl", "fildll",
+                     "fistpl", "fistpll", "fadds", "faddp", "fsubrp", "fmulp", "fdivrp", "fdivp", "fucomip",
+                     "fcomip", "fnstcw", "fldcw", "pextrw", "pinsrw"):
+            with self.subTest(name=name):
+                self.assertTrue(audit.allowed(name))
+
     def test_an_instruction_above_the_baseline_is_refused(self) -> None:
         for name in ("vaddsd", "vmovdqu", "vfmadd231sd", "tzcnt", "lzcnt", "popcnt", "andn", "bzhi", "shlx",
-                     "pdep", "pshufb", "pmulld", "roundsd", "haddpd", "movbe", "cmpxchg16b", "fld", "fstpt",
+                     "pdep", "pshufb", "pmulld", "roundsd", "haddpd", "movbe", "cmpxchg16b", "fld", "fisttpl", "fisttpll",
                      "(bad)", ".byte", "rdrand", "crc32"):
             with self.subTest(name=name):
                 self.assertFalse(audit.allowed(name))

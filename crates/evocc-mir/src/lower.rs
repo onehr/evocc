@@ -14,11 +14,15 @@ pub(crate) use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub(crate) mod blocks;
 pub(crate) use crate::isa::aarch64::lower::*;
 pub(crate) use crate::isa::target::LoweringAbi;
+mod complex;
 mod instructions;
 mod integer_width;
 mod private_arguments;
 mod quad;
+mod x87;
 mod zero_test;
+
+pub(crate) use complex::{lower_complex_parts, lower_darwin_product};
 
 pub(crate) use evocc_evoir::{
     call_argument_marks, inst_results, inst_uses, BitOp, Block, CmpOp, Function, InlineAssembly,
@@ -346,7 +350,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
         EvoIRType::F32 => Ok(RegClass::Simd32),
         EvoIRType::F64 => Ok(RegClass::Simd64),
         EvoIRType::F128 if crate::isa::riscv64::quad::in_general_registers() => Ok(RegClass::Gpr64),
-        EvoIRType::F128 => Ok(RegClass::Simd128),
+        EvoIRType::F128 | EvoIRType::F80 => Ok(RegClass::Simd128),
         EvoIRType::Vec { .. } => match vector_bytes(ty) {
             Some(1 | 2 | 4) => Ok(RegClass::Gpr32),
             Some(8) => Ok(RegClass::Simd64),
@@ -375,6 +379,7 @@ pub(crate) fn significant_bits(ty: &EvoIRType) -> u16 {
         EvoIRType::F16 | EvoIRType::BF16 => 16,
         EvoIRType::F32 => 32,
         EvoIRType::F128 => 128,
+        EvoIRType::F80 => 80,
         EvoIRType::Vec { .. } => vector_bytes(ty).map_or(64, |bytes| bytes as u16 * 8),
         _ => 64,
     }
@@ -591,6 +596,24 @@ fn scan_function(
     }
 }
 
+/// Why a value of a wide floating type is outside the target: binary128 is
+/// qualified for Linux, and the x87 format for x86-64 only.
+fn unqualified_wide_float(target: Target, inst: &Inst) -> Option<&'static str> {
+    let has = |ty| {
+        inst_results(inst)
+            .into_iter()
+            .chain(inst_uses(inst))
+            .any(|v| v.ty == ty)
+    };
+    if target.isa() != crate::Isa::X86_64 && has(EvoIRType::F80) {
+        Some("an x87 value is qualified only for x86-64")
+    } else if !target.is_linux() && has(EvoIRType::F128) {
+        Some("binary128 is qualified only for Linux")
+    } else {
+        None
+    }
+}
+
 fn scan_inst(
     (target, abi): (Target, LoweringAbi),
     module: &Module,
@@ -622,19 +645,10 @@ fn scan_inst(
             );
         }
     }
+    if let Some(reason) = unqualified_wide_float(target, inst) {
+        report(E4009, block, index, reason.into());
+    }
     if !target.is_linux() {
-        if inst_results(inst)
-            .into_iter()
-            .chain(inst_uses(inst))
-            .any(|v| v.ty == EvoIRType::F128)
-        {
-            report(
-                E4009,
-                block,
-                index,
-                "binary128 is qualified only for Linux".into(),
-            );
-        }
         if let Inst::StrictFloating(op) = inst {
             if matches!(
                 op.instruction.op,
@@ -721,7 +735,9 @@ fn scan_inst(
         // has no class for are refused by the operand scan above.
         Inst::VaAccess(access) => {
             if let VariadicOp::Arg(result) = &access.op {
-                if variadic_slot(&result.ty).is_none() {
+                // An x87 value has its procedure on x86-64 only, and the scan
+                // above refuses it elsewhere.
+                if variadic_slot(&result.ty).is_none() && result.ty != EvoIRType::F80 {
                     report(
                         E4009,
                         block,
@@ -960,7 +976,8 @@ fn unsupported_access(ty: &EvoIRType) -> Option<String> {
         | EvoIRType::BF16
         | EvoIRType::F32
         | EvoIRType::F64
-        | EvoIRType::F128 => None,
+        | EvoIRType::F128
+        | EvoIRType::F80 => None,
         // Sixteen is the pair Section 5 accesses with `ldp`/`stp`.
         EvoIRType::Bits(width) if matches!(width.div_ceil(8), 1 | 2 | 4 | 8 | 16) => None,
         other => Some(format!("an access of type {other:?} has no matching width")),
@@ -2720,6 +2737,7 @@ pub(crate) fn load_kind(ty: &EvoIRType) -> Result<LoadKind, String> {
         EvoIRType::F32 => LoadKind::S,
         EvoIRType::F64 => LoadKind::D,
         EvoIRType::F128 => LoadKind::Q,
+        EvoIRType::F80 => LoadKind::T,
         EvoIRType::Vec { .. } => match vector_bytes(ty) {
             Some(1) => LoadKind::B,
             Some(2) => LoadKind::H,
@@ -2747,6 +2765,7 @@ fn store_kind(ty: &EvoIRType) -> Result<StoreKind, String> {
         EvoIRType::F32 => StoreKind::S,
         EvoIRType::F64 => StoreKind::D,
         EvoIRType::F128 => StoreKind::Q,
+        EvoIRType::F80 => StoreKind::T,
         EvoIRType::Vec { .. } => match vector_bytes(ty) {
             Some(1) => StoreKind::B,
             Some(2) => StoreKind::H,
@@ -2779,20 +2798,14 @@ pub(crate) fn lower_floating(
     use evocc_types::FloatKind;
     let result = &operation.result;
     let op = operation.op;
-    if operation
-        .arguments
-        .iter()
-        .chain(std::iter::once(result))
-        .any(|v| v.ty == EvoIRType::F128)
-    {
+    let values = || operation.arguments.iter().chain(std::iter::once(result));
+    if values().any(|v| v.ty == EvoIRType::F80) {
+        return x87::lower(lowerer, insts, operation, strict);
+    }
+    if values().any(|v| v.ty == EvoIRType::F128) {
         return quad::lower_for_target(lowerer, insts, operation, strict);
     }
-    if operation
-        .arguments
-        .iter()
-        .chain(std::iter::once(result))
-        .any(|v| evocc_evoir::is_half_type(&v.ty))
-    {
+    if values().any(|v| evocc_evoir::is_half_type(&v.ty)) {
         return crate::isa::riscv64::half::lower_for_target(lowerer, insts, operation, strict);
     }
     let kind = operation
@@ -3099,229 +3112,6 @@ fn half_convert(
         args: vec![input],
     });
     dst
-}
-
-/// The parts of a complex product or quotient (EvoIR 3.13.5) call the
-/// target's runtime helper: libgcc's `__mul?c3` and `__div?c3` on Linux,
-/// compiler-rt's on Darwin. Two adjacent parts with the same operands are one
-/// call; the helper returns both parts. Helper names stay below EvoIR.
-/// One part of a complex product or quotient, and whether it is strict.
-fn complex_part(inst: &Inst) -> Option<(&evocc_evoir::FloatingInst, bool)> {
-    match inst {
-        Inst::Floating(operation) if operation.is_complex_helper() => Some((operation, false)),
-        Inst::StrictFloating(operation) if operation.instruction.is_complex_helper() => {
-            Some((&operation.instruction, true))
-        }
-        _ => None,
-    }
-}
-
-/// Whether a complex part is a quotient, and whether it is the imaginary part.
-fn complex_family(op: evocc_evoir::FloatingOp) -> (bool, bool) {
-    match op {
-        evocc_evoir::FloatingOp::ComplexMul { imaginary } => (false, imaginary),
-        evocc_evoir::FloatingOp::ComplexDiv { imaginary } => (true, imaginary),
-        _ => unreachable!("complex part"),
-    }
-}
-
-/// The part at `index` and the other part, when it follows with the same
-/// operands. Strict parts chain their world, so nothing runs between them.
-fn complex_pair(
-    block: &evocc_evoir::Block,
-    index: usize,
-) -> Option<(
-    &evocc_evoir::FloatingInst,
-    Option<&evocc_evoir::FloatingInst>,
-    bool,
-)> {
-    let (first, strict) = complex_part(&block.insts[index])?;
-    let (division, imaginary) = complex_family(first.op);
-    let second = block
-        .insts
-        .get(index + 1)
-        .and_then(complex_part)
-        .filter(|(other, other_strict)| {
-            *other_strict == strict
-                && complex_family(other.op) == (division, !imaginary)
-                && other.arguments == first.arguments
-        })
-        .map(|(other, _)| other);
-    Some((first, second, strict))
-}
-
-/// Darwin: the parts of a complex product are Apple clang's inline form,
-/// `(ac - bd) + (ad + bc)i`. Only a result whose two parts are both NaN
-/// calls compiler-rt's helper, which computes the product again. A NaN
-/// result of an arithmetic operation is quiet, so the two comparisons
-/// raise no status.
-fn lower_darwin_product(
-    target: Target,
-    lowerer: &mut Lowerer,
-    insts: &mut Vec<MInst>,
-    (current_id, current_args): (&mut u32, &mut Vec<VReg>),
-    block: &evocc_evoir::Block,
-    index: usize,
-) -> Result<Option<usize>, String> {
-    use evocc_evoir::FloatingOp::{Add, Mul, Sub, Une};
-    if target.is_linux() {
-        return Ok(None);
-    }
-    let Some((first, second, strict)) = complex_pair(block, index) else {
-        return Ok(None);
-    };
-    if complex_family(first.op).0 {
-        return Ok(None);
-    }
-    let kind = evocc_evoir::floating_kind(&first.result.ty).ok_or("complex part format")?;
-    let suffix = match kind {
-        evocc_types::FloatKind::F32 => "sc3",
-        evocc_types::FloatKind::F64 => "dc3",
-        _ => return Err("binary128 complex helpers are qualified only for Linux".into()),
-    };
-    let [a, b, c, d]: [VReg; 4] = first
-        .arguments
-        .iter()
-        .map(|value| lowerer.reg(value))
-        .collect::<Result<Vec<_>, _>>()?
-        .try_into()
-        .map_err(|_| "complex part arity")?;
-    let class = crate::floating::class(kind);
-    let mut floating = |lowerer: &mut Lowerer, op, args: Vec<VReg>, dst_class| {
-        let dst = lowerer.fresh(dst_class);
-        insts.push(MInst::Floating {
-            strict,
-            integer_bits: 0,
-            dst,
-            op,
-            kind,
-            args,
-        });
-        dst
-    };
-    let ac = floating(lowerer, Mul, vec![a, c], class);
-    let bd = floating(lowerer, Mul, vec![b, d], class);
-    let ad = floating(lowerer, Mul, vec![a, d], class);
-    let bc = floating(lowerer, Mul, vec![b, c], class);
-    let x = floating(lowerer, Sub, vec![ac, bd], class);
-    let y = floating(lowerer, Add, vec![ad, bc], class);
-    let x_nan = floating(lowerer, Une, vec![x, x], RegClass::Gpr32);
-    let y_nan = floating(lowerer, Une, vec![y, y], RegClass::Gpr32);
-    let both = lowerer.binary(insts, BinOp::And, x_nan, y_nan, Width::W);
-    let length = 1 + usize::from(second.is_some());
-    let carried = live_across(lowerer, block, index + length);
-    let width = carried.len();
-    let helper = lowerer.fresh_block();
-    let merge = lowerer.fresh_block();
-    let mut to_helper = carried.clone();
-    to_helper.extend([a, b, c, d]);
-    let mut to_merge = carried.clone();
-    to_merge.extend([x, y]);
-    lowerer.blocks.push(MBlock {
-        id: *current_id,
-        args: std::mem::take(current_args),
-        insts: std::mem::take(insts),
-        term: MTerm::Tb {
-            nonzero: true,
-            src: both,
-            bit: 0,
-            taken: helper,
-            taken_args: to_helper.clone(),
-            untaken: merge,
-            untaken_args: to_merge.clone(),
-        },
-    });
-    let params = fresh_like(lowerer, &to_helper);
-    let results = vec![lowerer.fresh(class), lowerer.fresh(class)];
-    let mut reached = params[..width].to_vec();
-    reached.extend(results.iter().copied());
-    lowerer.blocks.push(MBlock {
-        id: helper,
-        args: params.clone(),
-        insts: vec![MInst::Bl {
-            symbol: format!("__mul{suffix}"),
-            args: params[width..].to_vec(),
-            results,
-            fp_mode: None,
-            returns_twice: false,
-        }],
-        term: MTerm::B {
-            target: merge,
-            args: reached,
-        },
-    });
-    let params = fresh_like(lowerer, &to_merge);
-    let rebind: HashMap<u32, VReg> = carried
-        .iter()
-        .zip(params.iter())
-        .map(|(old, fresh)| (old.id, *fresh))
-        .collect();
-    for reg in lowerer.map.values_mut().chain(lowerer.high.values_mut()) {
-        if let Some(fresh) = rebind.get(&reg.id) {
-            *reg = *fresh;
-        }
-    }
-    for operation in std::iter::once(first).chain(second) {
-        let imaginary = complex_family(operation.op).1;
-        lowerer.bind(&operation.result, params[width + usize::from(imaginary)]);
-    }
-    *current_id = merge;
-    *current_args = params;
-    Ok(Some(length))
-}
-
-fn lower_complex_parts(
-    target: Target,
-    lowerer: &mut Lowerer,
-    insts: &mut Vec<MInst>,
-    block: &evocc_evoir::Block,
-    index: usize,
-) -> Result<Option<usize>, String> {
-    let Some((first, second, strict)) = complex_pair(block, index) else {
-        return Ok(None);
-    };
-    let division = complex_family(first.op).0;
-    let kind = evocc_evoir::floating_kind(&first.result.ty).ok_or("complex part format")?;
-    if !target.is_linux() && kind == evocc_types::FloatKind::F128 {
-        return Err("binary128 complex helpers are qualified only for Linux".into());
-    }
-    let suffix = match kind {
-        evocc_types::FloatKind::F32 => "sc3",
-        evocc_types::FloatKind::F64 => "dc3",
-        _ => "tc3",
-    };
-    let symbol = format!("__{}{suffix}", if division { "div" } else { "mul" });
-    let args = first
-        .arguments
-        .iter()
-        .map(|value| lowerer.reg(value))
-        .collect::<Result<Vec<_>, _>>()?;
-    let class = crate::floating::class(kind);
-    let results = vec![lowerer.fresh(class), lowerer.fresh(class)];
-    // The Linux helpers are the qualified hosted runtime; Darwin's are an
-    // ordinary call into the platform runtime, which owns their status.
-    let fp_mode = (target.is_linux()).then_some(if strict {
-        crate::FpCallMode::Strict
-    } else {
-        crate::FpCallMode::Fixed
-    });
-    if fp_mode.is_some() {
-        insts.push(MInst::FpEnvCheck { strict });
-    }
-    insts.push(MInst::Bl {
-        symbol,
-        args,
-        results: results.clone(),
-        fp_mode,
-        returns_twice: false,
-    });
-    for operation in std::iter::once(first).chain(second) {
-        lowerer.bind(
-            &operation.result,
-            results[usize::from(complex_family(operation.op).1)],
-        );
-    }
-    Ok(Some(1 + usize::from(second.is_some())))
 }
 
 pub(crate) fn floating_select_zero(

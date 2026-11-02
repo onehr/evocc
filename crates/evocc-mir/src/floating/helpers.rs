@@ -64,22 +64,29 @@ impl Helper {
             results,
         )
     }
+    /// The classes of a call on x86-64 when they differ from `classes`: the
+    /// two floats of `__mulsc3` and `__divsc3` return in one register.
+    pub(crate) fn packed_classes(&self) -> Option<(Vec<RegClass>, Vec<RegClass>)> {
+        (self.complex && self.instruction.result.ty == EvoIRType::F32)
+            .then(|| (self.classes().0, vec![RegClass::Simd64]))
+    }
     pub(crate) fn is_complex(&self) -> bool {
         self.complex
     }
     /// Both parts of a complex helper's result and the status of the call.
     pub(crate) fn evaluate_parts(
         &self,
+        model: FpModel,
         bits: &[u128],
         rounding: FpRounding,
     ) -> FpResult<[u128; 2]> {
-        let real = self.instruction.evaluate_strict(bits, rounding);
+        let real = self.instruction.evaluate_strict_in(model, bits, rounding);
         let mut imaginary = self.instruction.clone();
         imaginary.op = match self.instruction.op {
             FloatingOp::ComplexMul { .. } => FloatingOp::ComplexMul { imaginary: true },
             _ => FloatingOp::ComplexDiv { imaginary: true },
         };
-        let imaginary = imaginary.evaluate_strict(bits, rounding);
+        let imaginary = imaginary.evaluate_strict_in(model, bits, rounding);
         FpResult {
             value: [real.value, imaginary.value],
             status: real.status.union(imaginary.status),
@@ -209,11 +216,13 @@ pub(crate) fn qualified(symbol: &str) -> Option<Helper> {
                 });
                 (Oeq, vec![F128; 2], Bits(32))
             }
-            "__mulsc3" | "__muldc3" | "__multc3" | "__divsc3" | "__divdc3" | "__divtc3" => {
+            "__mulsc3" | "__muldc3" | "__multc3" | "__mulxc3" | "__divsc3" | "__divdc3"
+            | "__divtc3" | "__divxc3" => {
                 complex = true;
                 let ty = match &symbol[5..] {
                     "sc3" => F32,
                     "dc3" => F64,
+                    "xc3" => EvoIRType::F80,
                     _ => F128,
                 };
                 let op = if symbol.starts_with("__mul") {

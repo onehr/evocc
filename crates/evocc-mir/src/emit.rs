@@ -2183,21 +2183,16 @@ use crate::isa::aarch64::regfile::{SCRATCH as SCRATCH_OFFSET, SCRATCH_UNIT};
 /// above".
 const UNROLL_CEILING: u64 = 64;
 
+/// The AArch64 mnemonic. The ten-byte form is x86-64 only and the emitters of
+/// the other targets refuse it before they ask.
 pub(crate) fn load_mnemonic(kind: LoadKind) -> &'static str {
     match kind {
         LoadKind::B => "ldrb",
         LoadKind::H => "ldrh",
-        LoadKind::W
-        | LoadKind::X
-        | LoadKind::P
-        | LoadKind::Pf
-        | LoadKind::Hv
-        | LoadKind::S
-        | LoadKind::D
-        | LoadKind::Q => "ldr",
         LoadKind::Sb => "ldrsb",
         LoadKind::Sh => "ldrsh",
         LoadKind::Sw => "ldrsw",
+        _ => "ldr",
     }
 }
 
@@ -2205,13 +2200,7 @@ pub(crate) fn store_mnemonic(kind: StoreKind) -> &'static str {
     match kind {
         StoreKind::B => "strb",
         StoreKind::H => "strh",
-        StoreKind::W
-        | StoreKind::X
-        | StoreKind::P
-        | StoreKind::Hv
-        | StoreKind::S
-        | StoreKind::D
-        | StoreKind::Q => "str",
+        _ => "str",
     }
 }
 
@@ -2238,7 +2227,7 @@ pub(crate) const fn load_class(kind: LoadKind, declared: RegClass) -> RegClass {
         LoadKind::Sb | LoadKind::Sh => declared,
         LoadKind::Hv | LoadKind::S => RegClass::Simd32,
         LoadKind::D => RegClass::Simd64,
-        LoadKind::Q => RegClass::Simd128,
+        LoadKind::Q | LoadKind::T => RegClass::Simd128,
     }
 }
 
@@ -2250,7 +2239,7 @@ pub(crate) const fn store_class(kind: StoreKind) -> RegClass {
         StoreKind::X | StoreKind::P => RegClass::Gpr64,
         StoreKind::Hv | StoreKind::S => RegClass::Simd32,
         StoreKind::D => RegClass::Simd64,
-        StoreKind::Q => RegClass::Simd128,
+        StoreKind::Q | StoreKind::T => RegClass::Simd128,
     }
 }
 

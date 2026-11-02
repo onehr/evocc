@@ -46,8 +46,9 @@ base = load("riscv64_audit", HERE / "riscv64" / "audit.py")
 
 PREFIXES = frozenset("lock rep repz repnz repe repne notrack bnd data16 addr32 cs ds es fs gs ss".split())
 #: The mnemonics that GNU objdump prints for the baseline: the integer set of
-#: AMD64 and SSE2. Whatever else decodes (VEX, BMI, LZCNT, POPCNT, SSE3 and
-#: later, CMPXCHG16B, x87) is an offense.
+#: AMD64, SSE2 and the x87 forms of a `long double`. Whatever else decodes
+#: (VEX, BMI, LZCNT, POPCNT, SSE3 and later such as `fisttp`, CMPXCHG16B) is an
+#: offense.
 ALLOWED = frozenset("""
 mov movabs lea push pop pushf popf leave ret call jmp nop nopw nopl xchg cltq cltd cqto cwtl cwtd cbtw
 add adc sub sbb inc dec neg not mul imul div idiv and or xor test cmp shl sal shr sar rol ror rcl rcr shld shrd
@@ -62,6 +63,8 @@ comiss comisd ucomiss ucomisd cvtss2sd cvtsd2ss cvtdq2pd cvtdq2ps cvtpd2dq cvtpd
 cvttpd2dq cvttps2dq cvtsi2ss cvtsi2sd cvtsi2ssl cvtsi2sdl cvtsi2ssq cvtsi2sdq cvttss2si cvttsd2si cvtss2si cvtsd2si
 andps andpd andnps andnpd orps orpd xorps xorpd pxor pand pandn por shufps shufpd pshufd pshuflw pshufhw
 unpcklps unpckhps unpcklpd unpckhpd pextrw pinsrw psadbw pmuludq pmaddwd pmullw pmulhw pmulhuw
+fldt flds fldl fldz fld1 fstp fstpt fstps fstpl fildl fildll fistpl fistpll fadds faddp fsubrp fmulp fdivrp fdivp
+fucomip fcomip fnstcw fldcw
 """.split())
 ALLOWED_PATTERNS = (
     re.compile(r"^(j|set|cmov)(a|ae|b|be|c|e|g|ge|l|le|na|nae|nb|nbe|nc|ne|ng|nge|nl|nle|no|np|ns|nz|o|p|pe|po|s|z)$"),

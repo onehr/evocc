@@ -18,7 +18,7 @@ use super::Emitter;
 use crate::{MInst, RegClass, VReg};
 
 /// The `E3064` reason that a rejected environment leaves in `ud1l`.
-const ENVIRONMENT_TRAP: u64 = 3064;
+pub(super) const ENVIRONMENT_TRAP: u64 = 3064;
 /// MXCSR with every exception masked, round to nearest, no FZ and no DAZ.
 const MXCSR_DEFAULT: u32 = 0x1f80;
 /// DAZ, the six exception masks, the rounding field and FZ.
@@ -57,6 +57,9 @@ impl Emitter<'_> {
         self.line(format!("je {admitted}"));
         self.line(format!("ud1l {ENVIRONMENT_TRAP}(%eax), %eax"));
         self.place_label(&admitted);
+        if self.x87 {
+            self.x87_environment_check(strict);
+        }
     }
 
     /// `xmm14 := bits`, by way of `r10`.
@@ -102,6 +105,9 @@ impl Emitter<'_> {
             unreachable!("the floating emitter receives only floating instructions")
         };
         let (dst, kind, strict) = (*dst, *kind, *strict);
+        if kind == FloatKind::X87 || dst.class == RegClass::Simd128 {
+            return self.x87_floating(inst);
+        }
         if !matches!(kind, FloatKind::F32 | FloatKind::F64) {
             return Err(format!("x86-64 has no SSE2 form for {kind:?}"));
         }
@@ -189,7 +195,7 @@ impl Emitter<'_> {
     }
 
     /// `movaps` unless the registers are equal.
-    fn copy_float(&mut self, from: VReg, to: &str) {
+    pub(super) fn copy_float(&mut self, from: VReg, to: &str) {
         let from = self.xmm(from);
         if from != to {
             self.line(format!("movaps {from}, {to}"));
@@ -391,7 +397,7 @@ impl Emitter<'_> {
         self.place_label(&done);
     }
 
-    fn place_label(&mut self, label: &str) {
+    pub(super) fn place_label(&mut self, label: &str) {
         let _ = writeln!(self.text, "{label}:");
     }
 }
