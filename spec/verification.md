@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.1.2** | **Pinned ground truth**
+**Revision 2.1.3** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -229,7 +229,9 @@ compares the guards and the branch conditions of a span after `Term.normalizeCas
 (`Core/CutpointInvariant.lean`) compares the projected scope of the source with the scope of the target
 after `Term.normalizeValue` (`Scope.normalize`). For the closure request,
 `cutMatchUnder` (`Core/PathCondition.lean`) also skips a branch of the target that the path of the
-match has decided, when the source has another branch.
+match has decided, when the source has another branch. A call of a cyclic function or of the
+closure passes its arguments when the operands of the target call and the source arguments agree
+after `Term.normalizeValue` (`slots_lookup_normalized_sound`, `Core/LoopReturn.lean`).
 
 The hypotheses are the accepted check and typed arguments; `loopInputValues` adds the memory and
 world tokens if `tokens` holds. `Core.Source.checked_source_safety` (`Core/ValidatorSafety.lean`):

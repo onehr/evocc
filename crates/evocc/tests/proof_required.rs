@@ -505,6 +505,17 @@ fn a_signed_product_may_have_a_shifted_operand() {
     );
 }
 
+/// The argument of a call is a comparison widened to 64 bits, and the callee holds a loop. The
+/// source widens the comparison with a sign extension and EvoIR with a zero extension. The check
+/// of the call reads both spellings of the argument as one value.
+#[test]
+fn a_call_argument_may_be_a_widened_comparison_when_the_callee_loops() {
+    accept_text(
+        "unsigned long long f0(long long p0, unsigned long long p1)\n{\n    unsigned long acc = p1;\n    int cf = 0;\n    while (cf < (p0 & 15)) {\n        acc = acc + 1;\n        cf++;\n    }\n    return acc;\n}\nunsigned long long f1(long p0, long long p1, unsigned long p2)\n{\n    long long acc = (p2 < p0);\n    return f0(p1, acc);\n}\n",
+        &["f0", "f1"],
+    );
+}
+
 #[test]
 fn evo_prove_checks_the_loop_of_the_book() {
     let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();

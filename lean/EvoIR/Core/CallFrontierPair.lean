@@ -68,8 +68,9 @@ def checkCallFrontierWith (source : Source.Program) (target : IR.Program)
             | none => none
             | some i => some ⟨i, found⟩
           if call : inst.val.op = .call tf.val.name then
-            if operands : inst.val.operands.mapM (fun id => t.scope.lookup id) =
-                some (loopInputSlots diagram.tokens args) then
+            if operands : (inst.val.operands.mapM (fun id => t.scope.lookup id)).map
+                  (·.map Slot.normalize) =
+                some ((loopInputSlots diagram.tokens args).map Slot.normalize) then
               if results : inst.val.results.map IR.Binding.type = tf.val.returns then
                 let resumed ← checkedReturnWith source target fid f tokens type sf.val.returnType.type
                   locals frames b.val.name (t.pc+1) t.scope inst.val.results diagram.tokens continuation path
@@ -80,7 +81,7 @@ def checkCallFrontierWith (source : Source.Program) (target : IR.Program)
                       sf.val.parameters.map (fun p => p.type.type) := by
                     simpa only [List.map_map, Function.comp_def, CWord.denote] using argsTyped
                   have coverage := parameter_words_cover sf.val.parameters (args.map (CWord.denote σ)) typed
-                  have actualArgs := slots_lookup_sound σ callTokens t.scope inst.val.operands
+                  have actualArgs := slots_lookup_normalized_sound σ callTokens t.scope inst.val.operands
                     (loopInputSlots diagram.tokens args) operands
                   rw [loop_input_values] at actualArgs
                   have proof := diagram.call_checked_return (inputSubst (args.map (CWord.denote σ))) σ

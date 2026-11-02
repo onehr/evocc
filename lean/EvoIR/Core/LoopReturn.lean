@@ -20,6 +20,33 @@ theorem loop_input_values {Γ : Var → Nat} (σ : Subst Γ) (tokens : Bool) (ar
       Word.denote, CWord.word, sourceValueIR, CWord.denote]
   · simpa [loopInputSlots, loopInputValues, List.map_map, Function.comp_def] using call_input_values σ args
 
+/-- A conversion has more than one spelling. A call passes its arguments when its
+operands and the source arguments agree after `Term.normalizeValue`. -/
+def Slot.normalize {Γ : Var → Nat} : Slot Γ → Slot Γ
+  | .word ⟨width, term⟩ => .word ⟨width, term.normalizeValue⟩
+  | .opaque key => .opaque key
+
+theorem Slot.normalize_sound {Γ : Var → Nat} (σ : Subst Γ) (ρ : Nat → IR.Value) (slot : Slot Γ) :
+    slot.normalize.denote σ ρ = slot.denote σ ρ := by
+  cases slot with
+  | word word => cases word; simp [Slot.normalize, Slot.denote, Word.denote, Term.normalize_value_sound]
+  | «opaque» key => rfl
+
+theorem slots_lookup_normalized_sound {Γ : Var → Nat} (σ : Subst Γ) (ρ : Nat → IR.Value)
+    (scope : Scope Γ) (ids : List Nat) (args : List (Slot Γ))
+    (accepted : (ids.mapM (fun id => scope.lookup id)).map (·.map Slot.normalize) =
+      some (args.map Slot.normalize)) :
+    ids.mapM (IR.lookup (scope.denote σ ρ)) = .ok (args.map (Slot.denote σ ρ)) := by
+  cases found : ids.mapM (fun id => scope.lookup id) with
+  | none => simp [found] at accepted
+  | some looked =>
+    simp only [found, Option.map_some, Option.some.injEq] at accepted
+    have lift (slots : List (Slot Γ)) :
+        (slots.map Slot.normalize).map (Slot.denote σ ρ) = slots.map (Slot.denote σ ρ) := by
+      simp only [List.map_map]
+      exact List.map_congr_left (fun slot _ => Slot.normalize_sound σ ρ slot)
+    rw [slots_lookup_sound σ ρ scope ids looked found, ← lift looked, ← lift args, accepted]
+
 structure LoopDiagram (program : Source.Program) (ir : IR.Program)
     (source : Source.Function) (target : IR.Function) where
   tokens : Bool

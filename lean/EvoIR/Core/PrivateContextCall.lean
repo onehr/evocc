@@ -145,8 +145,9 @@ def checkPrivateContextCall (source : Source.Program) (ir : IR.Program) (target 
             | none => none
             | some i => some ⟨i, found⟩
           if call : inst.val.op = .call tf.val.name then
-            if operands : inst.val.operands.mapM (fun id => config.scope.lookup id) =
-                some (privateCallInputSlots d.tokens config args) then
+            if operands : (inst.val.operands.mapM (fun id => config.scope.lookup id)).map
+                  (·.map Slot.normalize) =
+                some ((privateCallInputSlots d.tokens config args).map Slot.normalize) then
               if results : inst.val.results.map IR.Binding.type = tf.val.returns then
                 let bound : {out // config.scope.forReturn.appendPrivate
                     (config.tokens ++ privateCallOutputTypes d.tokens sf.val.returnType.type) inst.val.results
@@ -168,7 +169,7 @@ def checkPrivateContextCall (source : Source.Program) (ir : IR.Program) (target 
                         sf.val.parameters.map (fun p => p.type.type) := by
                       simpa only [List.map_map, Function.comp_def, CWord.denote] using argsTyped
                     have coverage := parameter_words_cover sf.val.parameters (args.map (CWord.denote σ)) typed
-                    have actualArgs := slots_lookup_sound σ (privateToken values) config.scope inst.val.operands
+                    have actualArgs := slots_lookup_normalized_sound σ (privateToken values) config.scope inst.val.operands
                       (privateCallInputSlots d.tokens config args) operands
                     rw [private_call_input_values σ values config d.tokens args memory current related.2.2.1] at actualArgs
                     let caller : SourceReturnContext :=

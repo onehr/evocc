@@ -118,7 +118,8 @@ def checkContextCall (source : Source.Program) (target : IR.Program) (points : L
             | none => none
             | some i => some ⟨i, found⟩
           if call : inst.val.op = .call tf.val.name then
-            if operands : inst.val.operands.mapM (fun id => t.scope.lookup id) = some (loopInputSlots d.tokens args) then
+            if operands : (inst.val.operands.mapM (fun id => t.scope.lookup id)).map
+                (·.map Slot.normalize) = some ((loopInputSlots d.tokens args).map Slot.normalize) then
               if results : inst.val.results.map IR.Binding.type = tf.val.returns then
                 let bound : {out // t.scope.forReturn.appendSlots inst.val.results
                     (cutResults d.tokens (inputWord sf.val.returnType.type 0)) = some out} ←
@@ -136,7 +137,7 @@ def checkContextCall (source : Source.Program) (target : IR.Program) (points : L
                       sf.val.parameters.map (fun p => p.type.type) := by
                     simpa only [List.map_map, Function.comp_def, CWord.denote] using argsTyped
                   have coverage := parameter_words_cover sf.val.parameters (args.map (CWord.denote σ)) typed
-                  have actualArgs := slots_lookup_sound σ callTokens t.scope inst.val.operands
+                  have actualArgs := slots_lookup_normalized_sound σ callTokens t.scope inst.val.operands
                     (loopInputSlots d.tokens args) operands
                   rw [loop_input_values] at actualArgs
 
