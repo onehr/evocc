@@ -376,6 +376,16 @@ EvoCC 0.1.0 is experimental.
   coding agent at low reasoning effort with two repetitions, and three chat models with three.
   They do not rank models or toolchains ([limits](book/src/evaluation-agents.md#limits)).
 
+## x86-64 Linux, unreleased
+
+The 0.2.0 branch compiles C for x86-64 Linux userspace with `--target=x86_64-unknown-linux-gnu`.
+In the amd64 image, 219 of the 220 programs of c-testsuite give the output that the suite expects
+(the 220th needs a `long double` value, which the target refuses with E2970), and cJSON, zlib, Lua
+and SQLite pass their own tests with `CC=evocc`. Of 800 Csmith programs, 739 give the same checksum
+from EvoCC at `-O0`, from EvoCC at `-O2`, and from GCC 14 and Clang 19; no checksum differs. The
+receipts are the `x86_64-ladder-*` files in [`tests/contracts/`](tests/contracts/). The
+proof-required path refuses the target.
+
 ## Learn more
 
 - [Architecture](ARCHITECTURE.md): the pipeline, crate interfaces and trust boundaries.
