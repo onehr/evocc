@@ -26,7 +26,7 @@ theorem checked_for_statement (callees : List Function) (result : QualifiedType)
     ∃ innerFuel start incoming bodyFacts, fuel = innerFuel + 1 ∧
       validatorForInitCheck callees innerFuel input init = .ok start ∧
       validatorForConditionCheck callees innerFuel start condition = .ok incoming ∧
-      checkStmt callees result innerFuel (depth + 1) incoming body = .ok bodyFacts ∧
+      checkStmt callees result innerFuel (depth + 2) incoming body = .ok bodyFacts ∧
       (∀ e, increment = some e →
         ∃ out, expressionState callees innerFuel incoming e = .ok out) ∧
       facts = ⟨restoreScope input incoming, true⟩ := by
@@ -37,7 +37,7 @@ theorem checked_for_statement (callees : List Function) (result : QualifiedType)
         (.for init condition increment body) = (do
           let start ← validatorForInitCheck callees fuel input init
           let incoming ← validatorForConditionCheck callees fuel start condition
-          let _ ← checkStmt callees result fuel (depth + 1) incoming body
+          let _ ← checkStmt callees result fuel (depth + 2) incoming body
           match increment with
           | none => pure ⟨restoreScope input incoming, true⟩
           | some e => do

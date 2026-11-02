@@ -210,7 +210,7 @@ theorem validator_sequence_frame_preserves (program : Program) (entryType : IntT
             item_grown_grown parent child environment input locals represented.2.2⟩
           simp [List.any_cons, represented.1]
         | «continue» =>
-          change (remaining.any _) = true ∧ parent.depth > 0 ∧ (itemAfter child).Grown locals at represented
+          change (remaining.any _) = true ∧ parent.depth > 1 ∧ (itemAfter child).Grown locals at represented
           refine ⟨?_, represented.2.1,
             item_grown_grown parent child environment input locals represented.2.2⟩
           simp [List.any_cons, represented.1]
@@ -244,7 +244,7 @@ theorem validator_sequence_frame_preserves (program : Program) (entryType : IntT
         ValidatorProtocol.Models, ValidatorFlowProtocol.Models] at delivered
     | statement task =>
       change task.environment = parent.environment at environment
-      change statementAllowsAbrupt _ = true ∧ task.depth > 0 ∧ task.environment.Models state.locals at delivered
+      change statementAllowsAbrupt _ = true ∧ task.depth > 1 ∧ task.environment.Models state.locals at delivered
       simp only [resumeFlow]
       refine .running _ parent.output checkedProgram (.delivered _ _ _ ?_) tail
       refine ⟨by simp [ValidatorItemsTask.output, List.any_cons], ?_, ?_⟩

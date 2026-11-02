@@ -284,14 +284,22 @@ def scopeInitialized (incoming current : LocalState) : List Nat :=
 def restoreScope (incoming out : LocalState) : LocalState :=
   ⟨incoming.bindings, scopeInitialized incoming out⟩
 
+/-- The targets of `break` and `continue` around a statement, as one number: twice the number
+of enclosing loops, plus one if a `switch` encloses the statement. `break` needs a positive
+number and `continue` needs a loop. -/
+def Jumps.switch (depth : Nat) : Nat := if depth % 2 = 1 then depth else depth + 1
+
 def checkStmt (callees : List Function) (returnType : QualifiedType) :
     Nat → Nat → LocalState → Stmt → Except String FlowFacts
   | 0, _, _, _ => .error "source statement nesting limit"
   | fuel + 1, loopDepth, s, stmt => do
     match stmt with
     | .null => return ⟨s, true⟩
-    | .break | .continue =>
-      require (loopDepth > 0) "break or continue outside a loop"
+    | .break =>
+      require (loopDepth > 0) "break outside a loop or a switch"
+      return ⟨s, false⟩
+    | .continue =>
+      require (loopDepth > 1) "continue outside a loop"
       return ⟨s, false⟩
     | .expression e => return ⟨← expressionState callees fuel s e, true⟩
     | .return destination e =>
@@ -319,10 +327,10 @@ def checkStmt (callees : List Function) (returnType : QualifiedType) :
       return ⟨{branchState with initialized}, a.fallsThrough || b.fallsThrough⟩
     | .while condition body =>
       let incoming ← expressionState callees fuel s condition
-      let _ ← checkStmt callees returnType fuel (loopDepth + 1) incoming body
+      let _ ← checkStmt callees returnType fuel (loopDepth + 2) incoming body
       return ⟨incoming, true⟩
     | .doWhile body condition =>
-      let _ ← checkStmt callees returnType fuel (loopDepth + 1) s body
+      let _ ← checkStmt callees returnType fuel (loopDepth + 2) s body
       -- A continue/break can bypass an initializing statement in the body.
       let _ ← expressionState callees fuel s condition
       return ⟨s, true⟩
@@ -334,10 +342,20 @@ def checkStmt (callees : List Function) (returnType : QualifiedType) :
       let incoming ← match condition with
         | none => pure start
         | some e => expressionState callees fuel start e
-      let _ ← checkStmt callees returnType fuel (loopDepth + 1) incoming body
+      let _ ← checkStmt callees returnType fuel (loopDepth + 2) incoming body
       if let some e := increment then
         let _ ← expressionState callees fuel incoming e
       return ⟨restoreScope s incoming, true⟩
+    | .switch selector labels items =>
+      let branchState ← expressionState callees fuel s selector
+      require (items.all (fun item => match item with | .declaration _ => false | .statement _ => true))
+        "declaration directly in a switch body"
+      -- Each label starts a run of the statements from its position to the end of the body.
+      let _ ← (labels.map (·.position) ++ [items.length]).foldlM (fun _ position => do
+        let _ ← checkStmt callees returnType fuel (Jumps.switch loopDepth) branchState
+          (.compound (items.drop position))
+        pure ()) ()
+      return ⟨branchState, true⟩
 
 def checkFunction (callees : List Function) (f : Function) : Except String Unit := do
   let initial ← f.parameters.foldlM (fun (s : LocalState) p => do

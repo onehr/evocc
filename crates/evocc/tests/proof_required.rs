@@ -12,21 +12,34 @@ mod proof_support;
 use proof_support::*;
 
 fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
+    accept_with(source, extra, false)
+}
+
+/// With `kept_extension`, the program has a sign extension of a block parameter.
+/// The proof path keeps it and the ordinary compiler replaces it with a move.
+fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch, String) {
     let directory = new_directory();
     let output = run_proof(&directory, &lean_checker(), extra, source, &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains(SCOPE));
 
-    // The proof mode changes no byte of the assembly.
+    // The proof mode changes no byte of the assembly, except for the sign extension
+    // of a block parameter, which the checker has no range fact to remove.
     let ordinary = evocc(&["--emit=asm", "-O0", "-fno-builtin"], source, &[]);
     assert!(ordinary.status.success());
-    assert_eq!(output.stdout, ordinary.stdout);
+    let published = String::from_utf8(output.stdout.clone()).unwrap();
+    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
+    if kept_extension {
+        assert!(published.contains("sxtw") && !ordinary.contains("sxtw"));
+        assert_eq!(published.lines().count(), ordinary.lines().count());
+    } else {
+        assert_eq!(published, ordinary);
+    }
     assert_eq!(
         std::fs::read(directory.join("output.s")).unwrap(),
-        ordinary.stdout
+        output.stdout
     );
-    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
     assert!(!ordinary.contains("CHECKED") && !ordinary.to_lowercase().contains("verified"));
 
     let record = std::fs::read_to_string(directory.join("record.json")).unwrap();
@@ -46,7 +59,7 @@ fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
     assert!(!record.contains("rewrite_checker"));
     assert_chain(&directory, &record, &[("evoir.evo", "evoir.evo")]);
     for digest in [
-        evocc_proof::sha256_hex(&ordinary.into_bytes()),
+        evocc_proof::sha256_hex(&published.into_bytes()),
         evocc_proof::sha256_hex(&std::fs::read(lean_checker()).unwrap()),
         evocc_proof::sha256_hex(&std::fs::read(source).unwrap()),
     ] {
@@ -294,13 +307,17 @@ fn a_changed_generated_proposal_is_rejected() {
 
 /// Accept `text` with every function of it as an entry.
 fn accept_text(text: &str, entries: &[&str]) -> (Scratch, String) {
+    accept_text_with(text, entries, false)
+}
+
+fn accept_text_with(text: &str, entries: &[&str], kept_extension: bool) -> (Scratch, String) {
     let source = source_file(text);
     let arguments: Vec<String> = entries
         .iter()
         .map(|e| format!("--core-entry={e}"))
         .collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let (directory, record) = accept(&source, &arguments);
+    let (directory, record) = accept_with(&source, &arguments, kept_extension);
     for entry in entries {
         assert!(record.contains(&format!("entry={entry} ")), "{record}");
     }
@@ -443,6 +460,217 @@ fn a_narrowing_move_may_follow_a_renaming_move() {
     );
 }
 
+/// The comparison is an `int` that the loop adds to a 64-bit counter. The
+/// source widens it with a sign extension and EvoIR with a zero extension, in the
+/// next state of the loop and in its test.
+#[test]
+fn a_comparison_may_widen_to_a_64_bit_type_in_a_loop() {
+    accept_text(
+        "long f(long n)\n{\n    long c = 0;\n    for (long i = 0; i < n; i = i + 1)\n        c = c + (i < 3);\n    return c;\n}\n",
+        &["f"],
+    );
+    accept_text(
+        "long g(long n)\n{\n    long i = 0;\n    while ((i < 3) + 0L < n)\n        i = i + 1;\n    return i;\n}\n",
+        &["g"],
+    );
+}
+
+/// The selector keeps the sign extension of a join of two constants on the
+/// proof path, so the checker sees the extension that the source has. The ordinary
+/// compiler replaces it with a move.
+#[test]
+fn a_conditional_of_constants_may_widen() {
+    accept_text_with("long f(int a) { return a ? 1 : 0; }\n", &["f"], true);
+    accept_text_with(
+        "long g(int a, int b) { long r = (a < b) ? 1 : 0; return r; }\n",
+        &["g"],
+        true,
+    );
+}
+
+/// The selector swaps the constants of `1 ^ 0` into an immediate.
+#[test]
+fn a_commutative_operation_of_two_constants_is_selected() {
+    accept_text("int f(int a) { return a + (1 ^ 0); }\n", &["f"]);
+}
+
+/// The guard of the product reads the shifted operand. The machine masks the
+/// count of the shift and EvoIR keeps its width.
+#[test]
+fn a_signed_product_may_have_a_shifted_operand() {
+    accept_text("int f(int a, int b) { return a * (b >> 7); }\n", &["f"]);
+    accept_text(
+        "long g(long a, long b) { return (a >> 3) * (b >> 7); }\n",
+        &["g"],
+    );
+}
+
+/// The argument of a call is a comparison widened to 64 bits, and the callee holds a loop. The
+/// source widens the comparison with a sign extension and EvoIR with a zero extension. The check
+/// of the call reads both spellings of the argument as one value.
+#[test]
+fn a_call_argument_may_be_a_widened_comparison_when_the_callee_loops() {
+    accept_text(
+        "unsigned long long f0(long long p0, unsigned long long p1)\n{\n    unsigned long acc = p1;\n    int cf = 0;\n    while (cf < (p0 & 15)) {\n        acc = acc + 1;\n        cf++;\n    }\n    return acc;\n}\nunsigned long long f1(long p0, long long p1, unsigned long p2)\n{\n    long long acc = (p2 < p0);\n    return f0(p1, acc);\n}\n",
+        &["f0", "f1"],
+    );
+}
+
+/// A `switch` runs the statements of its body from the label that matches. A `case` falls
+/// through to the next label, `break` leaves the `switch`, and `default` is taken when no
+/// `case` matches.
+#[test]
+fn a_switch_falls_through_from_one_case_to_the_next() {
+    accept_text(
+        "int sw(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 10;\n        break;\n    case 2:\n        y = 20;\n    case 3:\n        y = y + 1;\n        break;\n    default:\n        y = 7;\n    }\n    return y;\n}\n",
+        &["sw"],
+    );
+}
+
+/// `default` may stand first, in the middle or last. It is taken when no `case` matches,
+/// wherever it stands, and a statement falls through into it and out of it.
+#[test]
+fn default_may_stand_first_in_the_middle_or_last() {
+    accept_text(
+        "int d_first(int x)\n{\n    int y = 0;\n    switch (x) {\n    default:\n        y = 5;\n    case 1:\n        y = y + 1;\n        break;\n    case 2:\n        y = y + 2;\n    }\n    return y;\n}\nint d_middle(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 1;\n        break;\n    default:\n        y = y + 3;\n    case 2:\n        y = y + 2;\n        break;\n    case 3:\n        y = 9;\n    }\n    return y;\n}\nint d_last(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 1;\n    case 2:\n        y = y + 2;\n        break;\n    default:\n        y = 4;\n    }\n    return y;\n}\n",
+        &["d_first", "d_middle", "d_last"],
+    );
+}
+
+/// With no `default` and no matching `case`, control goes past the `switch`. An empty body and
+/// statements before the first label run nothing.
+#[test]
+fn a_switch_may_match_no_case_and_have_no_default() {
+    accept_text(
+        "int nodefault(int x)\n{\n    int y = 3;\n    switch (x) {\n    case 1:\n        y = 10;\n        break;\n    case 2:\n        y = 20;\n        break;\n    }\n    return y;\n}\nint empty(int x)\n{\n    int y = 1;\n    switch (x) {\n    }\n    return y;\n}\nint dead(int x)\n{\n    int y = 1;\n    switch (x) {\n        y = 2;\n    }\n    return y;\n}\n",
+        &["nodefault", "empty", "dead"],
+    );
+}
+
+/// The lowering joins stacked `case` labels with consecutive constants into one range test
+/// (`1 <= x && x <= 3`). The checker builds the same test, also for negative and unsigned
+/// constants. Labels that are descending, apart, split by `default` or at the ends of the type are
+/// not joined.
+#[test]
+fn stacked_case_labels_with_consecutive_constants_are_one_range() {
+    accept_text(
+        "int run3(int x)\n{\n    int r = 0;\n    switch (x) {\n    case 1:\n    case 2:\n    case 3:\n        r = 6;\n        break;\n    case 4:\n    default:\n    case 5:\n        r = 9;\n    }\n    return r;\n}\nint neg(int x)\n{\n    int r = 0;\n    switch (x) {\n    case -2:\n    case -1:\n    case 0:\n        r = 1;\n        break;\n    case 7:\n        r = 2;\n    }\n    return r;\n}\nunsigned wrap(unsigned x)\n{\n    unsigned r = 0;\n    switch (x) {\n    case -2:\n    case -1:\n        r = 1;\n        break;\n    case 0:\n        r = 2;\n    }\n    return r;\n}\nint apart(int x)\n{\n    int r = 0;\n    switch (x) {\n    case 3:\n    case 2:\n    case 1:\n        r = 1;\n        break;\n    case 10:\n    case 12:\n        r = 2;\n        break;\n    case 2147483647:\n    case -2147483647 - 1:\n        r = 3;\n    }\n    return r;\n}\nlong wide(long x)\n{\n    long r = 0;\n    switch (x) {\n    case 4294967295L:\n    case 4294967296L:\n    case 4294967297L:\n        r = 1;\n    }\n    return r;\n}\n",
+        &["run3", "neg", "wrap", "apart", "wide"],
+    );
+}
+
+/// `break` leaves the `switch` from inside an `if`, and the `if` that does not break falls
+/// through to the next label.
+#[test]
+fn break_may_leave_a_switch_from_a_nested_if() {
+    accept_text(
+        "int nested_break(int x, int z)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        if (z > 3) {\n            y = 1;\n            break;\n        }\n        y = 2;\n    case 2:\n        y = y + 5;\n    }\n    return y;\n}\n",
+        &["nested_break"],
+    );
+}
+
+/// `continue` in a `switch` goes to the loop around it, and `break` leaves only the `switch`.
+#[test]
+fn continue_in_a_switch_goes_to_the_loop() {
+    accept_text(
+        "int cont(int n)\n{\n    int s = 0;\n    for (int i = 0; i < n; i++) {\n        switch (i & 3) {\n        case 0:\n            continue;\n        case 1:\n            s = s + 1;\n            break;\n        default:\n            s = s + 10;\n        }\n        s = s + 100;\n    }\n    return s;\n}\n",
+        &["cont"],
+    );
+}
+
+/// A loop stands in a case, and control reaches the loop of the second case by the
+/// dispatch and by falling through from the first.
+#[test]
+fn a_loop_may_stand_in_a_case() {
+    accept_text(
+        "int loop_in_case(int x, int n)\n{\n    int s = 0;\n    switch (x) {\n    case 1:\n        for (int i = 0; i < n; i++)\n            s = s + i;\n    case 2:\n        while (n > 0) {\n            s = s + 2;\n            n = n - 1;\n        }\n        break;\n    default:\n        s = 5;\n    }\n    return s;\n}\n",
+        &["loop_in_case"],
+    );
+}
+
+/// A `switch` stands in the body of a loop.
+#[test]
+fn a_switch_may_stand_in_a_loop() {
+    accept_text(
+        "int in_loop(int n)\n{\n    int s = 0;\n    int i = 0;\n    while (i < n) {\n        switch (i % 3) {\n        case 0:\n            s = s + 1;\n            break;\n        case 1:\n            s = s + 2;\n        default:\n            s = s + 3;\n        }\n        i = i + 1;\n    }\n    return s;\n}\n",
+        &["in_loop"],
+    );
+}
+
+/// A `switch` stands in a case of another. `break` leaves the inner one only.
+#[test]
+fn a_switch_may_stand_in_a_switch() {
+    accept_text(
+        "int nested(int x, int y)\n{\n    int r = 0;\n    switch (x) {\n    case 1:\n        switch (y) {\n        case 1:\n            r = 11;\n            break;\n        case 2:\n            r = 12;\n        default:\n            r = r + 1;\n        }\n        r = r + 100;\n        break;\n    case 2:\n        r = 2;\n    }\n    return r;\n}\n",
+        &["nested"],
+    );
+}
+
+/// The selector is evaluated once, with its side effect.
+#[test]
+fn the_selector_of_a_switch_is_evaluated_once() {
+    accept_text(
+        "int once(int x)\n{\n    int n = 0;\n    switch (n = x + 1) {\n    case 1:\n        n = n + 10;\n        break;\n    case 2:\n        n = n + 20;\n        break;\n    default:\n        n = n + 30;\n    }\n    return n;\n}\nint post(int x)\n{\n    switch (x++) {\n    case 0:\n        x = x + 100;\n        break;\n    case 1:\n        x = x + 200;\n    }\n    return x;\n}\n",
+        &["once", "post"],
+    );
+}
+
+/// A `case` constant converts to the type of the selector: -1 is the largest `unsigned`.
+/// A `long` selector has `case` constants above 2^32.
+#[test]
+fn a_case_constant_converts_to_the_type_of_the_selector() {
+    accept_text(
+        "unsigned neg(unsigned x)\n{\n    unsigned r = 0;\n    switch (x) {\n    case -1:\n        r = 1;\n        break;\n    case 0:\n        r = 2;\n        break;\n    default:\n        r = 3;\n    }\n    return r;\n}\nlong wide(long x)\n{\n    long r = 0;\n    switch (x) {\n    case 4294967296L:\n        r = 1;\n        break;\n    case -4294967296L:\n        r = 2;\n        break;\n    case 7:\n        r = 3;\n    default:\n        r = r + 4;\n    }\n    return r;\n}\n",
+        &["neg", "wide"],
+    );
+}
+
+/// A call stands in the selector and in the cases, and the callee holds a `switch`.
+#[test]
+fn a_switch_may_hold_calls_and_stand_in_a_callee() {
+    accept_text(
+        "int callee(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 4;\n    case 2:\n        y = y + 5;\n        break;\n    default:\n        y = 1;\n    }\n    return y;\n}\nint caller(int x)\n{\n    int s = 0;\n    switch (callee(x)) {\n    case 4:\n        s = callee(x + 1);\n        break;\n    case 9:\n        s = 1;\n        break;\n    default:\n        s = callee(x - 1) + 2;\n    }\n    return s;\n}\n",
+        &["callee", "caller"],
+    );
+}
+
+/// The forms of `switch` that the profile does not admit give exit 6: a label in a nested
+/// statement (Duff's device), a declaration directly in the body, a body that is no compound
+/// statement and a GNU case range are statements outside the profile, and a function whose
+/// last statement is a `switch` may fall off its end.
+#[test]
+fn a_switch_outside_the_profile_is_refused() {
+    for (text, reason) in [
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 0:\n        if (x) {\n    case 1:\n            y = 1;\n        }\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n        int z = 1;\n    case 0:\n        y = 1;\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x)\n    case 1:\n        y = 1;\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1 ... 3:\n        y = 1;\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    switch (x) {\n    case 1:\n        return 1;\n    default:\n        return 2;\n    }\n}\n",
+            "Fallthrough",
+        ),
+    ] {
+        let source = source_file(text);
+        let directory = new_directory();
+        let output = run_proof(&directory, &lean_checker(), &["--core-entry=f"], &source, &[]);
+        let message = format!("entry `f` is outside core-v1: {reason}");
+        assert_refused(&output, &directory, UNSUPPORTED, &message);
+        std::fs::remove_file(source).unwrap();
+    }
+}
+
 #[test]
 fn evo_prove_checks_the_loop_of_the_book() {
     let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();
@@ -459,6 +687,26 @@ fn evo_prove_checks_the_loop_of_the_book() {
     assert!(std::fs::metadata(&assembly).unwrap().len() > 0);
     let root = Path::new(record).parent().unwrap().parent().unwrap();
     assert!(root.join("checked/inputs/proposal-sum_to.json").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_file(assembly).unwrap();
+    std::fs::remove_file(source).unwrap();
+}
+
+#[test]
+fn evo_prove_checks_the_switch_of_the_book() {
+    let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();
+    let start = book.find("int days(int month, int leap) {").unwrap();
+    let end = start + book[start..].find("\n}\n").unwrap() + 3;
+    let source = source_file(&book[start..end]);
+    let (output, assembly) = evo_prove(&source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let record = stdout.trim().rsplit(": ").next().unwrap();
+    let text = std::fs::read_to_string(record).unwrap();
+    assert!(text.contains("entry=days route=leaf"), "{text}");
+    assert!(std::fs::metadata(&assembly).unwrap().len() > 0);
+    let root = Path::new(record).parent().unwrap().parent().unwrap();
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_file(assembly).unwrap();
     std::fs::remove_file(source).unwrap();

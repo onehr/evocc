@@ -56,6 +56,21 @@ inductive Update where
   | preInc | preDec | postInc | postDec
   deriving DecidableEq, Repr
 
+/-- A label of the body of a `switch` (C11 6.8.4.2). A `case` constant keeps the type and the
+representation of its literal; the machine converts it to the promoted type of the controlling
+expression. -/
+inductive Label where
+  | case (type : IntType) (bits : Nat)
+  | default
+  deriving DecidableEq, Repr
+
+/-- A label and the number of statements of the body that come before it. A jump to the label
+runs the statements of the body from that position on. -/
+structure SwitchLabel where
+  label : Label
+  position : Nat
+  deriving DecidableEq, Repr
+
 inductive Expr where
   | literal (type : IntType) (bits : Nat)
   | ident (type : IntType) (symbol : Nat)
@@ -104,6 +119,7 @@ mutual
     | while (condition : Expr) (body : Stmt)
     | doWhile (body : Stmt) (condition : Expr)
     | for (init : ForInit) (condition increment : Option Expr) (body : Stmt)
+    | switch (selector : Expr) (labels : List SwitchLabel) (items : List BlockItem)
     deriving Repr
 
   inductive BlockItem where
@@ -286,6 +302,19 @@ def parseStmt : Nat → Json → Option Stmt
       | "for", [init, condition, increment, body] =>
         return .for (← forInit fuel init) (← optional (parseExpr fuel) condition)
           (← optional (parseExpr fuel) increment) (← parseStmt fuel body)
+      | "switch", [selector, body] =>
+        let (labels, items) ← (← array body).foldlM
+          (init := (([] : List SwitchLabel), ([] : List BlockItem))) fun (labels, items) item => do
+            match ← array item with
+            | tag :: rest =>
+              match ← string tag, rest with
+              | "case", [type, bits] =>
+                let t ← intType type
+                return (labels ++ [⟨.case t (← literalBits t bits), items.length⟩], items)
+              | "default", [] => return (labels ++ [⟨.default, items.length⟩], items)
+              | _, _ => return (labels, items ++ [.statement (← parseStmt fuel item)])
+            | [] => none
+        return .switch (← parseExpr fuel selector) labels items
       | _, _ => none
     | _ => none
 

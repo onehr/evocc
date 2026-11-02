@@ -68,12 +68,12 @@ theorem validator_scope_protocol_preserves (program : Program) (entryType : IntT
       using And.intro (certificate.allowsAbrupt delivered.1)
         (And.intro depth models)
   | «continue» =>
-    change input.allowsAbrupt = true ∧ input.loopDepth > 0 ∧
+    change input.allowsAbrupt = true ∧ input.loopDepth > 1 ∧
       (if input.restoresLayout then input.before.Models state.locals else input.before.Grown state.locals)
       at delivered
     obtain ⟨retained, stepped, models⟩ := abrupt delivered.2.2
     rw [stepped]
-    have depth : output.loopDepth > 0 := by simpa [← certificate.depth] using delivered.2.1
+    have depth : output.loopDepth > 1 := by simpa [← certificate.depth] using delivered.2.1
     refine .running _ (.flow output) checkedProgram (.delivered _ _ _ ?_) tail
     simpa [ValidatorProtocol.Models, ValidatorFlowProtocol.Models, certificate.restoresLayout]
       using And.intro (certificate.allowsAbrupt delivered.1)

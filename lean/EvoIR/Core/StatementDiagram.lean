@@ -1,4 +1,5 @@
 import EvoIR.Core.StatementSource
+import EvoIR.Core.SwitchSource
 
 /-! Proof-producing traversal of finite source statements. Depth bounds syntax
 inspection only: loops and calls still require their own cyclic/call diagrams. -/
@@ -10,6 +11,7 @@ mutual
     | .ite _ yes none => 1 + max (statementDepth yes) 1
     | .ite _ yes (some no) => 1 + max (statementDepth yes) (statementDepth no)
     | .while _ body | .doWhile body _ | .for _ _ _ body => 1 + statementDepth body
+    | .switch _ _ items => 2 + itemsDepth items
     | _ => 1
   def itemsDepth : List BlockItem → Nat
     | [] => 1
@@ -88,6 +90,13 @@ def flowDiagram {Γ : Var → Nat} (depth : Nat) (locals : LocalStore Γ)
       let a ← flowDiagram depth locals (.items items)
       let b ← a.val.mapLeaves? (scopeExit locals.length)
       return ⟨b.val, compound_diagram locals items a.val b.val a.property b.property⟩
+    | .statement (.switch selector labels items) => do
+      let a ← stateExpression (Source.expressionDepth selector) locals selector
+      let b ← a.val.bindFlow? (next := fun ls w t => FrameDiagram ls (.switchSelect labels items) w t)
+        (fun ls w => switchDiagram ls labels items w
+          (fun q => flowDiagram depth ls (.statement (.compound (items.drop q)))))
+      return ⟨b.val, expression_flow_sound locals _ selector (.switchSelect labels items) a.val
+        b.val (by intros; rfl) a.property b.property⟩
     | _ => none
 
 theorem flow_diagram_sound {Γ : Var → Nat} (depth : Nat) (locals : LocalStore Γ)

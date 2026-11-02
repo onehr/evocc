@@ -105,6 +105,7 @@ def cursorStatement {Γ : Var → Nat} (locals : LocalStore Γ) (k : SavedFrames
       | .declarations objects => .items (objects.map Source.BlockItem.declaration)
     ⟨first, locals, .startLoop (condition.getD (.literal .int 1)) increment body ::
       .scope locals.length :: k⟩
+  | .switch e labels items => ⟨.expression e, locals, .switchSelect labels items :: k⟩
 
 theorem cursor_statement_sound {Γ : Var → Nat} (locals : LocalStore Γ)
     (k : SavedFrames Γ) (stmt : Source.Stmt) :
@@ -192,6 +193,10 @@ def cursorFlow {Γ : Var → Nat} (locals : LocalStore Γ) (k : SavedFrames Γ)
           .loopTest condition none body :: rest⟩, by intro σ p fid context; cases context <;> rfl⟩
       | some e => some ⟨.leaf ⟨.expression e, locals,
           .loopIncrement condition e body :: rest⟩, by intro σ p fid context; cases context <;> rfl⟩
+  | .switchEnd :: rest =>
+    some ⟨.leaf ⟨.flow flow.leaveSwitch, locals, rest⟩, by
+      intro σ p fid context
+      cases context <;> cases flow <;> rfl⟩
   | .function none expected :: rest =>
     match flow with
     | .returned w =>
@@ -300,6 +305,19 @@ def cursorValue {Γ : Var → Nat} (locals : LocalStore Γ) (k : SavedFrames Γ)
   | .loopIncrement condition increment body :: rest =>
     some ⟨.leaf ⟨.expression condition, locals, .loopTest condition (some increment) body :: rest⟩,
       by intro σ p fid context; cases context <;> rfl⟩
+  | .switchSelect labels items :: rest =>
+    some ⟨selectTree CutTree.branch
+        (fun q => CutTree.leaf ⟨.statement (.compound (items.drop q)), locals, .switchEnd :: rest⟩)
+        (caseTests word labels) (defaultPosition labels items.length), by
+      intro σ p fid context
+      have chosen := select_tree_eval σ CutTree.branch
+        (fun q => CutTree.leaf (SourceCursor.mk (.statement (.compound (items.drop q))) locals
+          (.switchEnd :: rest)))
+        (CutTree.eval σ) (fun _ _ _ => rfl) (caseTests word labels) (defaultPosition labels items.length)
+      rw [chosen, chain_start_value]
+      cases context <;> simp [CutTree.eval, Source.Step, Source.step, Source.resumeValue,
+        SourceCursor.denote, CutControl.denote, sourceContextFrames, SavedFrames.denote,
+        Source.Frame.map, Source.promoted_cast]⟩
   | _ => none
 
 end EvoIR.Core.Symbolic

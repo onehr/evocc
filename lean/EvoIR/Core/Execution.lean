@@ -47,6 +47,31 @@ inductive Flow where
   | returned (value : Value)
   deriving Repr
 
+/-- The exit of the body of a `switch`: a `break` ends the `switch` normally. -/
+def Flow.leaveSwitch : Flow → Flow
+  | .break => .normal
+  | flow => flow
+
+/-- C11 6.3.1.1p2, the integer promotions. Each of the six source types has at least the rank of
+`int`, so the promoted type is the type itself. The narrow types plug in here: their promoted
+type is `int`, and the dispatch of a `switch` converts the selector to it first. -/
+def IntType.promoted (t : IntType) : IntType := t
+
+/-- C11 6.8.4.2p5. A `case` constant converts to the promoted type of the controlling expression
+and matches by equality. A `default` label never matches by value. -/
+def Label.matches (v : Value) : Label → Bool
+  | .case t bits => v.bits == ((Value.ofNat t bits).cast v.type).bits
+  | .default => false
+
+/-- The index of the first statement of the body that runs: after the first `case` label that
+matches, else after the `default` label, else past the end of the body. -/
+def switchStart (labels : List SwitchLabel) (v : Value) (length : Nat) : Nat :=
+  match labels.find? (·.label.matches v) with
+  | some l => l.position
+  | none => match labels.find? (·.label == .default) with
+    | some l => l.position
+    | none => length
+
 inductive Control where
   | expression (expr : Expr)
   | value (value : Value)
@@ -79,6 +104,8 @@ inductive Frame (V : Type := Value) where
   | loopTest (condition : Expr) (increment : Option Expr) (body : Stmt)
   | loopBody (condition : Expr) (increment : Option Expr) (body : Stmt)
   | loopIncrement (condition : Expr) (increment : Expr) (body : Stmt)
+  | switchSelect (labels : List SwitchLabel) (items : List BlockItem)
+  | switchEnd
   | function (caller : Option (Nat × Locals)) (resultType : IntType)
   deriving Repr
 
@@ -179,6 +206,10 @@ def enterStatement (s : State) (stmt : Stmt) : State :=
     {s with control := first, continuation :=
       .startLoop (condition.getD (.literal .int 1)) increment body ::
       .scope s.locals.length :: s.continuation}
+  | .switch selector labels items =>
+    {s with
+      control := .expression selector
+      continuation := .switchSelect labels items :: s.continuation}
 
 def enterObject (s : State) (o : Object) : State :=
   if s.locals.any (·.symbol == o.symbol) then fail s (.malformed "duplicate active local") else
@@ -234,6 +265,11 @@ def resumeValue (s : State) (frame : Frame) (v : Value) : State :=
     {s with
       control := .expression condition
       continuation := .loopTest condition (some increment) body :: s.continuation}
+  | .switchSelect labels items =>
+    let promoted := v.cast v.type.promoted
+    {s with
+      control := .statement (.compound (items.drop (switchStart labels promoted items.length)))
+      continuation := .switchEnd :: s.continuation}
   | _ => fail s (.malformed "value at statement continuation")
 
 def resumeFlow (s : State) (frame : Frame) (flow : Flow) : State :=
@@ -261,6 +297,7 @@ def resumeFlow (s : State) (frame : Frame) (flow : Flow) : State :=
       | some e => {s with
           control := .expression e
           continuation := .loopIncrement condition e body :: s.continuation}
+  | .switchEnd => {s with control := .flow flow.leaveSwitch}
   | .function caller expected =>
     match flow with
     | .returned value =>

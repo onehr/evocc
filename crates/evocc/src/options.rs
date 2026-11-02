@@ -931,6 +931,7 @@ impl OptionParser {
 
         self.validate_source_mode(mode, lenient)?;
         let proof = self.admit_proof(mode, lenient)?;
+        self.codegen.exact_joins = proof.is_some();
         self.validate_core_and_equality(mode, proof.as_ref())?;
         self.select_stack_guard()?;
         self.validate_native_options(mode)?;

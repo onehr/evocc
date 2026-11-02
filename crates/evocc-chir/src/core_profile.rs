@@ -88,6 +88,7 @@ pub fn inspect_core(
     }
     let mut walker = Closure {
         unit,
+        target,
         declarations: BTreeMap::new(),
         returns_twice: crate::returns_twice::returns_twice_functions(unit),
         active: BTreeSet::new(),
@@ -132,6 +133,7 @@ pub fn inspect_core(
 
 struct Closure<'u, 'a> {
     unit: &'u CHirUnit<'a>,
+    target: &'u TargetDataLayout,
     declarations: BTreeMap<SymbolId, Vec<&'u FunctionDecl<'a>>>,
     returns_twice: BTreeSet<SymbolId>,
     active: BTreeSet<SymbolId>,
@@ -195,9 +197,11 @@ impl Closure<'_, '_> {
         };
         let mut body = Body {
             unit: self.unit,
+            target: self.target,
             locals: BTreeMap::new(),
             initialized: BTreeSet::new(),
             loop_depth: 0,
+            switch_depth: 0,
             inventory: CoreFunctionInventory {
                 symbol,
                 name: definition.name.spelling.clone(),
@@ -234,9 +238,11 @@ impl Closure<'_, '_> {
 
 struct Body<'u, 'a> {
     unit: &'u CHirUnit<'a>,
+    target: &'u TargetDataLayout,
     locals: BTreeMap<SymbolId, TypeId>,
     initialized: BTreeSet<SymbolId>,
     loop_depth: usize,
+    switch_depth: usize,
     inventory: CoreFunctionInventory,
 }
 
@@ -427,6 +433,53 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    /// The constant of a `case` label has one of the six integer types.
+    fn case_constant(&self, value: &CHirExpr<'_>, span: SourceSpan) -> Result<()> {
+        let constant = crate::constant::eval_integer_constant(
+            value,
+            self.unit.types(),
+            self.unit.symbols(),
+            self.target,
+        );
+        match constant {
+            Some(constant) if matches!(constant.ty().bits(), 32 | 64) => Ok(()),
+            _ => Err(error(CoreRefusal::Expression, span)),
+        }
+    }
+
+    /// The body of a `switch` is a compound statement, and each `case` and `default`
+    /// label stands directly in it. A declaration directly in the body, a label in a
+    /// nested statement and a case range are outside. Control reaches a label from the
+    /// dispatch, so a label restores the initialization that holds after the selector.
+    fn switch_body(&mut self, body: &CHirStmt<'_>) -> Result<()> {
+        let CHirStmt::Compound(items, span, fenv) = body else {
+            return Err(error(CoreRefusal::Statement, body.span()));
+        };
+        if *fenv == Some(true) {
+            return Err(error(CoreRefusal::Profile, *span));
+        }
+        let dispatch = self.initialized.clone();
+        for item in items {
+            let CHirBlockItem::Statement(first) = item else {
+                return Err(error(CoreRefusal::Statement, *span));
+            };
+            let mut inner = *first;
+            loop {
+                match inner {
+                    CHirStmt::Case(value, next, label) => {
+                        self.case_constant(value, *label)?;
+                        inner = *next;
+                    }
+                    CHirStmt::Default(next, _) => inner = *next,
+                    _ => break,
+                }
+                self.initialized = dispatch.clone();
+            }
+            self.statement(inner)?;
+        }
+        Ok(())
+    }
+
     /// Returns whether control may fall through. Loop exits conservatively
     /// retain only incoming definite initialization, including continue edges.
     fn statement(&mut self, statement: &CHirStmt<'_>) -> Result<bool> {
@@ -518,7 +571,18 @@ impl Body<'_, '_> {
                 self.locals = outer;
                 self.initialized.retain(|s| self.locals.contains_key(s));
             }
-            CHirStmt::Break(_) | CHirStmt::Continue(_) if self.loop_depth > 0 => return Ok(false),
+            CHirStmt::Switch(selector, body, _) => {
+                // A switch always counts as able to fall through, and it keeps only the
+                // initialization that holds after the selector.
+                self.expression(selector)?;
+                let incoming = self.initialized.clone();
+                self.switch_depth += 1;
+                self.switch_body(body)?;
+                self.switch_depth -= 1;
+                self.initialized = incoming;
+            }
+            CHirStmt::Break(_) if self.loop_depth > 0 || self.switch_depth > 0 => return Ok(false),
+            CHirStmt::Continue(_) if self.loop_depth > 0 => return Ok(false),
             _ => return Err(error(CoreRefusal::Statement, statement.span())),
         }
         Ok(true)

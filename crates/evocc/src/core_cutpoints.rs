@@ -231,6 +231,28 @@ impl Walk<'_, '_> {
                 self.scope.truncate(depth);
                 true
             }
+            CHirStmt::Switch(selector, body, _) => {
+                // The labels are no sites. Control reaches a label from the dispatch, so
+                // a label restores the initialization of the dispatch.
+                self.assign(selector);
+                let dispatch = self.flags();
+                let CHirStmt::Compound(items, ..) = body else {
+                    return None;
+                };
+                for item in items {
+                    let CHirBlockItem::Statement(first) = item else {
+                        return None;
+                    };
+                    let mut inner = *first;
+                    while let CHirStmt::Case(_, next, _) | CHirStmt::Default(next, _) = inner {
+                        self.restore(&dispatch);
+                        inner = *next;
+                    }
+                    self.statement(inner)?;
+                }
+                self.restore(&dispatch);
+                true
+            }
             CHirStmt::Expr(expression, _) => {
                 self.assign(expression);
                 true

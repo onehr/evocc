@@ -145,7 +145,10 @@ def ValidatorFlowProtocol.Models (protocol : ValidatorFlowProtocol)
     (flow : Flow) (locals : Locals) : Prop :=
   match flow with
   | .normal => protocol.fallsThrough = true ∧ protocol.normal.Models locals
-  | .break | .continue => protocol.allowsAbrupt = true ∧ protocol.loopDepth > 0 ∧
+  | .break => protocol.allowsAbrupt = true ∧ protocol.loopDepth > 0 ∧
+      if protocol.restoresLayout then protocol.before.Models locals
+      else protocol.before.Grown locals
+  | .continue => protocol.allowsAbrupt = true ∧ protocol.loopDepth > 1 ∧
       if protocol.restoresLayout then protocol.before.Models locals
       else protocol.before.Grown locals
   | .returned value => protocol.allowsAbrupt = true ∧ value.type = protocol.resultType ∧
@@ -351,7 +354,7 @@ structure ValidatorLoop (callees : List Function) where
   bodyExit : bodyTask.environment.Entails exit
   bodyNormalBefore : bodyTask.outputEnvironment.Entails before
   bodyResult : bodyTask.result = result
-  bodyDepth : bodyTask.depth = outerDepth + 1
+  bodyDepth : bodyTask.depth = outerDepth + 2
   incrementBefore : ∀ expression (present : increment = some expression),
     bodyTask.environment.Entails (incrementTask expression present).environment
   incrementNormal : ∀ expression (present : increment = some expression),
@@ -391,6 +394,20 @@ structure ValidatorScopeProtocol (input output : ValidatorFlowProtocol) where
   result : input.resultType = output.resultType
   allowsAbrupt : input.allowsAbrupt = true → output.allowsAbrupt = true
   restoresLayout : output.restoresLayout = true
+
+/-- The frame `switchEnd` of a `switch`: the exits of its body become exits of the statement.
+A `break` ends the `switch` where it is, so it needs only the facts of the dispatch. The other
+exits keep the facts that they had, and a `continue` still needs a loop around the `switch`. -/
+structure ValidatorSwitchProtocol (input output : ValidatorFlowProtocol) : Prop where
+  inputRestores : input.restoresLayout = true
+  outputRestores : output.restoresLayout = true
+  fallsOut : output.fallsThrough = true
+  normal : input.fallsThrough = true → input.normal.Entails output.normal
+  breakExit : input.before.Entails output.normal
+  before : input.before.Entails output.before
+  abrupt : input.allowsAbrupt = true → output.allowsAbrupt = true
+  depth : input.loopDepth = Jumps.switch output.loopDepth
+  result : input.resultType = output.resultType
 
 /-- Local frame rules name their suspended syntax, stores and permitted flow.
 Unlike a future-safety predicate, the rules do not mention `step`, `Steps`,
@@ -498,6 +515,18 @@ inductive ValidatorFrame (program : Program) (entryType : IntType) :
       (fuel : parent.checked.fuel = checkedCondition.fuel + 1) :
       ValidatorFrame program entryType functionId functionId (.branch yes no)
         (.value (parent.environment.afterExpression checkedCondition.facts) condition.type) parent.output
+  | switchSelect (functionId : Nat) (callees : List Function) (selector : Expr)
+      (labels : List SwitchLabel) (items : List BlockItem)
+      (context : ValidatorFunctionContext program functionId callees)
+      (parent : ValidatorStatementTask callees (.switch selector labels items))
+      (result : parent.result = context.function.returnType)
+      (checkedSelector : CheckedExpression callees parent.checkedInput selector)
+      (fuel : parent.checked.fuel = checkedSelector.fuel + 1) :
+      ValidatorFrame program entryType functionId functionId (.switchSelect labels items)
+        (.value (parent.environment.afterExpression checkedSelector.facts) selector.type) parent.output
+  | switchEnd (functionId : Nat) (input output : ValidatorFlowProtocol)
+      (certificate : ValidatorSwitchProtocol input output) :
+      ValidatorFrame program entryType functionId functionId .switchEnd (.flow input) (.flow output)
   | loopTest (functionId : Nat) (callees : List Function)
       (context : ValidatorFunctionContext program functionId callees) (loop : ValidatorLoop callees)
       (result : loop.result = context.function.returnType) :

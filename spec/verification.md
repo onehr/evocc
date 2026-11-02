@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.1.0** | **Pinned ground truth**
+**Revision 2.2.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -68,14 +68,28 @@ The Lean column names `Core.Source`.
 | Update | Prefix and postfix `++` and `--` on a named local | `Expr.update` |
 | Call | Direct call of a prototyped, nonvariadic definition in the selected closure, one argument for each parameter | `Expr.call` |
 | Objects | Block-scope object with no storage class, `auto` or `register`; optional single scalar initializer of the object type | `Object`, `Storage` |
-| Statements | Null, expression, `return` with a value, compound, `if`/`else`, `while`, `do`-`while`, `for` (empty, expression or declaration init), `break` and `continue` in a loop | `Stmt` |
+| Statements | Null, expression, `return` with a value, compound, `if`/`else`, `while`, `do`-`while`, `for` (empty, expression or declaration init), `switch` (below), `break` in a loop or a `switch`, `continue` in a loop | `Stmt`, `Label`, `SwitchLabel` |
 | Functions | One definition with a prototype; integer result and parameters; no attribute, asm label or `inline` on any declaration; the body must not fall off its end | `Function`, `Parameter` |
+
+A `switch` has a compound statement as its body, and each `case` and `default` label stands
+directly in that statement. Each `case` constant is an integer constant that the exporter writes as
+a literal of its own type. The semantics is C11 6.8.4.2 (`Core/Execution.lean`). The controlling
+expression is evaluated once and promoted (`IntType.promoted`, the identity on the six types). Each
+`case` constant converts to the promoted type (`Label.matches`). Control goes to the statement after
+the first `case` label that equals the value, else after the `default` label, wherever it stands, else
+past the `switch` (`switchStart`). The statements of the body run from there to its end, so a
+missing `break` falls through. `break` leaves the `switch`, and `continue` goes to the loop around
+it. The frames of the machine are `switchSelect` and `switchEnd`. The narrow types will plug in at
+`IntType.promoted`.
 
 Each other constructor is outside `core-v1`, also when unreachable and also when the ordinary
 compiler supports it: floating point, `_Bool`, `char`, `short`, 128-bit integers, vectors;
 `volatile`, `_Atomic`, explicit alignment; pointers, arrays, aggregates, address-of, dereference;
-global, `static`, `extern` and thread-local objects; `return` without a value; `switch`, `goto`,
-labels; indirect, external and variadic calls; recursion; inline assembly; signed left shift;
+global, `static`, `extern` and thread-local objects; `return` without a value; `goto`, labels other
+than the `case` and `default` labels of a `switch`; a `switch` whose body is not a compound
+statement, with a declaration directly in its body, with a label in a statement nested in its body
+(Duff's device) or with a GNU case range; a function that ends in a `switch` with no `return` after
+it (the check treats a `switch` as able to fall through); indirect, external and variadic calls; recursion; inline assembly; signed left shift;
 cleanup attributes. The output must have no data object, alias, constructor or file-scope assembly.
 A construct outside `core-v1` gives exit 6.
 
@@ -98,6 +112,8 @@ in the closure of the entry. The lowering records for each function the entry bl
 each loop, with the key of each block parameter: a source local, the memory token or the world
 token. `crates/evocc/src/core_cutpoints.rs` numbers the sites as `Core.Symbolic.sourceSites` does,
 over the tree of `source-NAME.json`, and prints one row for the entry and one for each loop head.
+A `case` or `default` label is no site. A loop in a case has one row, also when control reaches it by
+fall through.
 The proposal is `core-cutpoints-v1`, `-v2` or `-v3` if only the entry holds a loop head, and
 `core-call-cutpoints-v1` if a callee holds one. Its budget is 1024. A loop that the lowering removed
 has no row, and a closure with no loop head has no proposal. The checker decides a generated
@@ -205,7 +221,9 @@ The checkers are `Core.Source.checkWellFormed` (`Core/WellFormed.lean`), then
 and result types, bindings, places, conversions, `const` writes, signatures, scopes, definite
 initialization, unsequenced conflicting local accesses and the call order (a call must name an
 earlier definition); it also refuses some defined inputs, such as nested writes to an assignment
-target. The request is `.finite`, or `.cutpoints` or `.closure` with a proposal. An accepted result
+target. For a `switch`, it checks each arm, the statements from a label to the end of the body, from
+the state after the controlling expression. It refuses a declaration directly in the body. It counts
+`break` in a `switch` and `continue` in a loop only (`Jumps.switch`, `loopDepth`). The request is `.finite`, or `.cutpoints` or `.closure` with a proposal. An accepted result
 is a route (for reports only) and a `Core.Symbolic.CallFrontierPair`. The theorem:
 
 ```lean
@@ -224,9 +242,19 @@ theorem check_source_target_refines {source : Source.Program} {target : IR.Progr
 The check compares terms after `Term.foldCast` (`Core/NumericTerm.lean`): a conversion to the same
 width is dropped, an unsigned conversion is `trunc` or `zext` by its widths, and a sign extension
 of a wider zero extension is one zero extension. So `(long)(a < b)`, which the source builds as a
-sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. For the closure request,
+sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. The same holds in a loop: `CutTree.normalizeTrace`
+compares the guards and the branch conditions of a span after `Term.normalizeCasts`, and `checkSuccessor`
+(`Core/CutpointInvariant.lean`) compares the projected scope of the source with the scope of the target
+after `Term.normalizeValue` (`Scope.normalize`). For the closure request,
 `cutMatchUnder` (`Core/PathCondition.lean`) also skips a branch of the target that the path of the
-match has decided, when the source has another branch.
+match has decided, when the source has another branch. A `switch` is a chain of tests
+`selector == constant` in label order, and stacked labels with consecutive constants make one range
+test, as the lowering makes it. Its leaves run the statements from each label to the end of the body
+(`Core/SwitchSource.lean`), so a target with other tests, another order or another fall through is
+refused. The lowering drops the test of the last case of a `switch` on `x & MASK` whose cases cover 0
+to `MASK`. The checker has no range fact, so it rejects such a `switch`. A call of a cyclic function or of the
+closure passes its arguments when the operands of the target call and the source arguments agree
+after `Term.normalizeValue` (`slots_lookup_normalized_sound`, `Core/LoopReturn.lean`).
 
 The hypotheses are the accepted check and typed arguments; `loopInputValues` adds the memory and
 world tokens if `tokens` holds. `Core.Source.checked_source_safety` (`Core/ValidatorSafety.lean`):
@@ -283,7 +311,9 @@ The hypothesis is a typed value list; `sourceArgument` zero-extends to 64 bits.
 The selection check compares a source word and a machine word through their canonical forms
 (`checkTerm`, `MachineSelectionNormal.lean`). The selection puts an immediate second, so the
 canonical form puts a constant second in `add`, `mul`, `and`, `or`, `xor`, `eq` and `ne`
-(`orderedBinary`, `orderedCompare`). When the canonical forms differ, a second proved pass
+(`orderedBinary`, `orderedCompare`). An operation on two constants has its value, because the selection
+may swap them (`orderedBinary`). The machine masks the count of a shift to five or six bits and EvoIR
+keeps the width of the count, so a constant count takes one width (`wideCount`). When the canonical forms differ, a second proved pass
 lifts the unsigned width changes (`zext`, `trunc`) out of each bitwise operator (`liftCasts`,
 `lift_casts_sound`) and compares the lifted forms. The pass runs only after the first comparison
 fails, so every pair that the first comparison accepts stays accepted. It accepts, for example, the
@@ -478,9 +508,14 @@ The driver writes these files to `NEW_DIR/inputs/`; `ENTRY` is an entry, `NNN` a
 | `assembly.s` | `text` | The text that the driver publishes | `assemble` (`crates/evocc/src/main.rs`) | Compared with `Asm.File.print` |
 
 The SSA and post-SSA programs must come from the ordinary backend
-(`evocc_mir::lower_module_for_profile`, checked UB profile, then
+(`evocc_mir::asm_ast::lower_module_for_proof`, checked UB profile, then
 `evocc_mir::regalloc::checked_out_of_ssa`, which validates its SSA input and runs the E4021
-transport check on the result).
+transport check on the result). The proof path keeps the sign extension of a block parameter, which
+the ordinary backend replaces with a move when the bit-width analysis shows that the parameter is
+small (`CodegenOptions::exact_joins`, set by `--proof-required` and by
+`evocc_mir::asm_ast::proof_options`). The checker has no range fact for a block parameter.
+The SSA, the assembly AST and the published text all come from this lowering, so the text of such a
+program differs from the ordinary output in that instruction.
 Snapshots, hints and proposals are untrusted. The readers are trusted (section 8): they decode,
 refuse unknown forms, and do not repair. They do not refuse every noncanonical spelling. The JSON
 readers parse with Lean's `Json.parse`, which skips spaces, tabs, carriage returns and line feeds
@@ -658,6 +693,9 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.1.1 states the comparisons of a loop (Section 4.2), the constants and the shift counts of the selection
+check (Section 4.4) and the lowering of the proof path (Section 6).
 
 Revision 2.1.0 adds `core-cutpoints-v3` with the unset parameter, and the rows of a head with a local that gets a value on a path to the head. It states the conversions of Section 4.2, the order of Section 4.4, the walk of Section 4.5 and the count view of Section 4.6.
 

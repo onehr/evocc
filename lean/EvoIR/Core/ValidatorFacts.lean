@@ -287,6 +287,14 @@ theorem checked_statement_bindings (callees : List Function) (result : Qualified
       have same : facts = ⟨input, true⟩ := by
         simpa [checkStmt, pure, Except.pure] using accepted.symm
       simp [same]
+    | «switch» selector labels items =>
+      simp only [checkStmt] at accepted
+      obtain ⟨branch, selectorChecked, remaining⟩ := except_bind_success _ _ _ accepted
+      obtain ⟨unit, _, remaining⟩ := except_bind_success _ _ _ remaining
+      cases unit
+      obtain ⟨_, _, returned⟩ := except_bind_success _ _ _ remaining
+      have same : facts = ⟨branch, true⟩ := by simpa [pure, Except.pure] using returned.symm
+      simpa [same] using checked_expression_state_bindings callees fuel input branch selector selectorChecked
     | «break» | «continue» =>
       simp only [checkStmt] at accepted
       obtain ⟨checkedUnit, _, returned⟩ := except_bind_success _ _ _ accepted

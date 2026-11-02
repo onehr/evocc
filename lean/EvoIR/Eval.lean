@@ -10,6 +10,7 @@ import EvoIR.Core.LeafCorrespondenceTests
 import EvoIR.Core.ReturnCorrespondenceTests
 import EvoIR.Core.StateReturnTests
 import EvoIR.Core.StatementTests
+import EvoIR.Core.SwitchTests
 import EvoIR.Core.StatementReturnTests
 import EvoIR.Core.CutpointTests
 import EvoIR.Core.CutpointInput
@@ -591,6 +592,7 @@ def run (args : List String) : IO UInt32 := do
       let source ← EvoIR.Core.Source.readerSelfTest
       let wellFormed ← EvoIR.Core.Source.wellFormedSelfTest
       let execution ← EvoIR.Core.Source.executionSelfTest
+      let switches ← EvoIR.Core.Source.SwitchTests.switchSelfTest
       let ir ← EvoIR.Core.IR.irSelfTest
       let correspondence ← EvoIR.Core.correspondenceSelfTest
       let sourceExpression ← EvoIR.Core.Symbolic.ExpressionTests.sourceExpressionSelfTest
@@ -624,7 +626,7 @@ def run (args : List String) : IO UInt32 := do
       let privateStorage ← EvoIR.Core.Symbolic.PrivateStorageTests.privateStorageSelfTest
       let privateLoops ← EvoIR.Core.Symbolic.PrivateLoopTests.privateLoopSelfTest
       let privateCalls ← EvoIR.Core.Symbolic.PrivateCallTests.privateCallSelfTest
-      return if tokenFunctions == 0 && loweringText == 0 && machinePrivateLoops == 0 && machinePrivateGuards == 0 && machinePrivateCalls == 0 && arithmetic == 0 && source == 0 && wellFormed == 0 && execution == 0 &&
+      return if tokenFunctions == 0 && loweringText == 0 && machinePrivateLoops == 0 && machinePrivateGuards == 0 && machinePrivateCalls == 0 && arithmetic == 0 && source == 0 && wellFormed == 0 && execution == 0 && switches == 0 &&
         ir == 0 && correspondence == 0 && sourceExpression == 0 && leaf == 0 && bitwise == 0 &&
         operators == 0 && branches == 0 && stateExpressions == 0 && stateReturns == 0 &&
         statements == 0 && statementReturns == 0 && cutpoints == 0 && unsetLocals == 0 && divisions == 0 &&
