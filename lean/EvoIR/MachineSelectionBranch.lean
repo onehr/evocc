@@ -58,6 +58,27 @@ private def guardTestUnder {Γ : Var → Nat} (checks : List (Guard Γ))
         rw [condition_inverse, inverse.down σ passed, one_bit_nonzero]
         cases (denoteTerm σ source).toNat != 0 <;> rfl⟩
 
+/-- The bit that `tbz` and `tbnz` test. The register may hold a raw narrow value, so only its
+bit 0 must be the condition; the exact zero extension is tried first. -/
+private def checkBitUnder {Γ : Var → Nat} (checks : List (Guard Γ)) (condition : Term Γ 1)
+    (operand : WordExpr Γ) :
+    Option (PLift (∀ σ, guards σ checks = .ok () →
+      (operand.denote σ).getLsbD 0 = (denoteTerm σ condition).getLsbD 0)) :=
+  match checkWordUnder checks ⟨1, condition⟩ operand with
+  | some equal => some ⟨by
+      intro σ passed
+      rw [equal.down σ passed]
+      simp only [BitVec.getLsbD_setWidth, Nat.zero_lt_succ, decide_true, Bool.true_and]⟩
+  | none => do
+    let quoted ← wordDiagram operand
+    let equal ← checkTermUnder checks (.cast .trunc 1 quoted.val) condition
+    return ⟨by
+      intro σ passed
+      have same := congrArg (fun bits => bits.getLsbD 0) (equal.down σ passed)
+      rw [← quoted.property σ]
+      simpa only [denoteTerm, denoteOp, BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth,
+        Nat.zero_lt_succ, decide_true, Bool.true_and] using same⟩
+
 /-- Only earlier successful source checks may justify a conditional match.
 The current branch is not itself a premise of its own verification. -/
 def branchChoiceUnder {Γ : Var → Nat} (p : EvoIR.Machine.Program)
@@ -96,7 +117,7 @@ def branchChoiceUnder {Γ : Var → Nat} (p : EvoIR.Machine.Program)
               ↓reduceIte, machineState, first.property.2.1, second.property.2.1] using step⟩
       | .tb nonzero reg 0 taken takenArgs untaken untakenArgs => do
         let operand ← wordOperand bank reg
-        let equal ← checkWordUnder checks ⟨1, condition⟩ operand.val
+        let equal ← checkBitUnder checks condition operand.val
         let first ← jumpBank f bank taken takenArgs
         let second ← jumpBank f bank untaken untakenArgs
         let yes : BranchArm Γ f bank := ⟨taken, takenArgs, first.val, first.property⟩
@@ -105,9 +126,7 @@ def branchChoiceUnder {Γ : Var → Nat} (p : EvoIR.Machine.Program)
         return ⟨choice, by
           intro σ owner nextFrame incoming stack memory passed
           have read := operand_bits_read bank reg operand.val operand.property σ
-          have sameBit : (operand.val.denote σ).getLsbD 0 = (denoteTerm σ condition).getLsbD 0 := by
-            rw [equal.down σ passed]
-            simp only [BitVec.getLsbD_setWidth, Nat.zero_lt_succ, decide_true, Bool.true_and]
+          have sameBit := equal.down σ passed
           have firstJump := first.property.2.2 σ owner incoming b.id b.insts.length
           have secondJump := second.property.2.2 σ owner incoming b.id b.insts.length
           cases nonzero <;> cases bit : (denoteTerm σ condition).getLsbD 0

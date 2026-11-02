@@ -167,6 +167,37 @@ private def booleanTarget (yes : Nat := 1) : EvoIR.Machine.Function :=
 
 private def booleanPoints : List (String × Nat) := [("entry", 0), ("yes", 1), ("no", 2), ("join", 3)]
 
+/-! A one-bit register that a loop carries beside a raw byte. The compiler cannot show that the
+bit register holds one bit, so it is raw too, and `tbnz` tests its bit 0. -/
+
+private def bitLoopSource : IR.Function :=
+  ⟨"bitloop", [.bits 32], [.bits 32], false, effects, [
+    ⟨"entry", [⟨0, .bits 32⟩], [
+      ⟨[⟨1, .bits 32⟩], .constant 32 0, []⟩,
+      ⟨[⟨2, .bits 1⟩], .scalar (.cmp .ne 32), [0, 1]⟩,
+      ⟨[⟨3, .bits 8⟩], .constant 8 0, []⟩], .branch ⟨"loop", [2, 3]⟩⟩,
+    ⟨"loop", [⟨4, .bits 1⟩, ⟨5, .bits 8⟩], [], .conditional 4 ⟨"step", [4, 5]⟩ ⟨"exit", [5]⟩⟩,
+    ⟨"step", [⟨6, .bits 1⟩, ⟨7, .bits 8⟩], [
+      ⟨[⟨8, .bits 32⟩], .scalar (.cast .zext 8 32), [7]⟩,
+      ⟨[⟨9, .bits 32⟩], .constant 32 3, []⟩,
+      ⟨[⟨10, .bits 32⟩], .scalar (.bin .add 32), [8, 9]⟩,
+      ⟨[⟨11, .bits 8⟩], .scalar (.cast .trunc 32 8), [10]⟩], .branch ⟨"loop", [6, 11]⟩⟩,
+    ⟨"exit", [⟨12, .bits 8⟩], [⟨[⟨13, .bits 32⟩], .scalar (.cast .zext 8 32), [12]⟩], .return [13]⟩]⟩
+
+/-- The test reads bit 0 of the register `tested`; `inverse` swaps the sense and the successors. -/
+private def bitLoopTarget (tested : Nat := 4) (inverse : Bool := false) : EvoIR.Machine.Function :=
+  ⟨"bitloop", [
+    ⟨0, [reg 0], [.cmpImm (flag 1) (reg 0) 0 .w, .cset (reg 2) (flag 1) .ne, .movImm (reg 3) 0],
+      .b 1 [reg 2, reg 3]⟩,
+    ⟨1, [reg 4, reg 5], [],
+      if inverse then .tb false (reg tested) 0 3 [reg 5] 2 [reg 4, reg 5]
+      else .tb true (reg tested) 0 2 [reg 4, reg 5] 3 [reg 5]⟩,
+    ⟨2, [reg 6, reg 7], [.extend .uxtb (reg 8) (reg 7), .binaryImm .add (reg 9) (reg 8) 3 .w],
+      .b 1 [reg 6, reg 9]⟩,
+    ⟨3, [reg 10], [.extend .uxtb (reg 11) (reg 10)], .ret [reg 11]⟩]⟩
+
+private def bitLoopPoints : List (String × Nat) := [("entry", 0), ("loop", 1), ("step", 2), ("exit", 3)]
+
 /-! The byte loop again, now with the memory and world tokens of a function that calls. -/
 
 private def tokenLoop : IR.Program := ⟨[
@@ -243,6 +274,12 @@ def narrowCFGSelfTest : IO UInt32 := do
     ("one-bit join of constants", scalarAccepted booleanSource (booleanTarget) booleanPoints),
     ("a one-bit register with a second bit refuses", !scalarAccepted booleanSource (booleanTarget 3) booleanPoints),
     ("a one-bit register with other low bits refuses", !scalarAccepted booleanSource (booleanTarget 2) booleanPoints),
+    -- A raw bit beside a raw byte, tested by tbnz.
+    ("tbnz tests bit 0 of a raw bit register", scalarAccepted bitLoopSource (bitLoopTarget) bitLoopPoints),
+    ("tbnz: the exact relation refuses the raw byte", !scalarAccepted bitLoopSource (bitLoopTarget) bitLoopPoints (some false)),
+    ("tbz with the successors swapped", scalarAccepted bitLoopSource (bitLoopTarget 4 true) bitLoopPoints),
+    ("tbnz of the byte register refuses", !scalarAccepted bitLoopSource (bitLoopTarget 5) bitLoopPoints),
+    ("tbz of the byte register refuses", !scalarAccepted bitLoopSource (bitLoopTarget 5 true) bitLoopPoints),
     -- The same loop with tokens.
     ("raw byte loop with tokens", tokenAccepted (widened)),
     ("tokens: no extension refuses", !tokenAccepted (widened none)),
