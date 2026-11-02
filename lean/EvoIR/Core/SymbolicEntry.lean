@@ -143,21 +143,36 @@ def parameterWords (ps : List Source.Parameter) : List (CWord inputWidths) :=
 def inputSubst (values : List Source.Value) : Subst inputWidths := fun name =>
   ((values[name.length]?).map (fun v => v.bits.setWidth 64)).getD 0
 
-theorem input_word_covers (values : List Source.Value) (index : Nat) (value : Source.Value)
-    (found : values[index]? = some value) :
-    (inputWord value.type index).denote (inputSubst values) = value := by
+/-- The word of an input denotes the value whose zero extension the valuation holds. -/
+theorem input_word_value (σ : Subst inputWidths) (index : Nat) (value : Source.Value)
+    (selected : σ (inputName index) = value.bits.setWidth 64) :
+    (inputWord value.type index).denote σ = value := by
   rw [inputWord, cast_sound]
-  have selected : inputSubst values (inputName index) = value.bits.setWidth 64 := by
-    simp [inputSubst, inputName, found]
   have width : value.type.width ≤ 64 := by cases value.type <;> decide
   have extended := BitVec.toNat_setWidth_of_le (b := value.bits) width
-  simp only [CWord.denote, denoteTerm, selected, Source.Value.cast, Source.Value.number,
-    Source.IntType.signed, Bool.false_eq_true, ↓reduceIte]
-  change Source.Value.ofInt value.type ((value.bits.setWidth 64).toNat : Int) = value
-  rw [extended]
-  apply congrArg (Source.Value.mk value.type)
-  simpa only [BitVec.ofInt_natCast, BitVec.setWidth_eq] using
-    BitVec.ofNat_toNat value.type.width value.bits
+  simp only [CWord.denote, denoteTerm, selected]
+  by_cases isBool : value.type = .bool
+  · -- Both conversions to `_Bool` test the same number against zero.
+    have truth : ({ type := .ulongLong, bits := value.bits.setWidth 64 } : Source.Value).truth =
+        value.truth := by
+      show ((BitVec.setWidth 64 value.bits).toNat != 0) = (value.bits.toNat != 0)
+      rw [extended]
+    calc Source.Value.cast value.type { type := .ulongLong, bits := value.bits.setWidth 64 }
+        = Source.Value.cast value.type value := by
+          simp only [Source.Value.cast, isBool, ↓reduceIte, truth]
+      _ = value := Source.value_cast_self value
+  · simp only [Source.Value.cast, isBool, ↓reduceIte, Source.Value.number,
+      Source.IntType.signed, Bool.false_eq_true]
+    change Source.Value.ofInt value.type ((value.bits.setWidth 64).toNat : Int) = value
+    rw [extended]
+    apply congrArg (Source.Value.mk value.type)
+    simpa only [BitVec.ofInt_natCast, BitVec.setWidth_eq] using
+      BitVec.ofNat_toNat value.type.width value.bits
+
+theorem input_word_covers (values : List Source.Value) (index : Nat) (value : Source.Value)
+    (found : values[index]? = some value) :
+    (inputWord value.type index).denote (inputSubst values) = value :=
+  input_word_value _ index value (by simp [inputSubst, inputName, found])
 
 /-- Universal input coverage. Narrow arguments are zero-extended only to
 construct a valuation, then recovered at their original source type. No input

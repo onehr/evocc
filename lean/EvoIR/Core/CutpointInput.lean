@@ -49,6 +49,8 @@ private def natural (j : Lean.Json) : Option Nat := do
 
 private def integerType (j : Lean.Json) : Option Source.IntType := do
   match ← j.getStr?.toOption with
+  | "bool" => some .bool | "char" => some .char | "schar" => some .schar
+  | "uchar" => some .uchar | "short" => some .short | "ushort" => some .ushort
   | "int" => some .int | "uint" => some .uint
   | "long" => some .long | "ulong" => some .ulong
   | "long_long" => some .longLong | "ulong_long" => some .ulongLong

@@ -5,10 +5,10 @@ each clause of the rule, well-formedness cases, symbolic diagrams, and the mutat
 correct target that the checker must refuse. They are not a universal proof. -/
 namespace EvoIR.Core.Source.SwitchTests
 
--- The promotion of the controlling expression is the identity on the six source types. The
--- narrow types plug in at `IntType.promoted`, and the dispatch converts the selector with it.
+-- The promotion of the controlling expression is the identity on the types from `int` up. A
+-- type below `int` promotes to `int` (`NarrowTests`), and the dispatch converts the selector with it.
 example : [IntType.int, .uint, .long, .ulong, .longLong, .ulongLong].all
-    (fun t => t.promoted == t) = true := by decide
+    (fun t => t.promote == t) = true := by decide
 
 /-- A `case` constant converts to the type of the selector, and a label that is not a `case`
 never matches by value. -/

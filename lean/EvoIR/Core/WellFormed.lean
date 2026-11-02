@@ -14,12 +14,18 @@ a separate V01 obligation. In particular this file makes no progress theorem.
 namespace EvoIR.Core.Source
 
 def IntType.unsigned : IntType → IntType
+  | .bool => .bool
+  | .char | .schar | .uchar => .uchar
+  | .short | .ushort => .ushort
   | .int | .uint => .uint
   | .long | .ulong => .ulong
   | .longLong | .ulongLong => .ulongLong
 
-/-- Usual arithmetic conversions for the six already-promoted LP64 types. -/
+/-- Usual arithmetic conversions (C11 6.3.1.8) of the operands after their integer
+promotions (C11 6.3.1.1), so the result is never narrower than `int`. -/
 def usualType (a b : IntType) : IntType :=
+  let a := a.promote
+  let b := b.promote
   if a.signed == b.signed then if a.rank ≥ b.rank then a else b
   else
     let s := if a.signed then a else b
@@ -30,7 +36,7 @@ def usualType (a b : IntType) : IntType :=
 def binaryType (op : Binary) (a b : IntType) : IntType :=
   match op with
   | .lt | .le | .gt | .ge | .eq | .ne | .and | .or => .int
-  | .shl | .shr => a
+  | .shl | .shr => a.promote
   | .comma => b
   | _ => usualType a b
 
@@ -92,11 +98,11 @@ def checkExpr (callees : List Function) : Nat → LocalState → Expr → Except
       return ⟨s.initialized, [id], []⟩
     | .unary t op a =>
       let f ← checkExpr callees fuel s a
-      require (t == if op == .not then .int else a.type) "unary result type mismatch"
+      require (t == if op == .not then .int else a.type.promote) "unary result type mismatch"
       return f
     | .binary t op a b =>
       require (t == binaryType op a.type b.type) "binary result type mismatch"
-      require (!(op == .shl && a.type.signed)) "signed left shift is outside core-v1"
+      require (!(op == .shl && a.type.promote.signed)) "signed left shift is outside core-v1"
       let l ← checkExpr callees fuel s a
       if op == .comma || op == .and || op == .or then
         let r ← checkExpr callees fuel {s with initialized := l.initialized} b
@@ -124,7 +130,7 @@ def checkExpr (callees : List Function) : Nat → LocalState → Expr → Except
       return accessUnion l r r.initialized
     | .assign t op id destination target value =>
       require (t == destination.type) "assignment result type mismatch"
-      require (!(op == .shl && t.signed)) "signed left assignment shift is outside core-v1"
+      require (!(op == .shl && t.promote.signed)) "signed left assignment shift is outside core-v1"
       checkPlace s id destination target (op != .set)
       let rhs ← checkExpr callees fuel s value
       -- Conservative: even internally sequenced nested writes to the assigned
@@ -174,14 +180,14 @@ theorem checked_identifier (callees : List Function) (fuel : Nat) (s : LocalStat
 theorem checked_binary_signature (callees : List Function) (fuel : Nat) (s : LocalState)
     (type : IntType) (op : Binary) (left right : Expr) (facts : ExpressionFacts)
     (accepted : checkExpr callees fuel s (.binary type op left right) = .ok facts) :
-    type = binaryType op left.type right.type ∧ !(op == .shl && left.type.signed) = true := by
+    type = binaryType op left.type right.type ∧ !(op == .shl && left.type.promote.signed) = true := by
   cases fuel with
   | zero => simp [checkExpr] at accepted
   | succ fuel =>
     by_cases typed : type = binaryType op left.type right.type
-    · by_cases admitted : !(op == .shl && left.type.signed) = true
+    · by_cases admitted : !(op == .shl && left.type.promote.signed) = true
       · exact ⟨typed, admitted⟩
-      · have denied : op = .shl ∧ left.type.signed = true := by simpa using admitted
+      · have denied : op = .shl ∧ left.type.promote.signed = true := by simpa using admitted
         simp [checkExpr, require, typed, denied.1, denied.2, bind, Except.bind] at accepted
     · simp [checkExpr, require, typed, bind, Except.bind] at accepted
 
@@ -214,7 +220,7 @@ theorem checked_assignment_signature (callees : List Function) (fuel : Nat) (s :
     (type : IntType) (op : Assignment) (id : Nat) (destination : QualifiedType)
     (target rhs : Expr) (facts : ExpressionFacts)
     (accepted : checkExpr callees fuel s (.assign type op id destination target rhs) = .ok facts) :
-    type = destination.type ∧ !(op == .shl && type.signed) = true ∧
+    type = destination.type ∧ !(op == .shl && type.promote.signed) = true ∧
       target = .ident destination.type id ∧
       (s.bindings.find? (fun pair => pair.1 == id)).map Prod.snd = some destination ∧
       destination.isConst = false ∧ (op ≠ .set → id ∈ s.initialized) := by
@@ -222,17 +228,17 @@ theorem checked_assignment_signature (callees : List Function) (fuel : Nat) (s :
   | zero => simp [checkExpr] at accepted
   | succ fuel =>
     by_cases typed : type = destination.type
-    · by_cases admitted : !(op == .shl && type.signed) = true
+    · by_cases admitted : !(op == .shl && type.promote.signed) = true
       · have placeOk : checkPlace s id destination target (op != .set) = .ok () := by
-          have allow : op ≠ .shl ∨ destination.type.signed = false := by simpa [typed] using admitted
+          have allow : op ≠ .shl ∨ destination.type.promote.signed = false := by simpa [typed] using admitted
           cases checked : checkPlace s id destination target (op != .set) with
           | ok result => cases result; rfl
           | error message =>
             simp [checkExpr, require, typed, allow, checked, bind, Except.bind] at accepted
         obtain ⟨place, binding, writable, initialized⟩ := checked_place s id destination target _ placeOk
         exact ⟨typed, admitted, place, binding, writable, fun notSet => initialized (by simpa using notSet)⟩
-      · have denied : op = .shl ∧ type.signed = true := by simpa using admitted
-        have signed : destination.type.signed = true := typed ▸ denied.2
+      · have denied : op = .shl ∧ type.promote.signed = true := by simpa using admitted
+        have signed : destination.type.promote.signed = true := typed ▸ denied.2
         simp [checkExpr, require, typed, denied.1, signed, bind, Except.bind] at accepted
     · simp [checkExpr, require, typed, bind, Except.bind] at accepted
 

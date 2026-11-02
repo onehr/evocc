@@ -182,9 +182,10 @@ inductive ExpressionDiagram {Γ : Var → Nat} (env : CBindings Γ) :
         (.binary (arithmetic op a.2 b.2).2.type (Source.arithmeticSourceOp op) left right)
         (a.1 ++ b.1 ++ (arithmetic op a.2 b.2).1, (arithmetic op a.2 b.2).2)
   | shift (toLeft : Bool) (left right : Source.Expr) (a b : ExpressionResult Γ)
-      (admitted : toLeft = false ∨ a.2.type.signed = false)
+      (admitted : toLeft = false ∨ a.2.type.promote.signed = false)
       (first : ExpressionDiagram env left a) (second : ExpressionDiagram env right b) :
-      ExpressionDiagram env (.binary a.2.type (if toLeft then .shl else .shr) left right)
+      ExpressionDiagram env
+        (.binary (shift toLeft a.2 b.2).2.type (if toLeft then .shl else .shr) left right)
         (a.1 ++ b.1 ++ (shift toLeft a.2 b.2).1, (shift toLeft a.2 b.2).2)
   | bitwise (op : Bitwise) (left right : Source.Expr) (a b : ExpressionResult Γ)
       (first : ExpressionDiagram env left a) (second : ExpressionDiagram env right b) :
@@ -225,7 +226,7 @@ theorem expression_arithmetic_result {Γ : Var → Nat} (σ : Subst Γ)
 
 theorem expression_shift_result {Γ : Var → Nat} (σ : Subst Γ)
     (left : Bool) (a b : ExpressionResult Γ)
-    (admitted : left = false ∨ a.2.type.signed = false) :
+    (admitted : left = false ∨ a.2.type.promote.signed = false) :
     ExpressionResult.denote σ
         (a.1 ++ b.1 ++ (shift left a.2 b.2).1, (shift left a.2 b.2).2) =
       (do let x ← a.denote σ; let y ← b.denote σ;
@@ -321,7 +322,7 @@ theorem ExpressionDiagram.sound {Γ : Var → Nat} {env : CBindings Γ}
       rfl
   | shift toLeft left right a b admitted _ _ first second =>
     rw [expression_shift_result σ toLeft a b admitted]
-    apply Source.evaluates_binary p locals functionId a.2.type
+    apply Source.evaluates_binary p locals functionId (EvoIR.Core.Symbolic.shift toLeft a.2 b.2).2.type
       (if toLeft then .shl else .shr) left right (a.denote σ) (b.denote σ)
       (by cases toLeft <;> decide) (by cases toLeft <;> decide)
       (by cases toLeft <;> rfl) first second
@@ -459,8 +460,8 @@ def expression {Γ : Var → Nat} (env : CBindings Γ) (e : Source.Expr) :
           | none =>
             let toLeft := op == .shl
             if same : (if toLeft then Source.Binary.shl else .shr) = op then
-              if admitted : toLeft = false ∨ a.val.2.type.signed = false then
-                if typed : a.val.2.type = t then
+              if admitted : toLeft = false ∨ a.val.2.type.promote.signed = false then
+                if typed : (shift toLeft a.val.2 b.val.2).2.type = t then
                   return ⟨(a.val.1 ++ b.val.1 ++ (shift toLeft a.val.2 b.val.2).1,
                     (shift toLeft a.val.2 b.val.2).2), by
                       simpa only [typed, same] using ExpressionDiagram.shift toLeft left right

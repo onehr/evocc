@@ -8,8 +8,6 @@ for a `case` label, and one range test for a run of stacked labels with consecut
 as the lowering joins them. Its leaves are the statements from the chosen label on. -/
 namespace EvoIR.Core.Source
 
-theorem promoted_cast (v : Value) : v.cast v.type.promoted = v := value_cast_self v
-
 theorem switch_start_mem (labels : List SwitchLabel) (v : Value) (length : Nat) :
     switchStart labels v length ∈ labels.map (·.position) ++ [length] := by
   unfold switchStart
@@ -21,12 +19,14 @@ theorem switch_start_mem (labels : List SwitchLabel) (v : Value) (length : Nat) 
       exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_of_find?_eq_some found))
     · exact List.mem_append_right _ (List.mem_singleton_self _)
 
+/-- The selector has its integer promotion before the labels see it (C11 6.8.4.2p5). -/
 theorem switch_dispatch_step (p : Program) (locals : Locals) (k : List Frame) (fid : Nat)
     (labels : List SwitchLabel) (items : List BlockItem) (v : Value) :
     Step p ⟨.value v, locals, .switchSelect labels items :: k, fid⟩
-      ⟨.statement (.compound (items.drop (switchStart labels v items.length))), locals,
+      ⟨.statement (.compound
+          (items.drop (switchStart labels (v.cast v.type.promote) items.length))), locals,
         .switchEnd :: k, fid⟩ := by
-  simp only [Step, step, resumeValue, promoted_cast]
+  simp only [Step, step, resumeValue]
 
 theorem switch_end_step (p : Program) (locals : Locals) (k : List Frame) (fid : Nat)
     (flow : Flow) :
@@ -152,9 +152,10 @@ def caseTestsFuel {Γ : Var → Nat} (word : CWord Γ) :
       caseTestsFuel word fuel
         (rest.drop (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1)
 
+/-- The tests run on the selector word after its integer promotion. -/
 def caseTests {Γ : Var → Nat} (word : CWord Γ) (labels : List Source.SwitchLabel) :
     List (Term Γ 1 × Nat) :=
-  caseTestsFuel word labels.length labels
+  caseTestsFuel (word.cast word.type.promote) labels.length labels
 
 /-- The position of the first `default` label, else the end of the body. -/
 def defaultPosition (labels : List Source.SwitchLabel) (length : Nat) : Nat :=
@@ -282,8 +283,9 @@ theorem chain_start_cases {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ) (
 theorem chain_start_value {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ)
     (labels : List Source.SwitchLabel) (length : Nat) :
     chainStart σ (caseTests word labels) (defaultPosition labels length) =
-      Source.switchStart labels (word.denote σ) length := by
-  rw [caseTests, chain_start_cases σ word _ labels.length labels (Nat.le_refl _)]
+      Source.switchStart labels ((word.denote σ).cast (word.denote σ).type.promote) length := by
+  rw [caseTests, chain_start_cases σ (word.cast word.type.promote) _ labels.length labels
+    (Nat.le_refl _), cast_sound]
   rfl
 
 /-- A chain of decisions that ends in the leaf of the position chosen. -/
@@ -318,10 +320,11 @@ theorem switch_select_frame {Γ : Var → Nat} (locals : LocalStore Γ) (word : 
     (FlowTree.denote σ) (fun _ _ _ => rfl) (caseTests word labels)
     (defaultPosition labels items.length)
   rw [chosen, chain_start_value, FlowTree.leave_switch_denote]
-  have run := armOk (Source.switchStart labels (word.denote σ) items.length)
-    (Source.switch_start_mem labels _ _) σ p fid (.switchEnd :: k)
+  have run := armOk (Source.switchStart labels ((word.denote σ).cast (word.denote σ).type.promote)
+      items.length) (Source.switch_start_mem labels _ _) σ p fid (.switchEnd :: k)
   have dispatch := Source.switch_dispatch_step p (locals.denote σ) k fid labels items (word.denote σ)
-  cases result : ((arm (Source.switchStart labels (word.denote σ) items.length)).denote σ).2 with
+  cases result : ((arm (Source.switchStart labels
+      ((word.denote σ).cast (word.denote σ).type.promote) items.length)).denote σ).2 with
   | error fault =>
     simp only [result, Except.map] at run ⊢
     obtain ⟨failedK, steps⟩ := run

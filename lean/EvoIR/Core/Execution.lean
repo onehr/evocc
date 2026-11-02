@@ -52,13 +52,8 @@ def Flow.leaveSwitch : Flow → Flow
   | .break => .normal
   | flow => flow
 
-/-- C11 6.3.1.1p2, the integer promotions. Each of the six source types has at least the rank of
-`int`, so the promoted type is the type itself. The narrow types plug in here: their promoted
-type is `int`, and the dispatch of a `switch` converts the selector to it first. -/
-def IntType.promoted (t : IntType) : IntType := t
-
 /-- C11 6.8.4.2p5. A `case` constant converts to the promoted type of the controlling expression
-and matches by equality. A `default` label never matches by value. -/
+(`IntType.promote`) and matches by equality. A `default` label never matches by value. -/
 def Label.matches (v : Value) : Label → Bool
   | .case t bits => v.bits == ((Value.ofNat t bits).cast v.type).bits
   | .default => false
@@ -266,7 +261,7 @@ def resumeValue (s : State) (frame : Frame) (v : Value) : State :=
       control := .expression condition
       continuation := .loopTest condition (some increment) body :: s.continuation}
   | .switchSelect labels items =>
-    let promoted := v.cast v.type.promoted
+    let promoted := v.cast v.type.promote
     {s with
       control := .statement (.compound (items.drop (switchStart labels promoted items.length)))
       continuation := .switchEnd :: s.continuation}

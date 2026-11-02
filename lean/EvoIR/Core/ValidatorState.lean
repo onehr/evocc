@@ -66,14 +66,14 @@ theorem value_result_safe (state : State) (type : IntType) (result : Result)
 declared type or stops at a checked diagnostic. The shift exclusion is the
 validator's existing rule, not a new semantic assumption. -/
 theorem binary_continuation_safe (state : State) (op : Binary) (left right : Value)
-    (admitted : !(op == .shl && left.type.signed) = true) :
+    (admitted : !(op == .shl && left.type.promote.signed) = true) :
     SafeValueControl (binaryType op left.type right.type)
       (resumeValue state (.binaryRight (binaryType op left.type right.type) op left) right).control :=
   value_result_safe state _ _ (binary_result_safe op left right false admitted)
 
 theorem unary_continuation_safe (state : State) (op : Unary) (value : Value) :
-    SafeValueControl (if op == .not then .int else value.type)
-      (resumeValue state (.unary (if op == .not then .int else value.type) op) value).control :=
+    SafeValueControl (if op == .not then .int else value.type.promote)
+      (resumeValue state (.unary (if op == .not then .int else value.type.promote) op) value).control :=
   value_result_safe state _ _ (unary_result_safe op value false)
 
 /-- Connect the preceding primitive to the actual source admission check.

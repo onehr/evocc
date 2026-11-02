@@ -18,10 +18,11 @@ theorem context_switch_select_frame {Γ : Var → Nat} (p : Source.Program) (loc
     (FlowTree.denote σ) (fun _ _ _ => rfl) (caseTests word labels)
     (defaultPosition labels items.length)
   rw [chosen, chain_start_value, FlowTree.leave_switch_denote]
-  have run := armOk (Source.switchStart labels (word.denote σ) items.length)
-    (Source.switch_start_mem labels _ _) σ fid (.switchEnd :: k)
+  have run := armOk (Source.switchStart labels ((word.denote σ).cast (word.denote σ).type.promote)
+      items.length) (Source.switch_start_mem labels _ _) σ fid (.switchEnd :: k)
   have dispatch := Source.switch_dispatch_step p (locals.denote σ) k fid labels items (word.denote σ)
-  cases result : ((arm (Source.switchStart labels (word.denote σ) items.length)).denote σ).2 with
+  cases result : ((arm (Source.switchStart labels
+      ((word.denote σ).cast (word.denote σ).type.promote) items.length)).denote σ).2 with
   | error fault =>
     simp only [result, Except.map] at run ⊢
     obtain ⟨failedLocals, failedK, failedFid, steps⟩ := run
