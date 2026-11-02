@@ -22,6 +22,9 @@ structure CheckedTokenFunction (source : IR.Program) (target : EvoIR.Machine.Pro
   table : List (TokenCutpoint sourceFunction targetFunction)
   first : TokenCutpoint sourceFunction targetFunction
   member : first ∈ table
+  /-- The result of a checked function has 32 or 64 bits. A narrow result stays outside until
+  the machine levels give it a return boundary. -/
+  wide : type.width = 32 ∨ type.width = 64
   body : CheckedTokenCFG source target sourceFunction targetFunction type table
   signature : sourceFunction.parameters = tokenInputTypes (cutpointWords first.widths)
   sourceEntry : ∀ σ memory owner,
@@ -50,6 +53,8 @@ def tokenFunctionAttempt (source : IR.Program) (target : EvoIR.Machine.Program)
     match found : target.functions.find? (·.name == entry) with
     | none => none
     | some f => some ⟨f, found⟩
+  let wide : PLift (type.width = 32 ∨ type.width = 64) ←
+    if h : type.width = 32 ∨ type.width = 64 then some ⟨h⟩ else none
   let table ← tokenTable sf.val tf.val proposal
     (if hinted then some (EvoIR.Machine.WidthFacts.knownBits tf.val) else none)
   if hinted && table.all (fun point => point.bounds == point.widths) then none
@@ -70,7 +75,7 @@ def tokenFunctionAttempt (source : IR.Program) (target : EvoIR.Machine.Program)
           sourceFunction := sf.val, targetFunction := tf.val
           sourceFound := sf.property, targetFound := tf.property
           table, first := first.val, member := List.mem_of_find?_eq_some first.property
-          body, signature
+          wide := wide.down, body, signature
           sourceEntry := by
             intro σ memory owner
             have binding := first.val.sourceBinding σ memory

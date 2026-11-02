@@ -22,7 +22,7 @@ theorem private_callee_progress (function : CheckedPrivateFunction source target
       .ok targetActivation) :
     EvoIR.Machine.ObservedProgress .ssa target type
       ⟨.running targetActivation, [], frame, targetMemory⟩ := by
-  have supported : type.width = 32 ∨ type.width = 64 := by cases type <;> decide
+  have supported := function.wide
   exact ((body σ sourceMemory targetMemory owner frame [] [] type
     sourceActivation targetActivation fresh future related sourceEntered targetEntered).finish
     (private_return_boundary_refines source target type sourceMemory owner supported)).progress
