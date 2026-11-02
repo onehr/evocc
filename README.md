@@ -383,7 +383,13 @@ the amd64 image, all 220 programs of c-testsuite give the output that the suite 
 zlib, Lua and SQLite pass their own tests with `CC=evocc`. Of 800 Csmith programs, 739 give the same
 checksum from EvoCC at `-O0`, from EvoCC at `-O2`, and from GCC 14 and Clang 19; no checksum
 differs. The receipts are the `x86_64-ladder-*` files in [`tests/contracts/`](tests/contracts/). The
-proof-required path refuses the target.
+target compiles thread-local storage for a static executable, a PIE and a shared object, and inline
+assembly with operands in the subset of GCC's x86 constraints; the tests
+[`x86_64_tls.rs`](crates/evocc/tests/x86_64_tls.rs) and
+[`x86_64_asm.rs`](crates/evocc/tests/x86_64_asm.rs) compare the output with GCC 14 under Rosetta and
+under QEMU. `aarch64-apple-darwin` compiles thread-local variables as Apple clang does
+([`darwin_tls.rs`](crates/evocc/tests/darwin_tls.rs)). The proof-required path refuses the x86-64
+target.
 
 ## Learn more
 

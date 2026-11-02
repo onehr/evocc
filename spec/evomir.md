@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.26.0** | **Pinned ground truth**
+**Revision 1.27.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -397,10 +397,10 @@ This target admits signatures of integers, pointers, `float`, `double` and
 `long double`, variadic functions, integer and SSE2 scalar operations, scalar loads and
 stores, register pairs, fixed and dynamic frame objects, spills, branches,
 calls, records that SysV passes in registers or in memory, globals, block
-addresses, `mem.copy`, atomics of one to eight bytes, operand-free inline
-assembly and symbol metadata.
-It refuses more than two integer or two SSE results, TLS, binary128, the half
-formats, vectors, inline assembly operands and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
+addresses, `mem.copy`, atomics of one to eight bytes, inline assembly,
+thread-local storage and symbol metadata.
+It refuses more than two integer or two SSE results, binary128, the half
+formats, vectors, `asm goto` and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -1118,8 +1118,9 @@ The ABI profiles also differ in these places:
 
 - **Assembly syntax and object format** (Section 8.1).
 - **Host-only features.** The kernel profile admits function sections, data
-  sections, explicit sections, TLS, patchable entries and protected
-  visibility only on its host ABI profile, Linux; Darwin refuses them. The
+  sections, explicit sections, patchable entries and protected
+  visibility only on its host ABI profile, Linux; Darwin refuses them.
+  Thread-local storage is admitted on every target. The
   kernel profile also sets the stack-protector slot to 16 bytes.
 - **Binary128** and strict 128-bit conversions: Linux only (Section 2.6).
 - **The Apple convention.** The Darwin platform passes every anonymous
@@ -1872,7 +1873,21 @@ priority). TLS emits `.tdata`/`.tbss` with SHF_TLS and STT_TLS; global- and
 local-dynamic addressing use TLSDESC with its resolver clobbers and
 TPIDR_EL0, never `x18`; initial- and local-exec use their relocations.
 
-Placement and these sections on Darwin are refused (`E4009`), never ignored.
+On x86-64 Linux, every `tls_addr` is one `asm` whose template is the sequence
+of GCC 14. Local-exec is `movq %fs:0, R; addq $x@tpoff, R` and initial-exec is
+`movq x@gottpoff(%rip), R; addq %fs:0, R`. General-dynamic is the 16 bytes
+`data16 leaq x@tlsgd(%rip), %rdi; .value 0x6666; rex64; call __tls_get_addr@PLT`,
+which the linker rewrites in an executable, and local-dynamic is
+`leaq x@tlsld(%rip), %rdi; call __tls_get_addr@PLT; addq $x@dtpoff, %rax`.
+Both leave the address in `%rax` and clobber every register of a call.
+
+On Darwin, a thread variable is a descriptor of three words in
+`__DATA,__thread_vars` (`__tlv_bootstrap`, zero, the initial value), and its
+initial value is in `__DATA,__thread_data` or, if zero, in `.tbss`. An access is
+`adrp x0, _x@TLVPPAGE; ldr x0, [x0, _x@TLVPPAGEOFF]; ldr x1, [x0]; blr x1`. The
+address is in `x0`, and EvoMIR treats the call as an ordinary call.
+
+Placement and the other sections on Darwin are refused (`E4009`), never ignored.
 
 ### 8.7 Patchable entries
 
@@ -2338,6 +2353,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.27.0, 2026-11-03.** Inline assembly with operands and thread-local storage on x86-64 Linux, and thread variables on Darwin (Section 8.6). No AArch64 or RISC-V64 rule or emitted byte changes.
 
 **Revision 1.26.0, 2026-11-03.** The x86-64 target emits `long double` values: the class `simd128` holds an `f80`, the kinds `ldr.t` and `str.t` move ten bytes, and each x87 form runs through the 64 bytes below `%rsp` (Section 1.5). It passes an `f80` and the records of class `x87` and `cx87` in memory, returns them in `%st(0)` and `%st(1)`, calls the libgcc helpers of complex products and quotients and checks the control word of the x87. No AArch64 or RISC-V64 rule or emitted byte changes.
 

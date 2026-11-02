@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.11.0** | **Pinned ground truth**
+**Revision 3.12.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1510,6 +1510,28 @@ template modifier `%a` applies to a `p` or `r` input operand of pointer or
 register in brackets, `[x<n>]`; on any other operand class or type it is
 `E3021` with the reference named. The operand is evaluated once. Example:
 `prfm pldl1keep, %a0`.
+
+**x86-64 operands.** C lowering for `x86_64-unknown-linux-gnu` reads the constraint
+letters of GCC and writes this table. `r` and `q` give `r`. `a`, `b`, `c`, `d`, `S` and `D` give
+`r` bound to `rax`, `rbx`, `rcx`, `rdx`, `rsi` and `rdi`: the quoted constraint ends in `@` and the
+64-bit name, as in `=r@rax`. `m` gives `Q`. `x` gives `w` and takes a scalar `f32` or `f64`. `i`
+and `n` stay. The strings `rm`, `mr`, `ri`, `ir`, `rmi` and `g` give the immediate form for a
+constant that they admit, else `r`, else `Q`. A digit, `=`, `+` and `&` keep their meaning. A flag
+output (`=@cc`), an x87 letter (`t`, `u`, `f`), a vector operand, a register variable and any
+other letter or modifier are `E3021` with the letter named. A binding to `rsp`, `rbp`, `r10`,
+`r11`, `xmm14` or `xmm15` is `E3021`: allocation never assigns them.
+
+A clobber names a register in any width (`rax`, `eax`, `ax`, `al`, `ah`, `r8d`, `xmm3`) and
+stands for the whole register. A clobber of `rbp` or `rsp` is `E4009` in EvoMIR. `asm goto` is
+`E4009` on x86-64.
+
+The source modifiers are `b`, `h`, `w`, `k` and `q` (the register at 8 bits, the high byte of
+`a`, `b`, `c` or `d`, 16, 32 and 64 bits) and `c`. EvoMIR keeps only the class `gpr32` or `gpr64`
+of a register, so C lowering writes the width of every general-register reference into the
+template as `B`, `H`, `W`, `K` or `Q`; a reference with no modifier takes the width of the type of
+its operand. These letters name a general-register operand only. A reference to an `i` or `n`
+operand prints `$value`, and `%c` prints the value alone. A `Q` operand prints `(%reg)`, and a
+`w` operand prints `%xmmN`.
 
 **Effects.** An `asm` reads and writes `mem<all>` and `world`, may trap, and
 may not be reordered against any other effectful instruction, duplicated,
@@ -5412,7 +5434,13 @@ address. `tls_model("global-dynamic"|"local-dynamic"|"initial-exec"|"local-exec"
 and the corresponding command option select the explicit model; conflicting
 attributes, unknown models and a model on a non-TLS object are E2943. Instance
 identity, escaped addresses and lifetimes obey Section 3.8, not process-global
-substitution.
+substitution. On x86-64 Linux a thread object without the attribute takes the
+model of GCC 14: in code for an executable, `local_exec` if the definition
+binds locally (a `static`, hidden or protected object, or a definition that is
+not weak) and `initial_exec` if not; in code for a shared object (`-fpic` and
+`-fPIC`), `local_dynamic` if the unit is optimized and the object binds
+locally, else `global_dynamic`. The option is a minimum there. Every other
+target takes the option, `global_dynamic` by default.
 
 **Availability.** On `aarch64-apple-darwin` the attributes `availability`,
 `unavailable` and `weak_import` have the meaning of Apple clang for the macOS
@@ -9201,6 +9229,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.12.0, 2026-11-03.** Inline assembly with operands on x86-64 (3.11): the constraint letters of GCC, the register names of x86-64 in bindings and clobbers, and the width letters `B H W K Q` of a template. A thread object on x86-64 Linux takes the model of GCC 14 when the source names none (10.1.9). No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.11.0, 2026-11-03.** The x87 format. The type `f80` and its constants (3.13.7) give C `long double` a value on x86-64 Linux. Loads and stores move 10 bytes, and the model follows the x87 hardware. A record mark can carry `sysv=x87` and `sysv=cx87` (9.3, 10.1.3). The complex helpers of x86-64 have a model (3.13.5), and `fp.cmul` and `fp.cdiv` take an `f80`. The diagnostic `E2970`, which refused every x87 value, is removed; no release had it. No registry, row of the Section 6.3 table or proved Core domain changes.
 

@@ -43,7 +43,7 @@ an implementation, not an ABI oracle and not a performance plan.
 | D6 | The C front end computes the SysV eightbyte classes of a record and writes them into the `byval`/`sret` mark, as it writes `hfa=` today. This is an EvoIR grammar change. | 4.12 |
 | D7 | `long double` is the x87 80-bit format in 16 bytes. EvoIR has the scalar type `f80`. An `f80` lives in an XMM register, and each x87 form runs on the x87 stack through scratch below `%rsp`. | 3.4 |
 | D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read and the scratch of an x87 form. | 3.6, 3.7 |
-| D9 | Operand-carrying inline assembly is refused until M4 adds the subset that SQLite needs. TLS, `_Float128`, vectors, AES and every optional selection, allocation and frame variant are refused on x86-64 in R04. | 3.8, 3.11 |
+| D9 | `_Float128`, vectors, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. Thread-local storage and inline assembly with operands are admitted (M5b). | 3.8, 3.11 |
 | D10 | A trap is `ud1l CODE(%eax), %eax`. It keeps the diagnostic number in the instruction, as `brk #imm16` does, and raises SIGILL (exit 132). | 3.12 |
 | D11 | The proof-required path refuses x86-64 explicitly with exit 6, before any export. The Lean checkers stay AArch64-only. | 8 |
 | D12 | Tests run under Apple `container` with a sealed amd64 twin of `evo-nexlab:sealed`. FP-bit-exact and baseline-ISA lanes run under QEMU, because Rosetta is not a faithful x86 oracle for NaN signs and accepts AVX2. | 5 |
@@ -386,11 +386,36 @@ to 8. Every procedure uses existing EvoMIR forms (`ldr.w`, `cmp #imm`,
 
 ### 3.8 TLS
 
-Refused in the first slice through the existing profile gate
-(`ProfileFeature::Tls`, `native.rs:162-166`) with E4009. The later sequences are
-local-exec `%fs:sym@tpoff`, initial-exec `sym@gottpoff(%rip)` and
-general-dynamic `__tls_get_addr`. No corpus program needs TLS: glibc reaches
-`errno` through `__errno_location`.
+GCC 14.2 chooses the model of an object by the code that it writes
+(`decl_default_tls_model`). `-fno-pic` and `-fPIE` give the same bytes.
+
+| Code for | Object | Model | Address of `x` |
+|---|---|---|---|
+| an executable | defined in the unit and not weak | local-exec | `movq %fs:0, R; addq $x@tpoff, R` |
+| an executable | `extern` | initial-exec | `movq %fs:0, D; movq x@gottpoff(%rip), R; addq D, R` |
+| a shared object (`-fPIC`) | default visibility, weak or `extern` | general-dynamic | `data16 leaq x@tlsgd(%rip), %rdi; .value 0x6666; rex64; call __tls_get_addr@PLT` |
+| a shared object, at `-O1` and up | `static`, hidden or protected | local-dynamic | `leaq x@tlsld(%rip), %rdi; call __tls_get_addr@PLT; addq $x@dtpoff, %rax` |
+| a shared object, at `-O0` | `static`, hidden or protected | general-dynamic | the same as above |
+
+`-ftls-model` is a minimum, and the attribute `tls_model` is exact. The
+general-dynamic pair is 16 bytes (`66 48 8d 3d` and `66 66 48 e8` with their
+relocations `R_X86_64_TLSGD` and `R_X86_64_PLT32`), so that `ld` can rewrite it
+to `movq %fs:0, %rax; leaq x@tpoff(%rax), %rax` in an executable. A thread
+object is in `.tdata` or `.tbss` with the flags `awT`. GCC folds local-exec
+into the access (`movl %fs:x@tpoff, %eax`); EvoCC makes the address and loads
+through it, and its initial-exec address is `movq x@gottpoff(%rip), R; addq
+%fs:0, R`.
+
+The front end chooses the model, because EvoIR carries it per symbol. Lowering
+writes one `asm` for each address, as on AArch64, so that the allocator sees
+the clobbers of the call in the two dynamic models: the output is `%rax` and
+the clobbers are those of a call. A function that EvoCC and GCC compile can
+share a thread object in both directions, in an executable, a PIE and a shared
+object, and a shared object with thread objects works when a GCC program
+loads it (`x86_64_tls.rs`). The model of every form is checked against the
+assembly of GCC, and a linked executable is read back to see that `ld` rewrote
+the padded sequences. No corpus program needs TLS: glibc reaches `errno`
+through `__errno_location`.
 
 ### 3.9 Atomics (x86-TSO)
 
@@ -468,6 +493,20 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   refusal of M1 in place and meet it zero times (86 units of SQLite). The
   subset above is not built. It stays later work, about 600 lines, for a
   program that reads the time stamp counter or `cpuid` with `asm`.
+
+- **Built (M5b):** the subset above, with the letter `g`, `x` for a scalar
+  `float` or `double` (`=x`, `+x`, `x`), the alternatives `rm`, `mr`, `ri`, `ir`,
+  `rmi` and `g` (the immediate form for a constant, else a register, else
+  memory), the markers `=`, `+` and `&`, and the modifiers `b h w k q c`. A
+  register is named by its x86-64 name in EvoIR (`=r@rax`; any width and `ah`
+  to `dh` in a clobber). `asm goto`, a flag output, an x87 letter, a vector
+  operand, a register variable, another letter or modifier and a clobber of
+  `rbp` or `rsp` are refused with their code (E3021 or E4009) and a reason that
+  names them. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
+  writes the width of every general-register reference into the template
+  (`%B %H %W %K %Q`; EvoIR 3.11) and the emitter prints `%al`, `%ah`, `%ax`,
+  `%eax` or `%rax`. The ISA audit reads the instructions of a template like the
+  rest of an object; `cpuid` joined its allowlist.
 
 ### 3.12 Traps
 
@@ -782,10 +821,9 @@ table in the first slice.
   never applies AAPCS64 even-register rounding.
 - SysV `va_start`/`va_arg` lowering (Section 3.3), built from existing forms.
 - Legalization: explicit FMA becomes an `fma`/`fmaf` helper call.
-- Refusals on x86-64: `f128`, vectors, AES, TLS, operand-carrying `asm`
-  (until M4), global register variables, `asm goto`, more than two integer or
-  two SSE results (E4013), and a record of at most 16 bytes without a `sysv`
-  mark.
+- Refusals on x86-64: `f128`, vectors, AES, global register variables,
+  `asm goto`, more than two integer or two SSE results (E4013), and a record
+  of at most 16 bytes without a `sysv` mark.
 
 ### 4.12 Front end and driver changes
 
@@ -1120,6 +1158,18 @@ object; receipts under `tests/contracts/` and `.evidence/ladder/`.
 compiles on x86-64, runs bit-exact against GCC 14 under QEMU and agrees with
 GCC 14 and Clang 19 at each call boundary.
 
+### M5b: TLS and inline assembly with operands
+
+| Change | Files | Lines |
+|---|---|---|
+| TLS: the model of GCC in the front end, the four sequences, the writer of the Darwin variable | `crates/evocc-types/src/tls.rs`, `crates/evocc-lower/src/tls.rs`, `crates/evocc-mir/src/lower/tls.rs`, `crates/evocc-mir/src/emit/tls.rs`, driver | 300 |
+| Assembly: the x86-64 vocabulary of EvoIR, the map of the constraint letters, the clobbers, the renderer | `crates/evocc-evoir/src/assembly*.rs`, `crates/evocc-lower/src/assembly*.rs`, `isa/x86_64/{assembly.rs,emit/assembly.rs}` | 850 |
+
+**Exit:** on x86-64 Linux every TLS form that AArch64 Linux admits compiles and
+runs as GCC 14 runs it in a static executable, a PIE and a shared object; on
+Darwin the same forms run as Apple clang runs them; inline assembly with
+operands in the subset compiles and runs as GCC 14 runs it.
+
 ### Totals and work split
 
 About 9,600 production and tooling lines (M0 830, M1 3,400, M2 2,300, M3
@@ -1134,14 +1184,13 @@ interfaces first. Tests belong to the slice that owns the code under test.
 
 - The x86-64 kernel (a separately declared stretch, as `TODO.md` states).
 - `_Float128` on x86-64 (later: the AArch64 Linux helper path applies).
-- TLS (later: about 300 lines).
 - SSE3 and later, AVX, AVX-512, BMI, POPCNT and LZCNT; x86 intrinsics and
   GNU vectors.
 - Every optional selection, allocation and frame variant; a tied-operand
   allocator; LEA and memory-operand selection.
 - Darwin x86-64 and 32-bit x86.
 - The proof-required path and Lean checkers for x86-64 (Section 8).
-- `asm goto` and constraint letters outside the M4 subset.
+- `asm goto` and constraint letters outside the M5b subset.
 
 ## 7. Risks
 
