@@ -122,4 +122,36 @@ theorem byte_test_flags (σ : Subst Γ) :
 
 #print axioms byte_test_flags
 
+/-! A closed subterm. `(_Bool)(short)32766` is a compare of two 16-bit constants in the source, and the
+selection compares the 32-bit registers that hold them. In a sum with a variable the two compares
+have different shapes, and only the third attempt of `checkTerm` folds them. -/
+
+private def closedBit (width : Nat) (value : Nat) : Term Γ 32 :=
+  .cast .zext 32 (.cmp .ne (.const width (BitVec.ofNat width value)) (.const width 0))
+
+example : (checkTerm (.bin .add (closedBit 16 32766) x) (.bin .add (closedBit 32 32766) x)).isSome = true := by
+  decide
+example : (checkTerm (.bin .add (closedBit 16 0) x) (.bin .add (closedBit 32 0) x)).isSome = true := by
+  decide
+-- The folded values must agree: the compare of zero is 0 and the compare of 32766 is 1.
+example : (checkTerm (.bin .add (closedBit 16 32766) x) (.bin .add (closedBit 32 0) x)).isNone = true := by
+  decide
+example : (checkTerm (.bin .add (closedBit 16 0) x) (.bin .add (closedBit 32 32766) x)).isNone = true := by
+  decide
+
+-- The selection compares the zero extension of the low 16 bits of `sxtb`, and EvoIR compares the 16-bit
+-- sign extension of the byte. Both lift to the compare of the byte, and the second attempt of
+-- `checkTerm` lifts only once.
+private def signedHalf : Term Γ 32 := .cast .zext 32 (.cast .trunc 16 (.cast .sext 32 low8))
+
+example : (checkTerm (.cmp .eq (.cast .sext 16 low8) (.const 16 0))
+    (.cmp .eq signedHalf (.const 32 0))).isSome = true := by decide
+example : (checkTerm (.cmp .ne (.cast .sext 16 low8) (.const 16 0))
+    (.cmp .ne signedHalf (.const 32 0))).isSome = true := by decide
+example : (checkTerm (.cmp .eq (.cast .sext 16 low8) (.const 16 0))
+    (.cmp .ne signedHalf (.const 32 0))).isNone = true := by decide
+-- Byte 255 is 255 as a zero extension and 0xffff as the half of its sign extension.
+example : (checkTerm (.cmp .eq (.cast .zext 16 low8) (.const 16 255))
+    (.cmp .eq signedHalf (.const 32 255))).isNone = true := by decide
+
 end EvoIR.Core.Symbolic.MachineSelection.NarrowTests
