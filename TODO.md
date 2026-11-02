@@ -1154,6 +1154,8 @@ Reopening any of them needs a new owner decision after the N03 slices land.
 
   - [x] **R04e — Run the corpus on x86-64** — `DONE`, P1; `c1ca834f`, `95529fc5`, `34d36c5e`, `73dcbaff`, `88da6e25`, `e7f3d22f`, `e3de9c72`, `e239bfd4`, `4f5d39c5`, `a033af68`, `ae5b5189`, `c5bce04c`, `1734e863`, `6b10af06`, `e5cc2efa`, `c9706cb3`.
 
+  - [x] **R04f — `long double` values and complex arithmetic on x86-64** — `DONE`, P1; `51cdbdd0`, `12873cdc`, `916ae36e`, `6acce870`, `a219b634`, `0ebbcb24`, `e1cdbbfc`, `c1ba8091`, `c0b5ea00`, `39f679df`, `e6834e2b`, `c891dd20`, `2b5c4cd1`, `5bdb02c5`, `604cb400`, `ffe04a0d`, `9c821ede`, `86ad1ac2`, `1cd684cb`.
+
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
   reproducibility and proof boundaries against the roadmap. Give each missing
