@@ -215,6 +215,7 @@ fn an_encoding_that_the_hardware_refuses_is_not_computed() {
         for function in ["add", "less"] {
             let error = run(function, &[f80(pattern), f80(ONE)]).unwrap_err();
             assert_eq!(error.code(), "E3007", "{function} {pattern:x}");
+            assert_eq!(error.message(), "x87-operand-not-computed");
         }
         assert!(run("narrow", &[f80(pattern)]).is_err());
         // Moving the bits is no computation.

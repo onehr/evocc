@@ -191,6 +191,7 @@ impl InterpreterError {
             Self::UnsupportedBitWidth { .. } => "not-executed: wide-integer".to_owned(),
             Self::FrameAddressUnavailable { .. } => "not-executed: frame-address".to_owned(),
             Self::ComplexHelperUnavailable { .. } => "not-executed: complex-arithmetic".to_owned(),
+            Self::NonCanonicalOperand { .. } => "x87-operand-not-computed".to_owned(),
             _ => self.to_string(),
         }
     }
