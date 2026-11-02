@@ -3,8 +3,9 @@ import EvoIR.Core.FlowTree
 /-! The dispatch of a `switch` (C11 6.8.4.2). The machine runs the statements of the body from
 the first `case` label whose constant, converted to the promoted type of the selector, equals
 the selector; else from the `default` label; else it runs none. A `break` leaves the `switch`.
-The symbolic form is a chain of equality tests on the selector word, in label order, and its
-leaves are the statements from the chosen label on. -/
+The symbolic form is a chain of tests on the selector word, in label order: an equality test
+for a `case` label, and one range test for a run of stacked labels with consecutive constants,
+as the lowering joins them. Its leaves are the statements from the chosen label on. -/
 namespace EvoIR.Core.Source
 
 theorem promoted_cast (v : Value) : v.cast v.type.promoted = v := value_cast_self v
@@ -31,6 +32,63 @@ theorem switch_end_step (p : Program) (locals : Locals) (k : List Frame) (fid : 
     (flow : Flow) :
     Step p ⟨.flow flow, locals, .switchEnd :: k, fid⟩ ⟨.flow flow.leaveSwitch, locals, k, fid⟩ := by
   cases flow <;> rfl
+
+/-- The constant of a `case` label, converted to `type`. -/
+def caseBits (type t : IntType) (bits : Nat) : BitVec type.width :=
+  ((Value.ofNat t bits).cast type).bits
+
+/-- The labels after `last` that continue a run of stacked `case` labels with consecutive
+constants, once converted to `type`: how many they are, and the last constant. The lowering joins
+such a run into one range test. -/
+def caseRun (type : IntType) (position : Nat) (last : BitVec type.width) :
+    List SwitchLabel → Nat × BitVec type.width
+  | ⟨.case t bits, p⟩ :: rest =>
+    if p = position ∧ (Value.mk type (caseBits type t bits)).number = (Value.mk type last).number + 1 then
+      ((caseRun type position (caseBits type t bits) rest).1 + 1,
+        (caseRun type position (caseBits type t bits) rest).2)
+    else (0, last)
+  | _ => (0, last)
+
+private theorem bits_eq_iff_number (type : IntType) (x y : BitVec type.width) :
+    (x == y) = true ↔ (Value.mk type x).number = (Value.mk type y).number := by
+  cases signed : type.signed <;>
+    simp [Value.number, signed, BitVec.toInt_inj, Int.natCast_inj, BitVec.toNat_inj, beq_iff_eq]
+
+theorem case_matches_number (t : IntType) (bits : Nat) (v : Value) :
+    (Label.case t bits).matches v = true ↔
+      v.number = (Value.mk v.type (caseBits v.type t bits)).number :=
+  bits_eq_iff_number v.type v.bits _
+
+theorem case_run_spec (type : IntType) (position : Nat) (v : Value) (typed : v.type = type) :
+    ∀ (labels : List SwitchLabel) (last : BitVec type.width),
+      (Value.mk type (caseRun type position last labels).2).number =
+        (Value.mk type last).number + (caseRun type position last labels).1 ∧
+      (∀ l ∈ labels.take (caseRun type position last labels).1, l.position = position) ∧
+      ((labels.take (caseRun type position last labels).1).any (·.label.matches v) = true ↔
+        (Value.mk type last).number < v.number ∧
+          v.number ≤ (Value.mk type (caseRun type position last labels).2).number) := by
+  subst typed
+  intro labels
+  induction labels with
+  | nil => intro last; simp [caseRun]
+  | cons l rest ih =>
+    intro last
+    obtain ⟨label, p⟩ := l
+    cases label with
+    | «default» => simp [caseRun]
+    | «case» t bits =>
+      by_cases step : p = position ∧
+          (Value.mk v.type (caseBits v.type t bits)).number = (Value.mk v.type last).number + 1
+      · obtain ⟨count, positions, matched⟩ := ih (caseBits v.type t bits)
+        have head := case_matches_number t bits v
+        simp only [caseRun]
+        rw [if_pos step]
+        simp only [List.take_succ_cons, List.any_cons, Bool.or_eq_true, List.mem_cons,
+          forall_eq_or_imp]
+        refine ⟨by omega, ⟨step.1, positions⟩, ?_⟩
+        rw [head, matched]
+        omega
+      · simp [caseRun, step]
 
 end EvoIR.Core.Source
 
@@ -72,12 +130,31 @@ def caseCondition {Γ : Var → Nat} (type : Source.IntType) (term : Term Γ typ
     (labelType : Source.IntType) (bits : Nat) : Term Γ 1 :=
   .cmp .eq term (.const type.width ((Source.Value.ofNat labelType bits).cast type).bits)
 
-/-- The tests of the `case` labels in order, each with the position that it selects. -/
-def caseTests {Γ : Var → Nat} (word : CWord Γ) : List Source.SwitchLabel → List (Term Γ 1 × Nat)
-  | [] => []
-  | ⟨.case t bits, position⟩ :: rest =>
-    (caseCondition word.type word.term t bits, position) :: caseTests word rest
-  | ⟨.default, _⟩ :: rest => caseTests word rest
+/-- The test that a run of `case` labels selects the word: the lowering joins stacked labels
+with consecutive constants into one range test (`first <= word && word <= last`). -/
+def rangeCondition {Γ : Var → Nat} (type : Source.IntType) (term : Term Γ type.width)
+    (first last : BitVec type.width) : Term Γ 1 :=
+  .bin .and (Comparison.predicate type.signed .le (.const type.width first) term)
+    (Comparison.predicate type.signed .le term (.const type.width last))
+
+/-- The tests of the `case` labels in order, each with the position that it selects. A run of
+stacked labels with consecutive constants is one range test. The fuel is the number of labels. -/
+def caseTestsFuel {Γ : Var → Nat} (word : CWord Γ) :
+    Nat → List Source.SwitchLabel → List (Term Γ 1 × Nat)
+  | 0, _ => []
+  | _ + 1, [] => []
+  | fuel + 1, ⟨.default, _⟩ :: rest => caseTestsFuel word fuel rest
+  | fuel + 1, ⟨.case t bits, position⟩ :: rest =>
+    ((if (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1 = 0 then
+        caseCondition word.type word.term t bits
+      else rangeCondition word.type word.term (Source.caseBits word.type t bits)
+        (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).2), position) ::
+      caseTestsFuel word fuel
+        (rest.drop (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1)
+
+def caseTests {Γ : Var → Nat} (word : CWord Γ) (labels : List Source.SwitchLabel) :
+    List (Term Γ 1 × Nat) :=
+  caseTestsFuel word labels.length labels
 
 /-- The position of the first `default` label, else the end of the body. -/
 def defaultPosition (labels : List Source.SwitchLabel) (length : Nat) : Nat :=
@@ -104,28 +181,109 @@ theorem case_condition_sound {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ
   simp [caseCondition, denoteTerm, denoteOp, Source.Label.matches, CWord.denote, key]
   rfl
 
-theorem chain_start_cases {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ)
-    (labels : List Source.SwitchLabel) (fallback : Nat) :
-    chainStart σ (caseTests word labels) fallback =
-      match labels.find? (·.label.matches (word.denote σ)) with
-      | some l => l.position
-      | none => fallback := by
-  induction labels with
-  | nil => simp [caseTests, chainStart]
-  | cons l rest ih =>
-    obtain ⟨label, position⟩ := l
-    cases label with
-    | «case» t bits =>
-      simp only [caseTests, chain_start_cons, case_condition_sound, List.find?_cons]
-      cases (Source.Label.case t bits).matches (word.denote σ) <;> simp [ih]
-    | «default» =>
-      simp [caseTests, Source.Label.matches, ih]
+theorem range_condition_sound {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ)
+    (first last : BitVec word.type.width) :
+    ((denoteTerm σ (rangeCondition word.type word.term first last)).toNat != 0) =
+      decide ((Source.Value.mk word.type first).number ≤ (word.denote σ).number ∧
+        (word.denote σ).number ≤ (Source.Value.mk word.type last).number) := by
+  have low := comparison_predicate_sound σ .le word.type (.const word.type.width first) word.term
+  have high := comparison_predicate_sound σ .le word.type word.term (.const word.type.width last)
+  have key (b : Bool) : (b.toNat != 0) = b := by cases b <;> rfl
+  simp [rangeCondition, denoteTerm, denoteOp, low, high, Comparison.math, CWord.denote,
+    BitVec.ofBool_and_ofBool, key]
+  rfl
+
+private theorem range_iff (a n g c : Int) (hg : g = a + c) (hc : 0 ≤ c) (M R : Prop)
+    (hM : M ↔ n = a) (hR : R ↔ a < n ∧ n ≤ g) : (a ≤ n ∧ n ≤ g) ↔ (M ∨ R) := by
+  rw [hM, hR]
+  omega
+
+private theorem find_position_split (M : Source.SwitchLabel → Bool) (position fallback : Nat)
+    (tail : List Source.SwitchLabel) :
+    ∀ run : List Source.SwitchLabel, (∀ l ∈ run, l.position = position) →
+      (match (run ++ tail).find? M with | some l => l.position | none => fallback) =
+        if run.any M = true then position else
+          match tail.find? M with | some l => l.position | none => fallback := by
+  intro run
+  induction run with
+  | nil => intro _; simp
+  | cons x xs ih =>
+    intro positions
+    have head : x.position = position := positions x (by simp)
+    have rest := ih (fun l member => positions l (List.mem_cons_of_mem x member))
+    cases hx : M x
+    · simpa [List.find?_cons, List.any_cons, hx] using rest
+    · simp [List.find?_cons, List.any_cons, hx, head]
+
+private theorem combine (c H R : Prop) [Decidable c] [Decidable H] [Decidable R] (P T : Nat)
+    (h : c ↔ H ∨ R) : (if c then P else T) = (if H then P else if R then P else T) := by
+  by_cases hH : H
+  · simp [hH, h.mpr (Or.inl hH)]
+  · by_cases hR : R
+    · simp [hH, hR, h.mpr (Or.inr hR)]
+    · have : ¬ c := fun hc => (h.mp hc).elim hH hR
+      simp [this, hH, hR]
+
+theorem chain_start_cases {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ) (fallback : Nat) :
+    ∀ (fuel : Nat) (labels : List Source.SwitchLabel), labels.length ≤ fuel →
+      chainStart σ (caseTestsFuel word fuel labels) fallback =
+        match labels.find? (·.label.matches (word.denote σ)) with
+        | some l => l.position
+        | none => fallback := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro labels bound
+    cases labels with
+    | nil => simp [caseTestsFuel, chainStart]
+    | cons _ _ => simp at bound
+  | succ fuel ih =>
+    intro labels bound
+    cases labels with
+    | nil => simp [caseTestsFuel, chainStart]
+    | cons l rest =>
+      obtain ⟨label, position⟩ := l
+      have restBound : rest.length ≤ fuel := by simpa using bound
+      cases label with
+      | «default» =>
+        simp [caseTestsFuel, Source.Label.matches, ih rest restBound]
+      | «case» t bits =>
+        obtain ⟨count, positions, matched⟩ := Source.case_run_spec word.type position
+          (word.denote σ) rfl rest (Source.caseBits word.type t bits)
+        have headIff := Source.case_matches_number t bits (word.denote σ)
+        have tail := ih (rest.drop (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1)
+          (by simp only [List.length_drop]; omega)
+        have split := find_position_split (fun l => l.label.matches (word.denote σ)) position fallback
+          (rest.drop (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1)
+          (rest.take (Source.caseRun word.type position (Source.caseBits word.type t bits) rest).1)
+          positions
+        rw [List.take_append_drop] at split
+        simp only [caseTestsFuel]
+        rw [chain_start_cons, tail]
+        generalize Source.caseRun word.type position (Source.caseBits word.type t bits) rest = run
+          at count positions matched tail split ⊢
+        have condIff : ((denoteTerm σ (if run.1 = 0 then caseCondition word.type word.term t bits
+              else rangeCondition word.type word.term (Source.caseBits word.type t bits) run.2)).toNat
+                != 0) = true ↔
+            ((Source.Label.case t bits).matches (word.denote σ) = true ∨
+              (rest.take run.1).any (·.label.matches (word.denote σ)) = true) := by
+          by_cases single : run.1 = 0
+          · simp [single, case_condition_sound]
+          · simp only [single, ↓reduceIte, range_condition_sound, decide_eq_true_eq]
+            exact range_iff _ _ (Source.Value.mk word.type run.2).number run.1 count
+              (Int.natCast_nonneg _) _ _ headIff matched
+        rw [List.find?_cons]
+        rw [combine _ _ _ _ _ condIff]
+        cases hH : (Source.Label.case t bits).matches (word.denote σ)
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          exact split.symm
+        · simp
 
 theorem chain_start_value {Γ : Var → Nat} (σ : Subst Γ) (word : CWord Γ)
     (labels : List Source.SwitchLabel) (length : Nat) :
     chainStart σ (caseTests word labels) (defaultPosition labels length) =
       Source.switchStart labels (word.denote σ) length := by
-  rw [chain_start_cases]
+  rw [caseTests, chain_start_cases σ word _ labels.length labels (Nat.le_refl _)]
   rfl
 
 /-- A chain of decisions that ends in the leaf of the position chosen. -/

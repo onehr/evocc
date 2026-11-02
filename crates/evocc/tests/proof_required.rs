@@ -547,6 +547,18 @@ fn a_switch_may_match_no_case_and_have_no_default() {
     );
 }
 
+/// The lowering joins stacked `case` labels with consecutive constants into one range test
+/// (`1 <= x && x <= 3`). The checker builds the same test, also for negative and unsigned
+/// constants. Labels that are descending, apart, split by `default` or at the ends of the type are
+/// not joined.
+#[test]
+fn stacked_case_labels_with_consecutive_constants_are_one_range() {
+    accept_text(
+        "int run3(int x)\n{\n    int r = 0;\n    switch (x) {\n    case 1:\n    case 2:\n    case 3:\n        r = 6;\n        break;\n    case 4:\n    default:\n    case 5:\n        r = 9;\n    }\n    return r;\n}\nint neg(int x)\n{\n    int r = 0;\n    switch (x) {\n    case -2:\n    case -1:\n    case 0:\n        r = 1;\n        break;\n    case 7:\n        r = 2;\n    }\n    return r;\n}\nunsigned wrap(unsigned x)\n{\n    unsigned r = 0;\n    switch (x) {\n    case -2:\n    case -1:\n        r = 1;\n        break;\n    case 0:\n        r = 2;\n    }\n    return r;\n}\nint apart(int x)\n{\n    int r = 0;\n    switch (x) {\n    case 3:\n    case 2:\n    case 1:\n        r = 1;\n        break;\n    case 10:\n    case 12:\n        r = 2;\n        break;\n    case 2147483647:\n    case -2147483647 - 1:\n        r = 3;\n    }\n    return r;\n}\nlong wide(long x)\n{\n    long r = 0;\n    switch (x) {\n    case 4294967295L:\n    case 4294967296L:\n    case 4294967297L:\n        r = 1;\n    }\n    return r;\n}\n",
+        &["run3", "neg", "wrap", "apart", "wide"],
+    );
+}
+
 /// `break` leaves the `switch` from inside an `if`, and the `if` that does not break falls
 /// through to the next label.
 #[test]
