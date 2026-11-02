@@ -275,8 +275,8 @@ to 8. Every procedure uses existing EvoMIR forms (`ldr.w`, `cmp #imm`,
   initializer writes the 10 bytes and six zero bytes, as GCC does.
 - **Emission.** No value stays on the x87 stack between two forms. A form
   moves its operands to the 64 bytes below `%rsp`, runs the x87 instruction and
-  moves the result back. It uses `%r10`, `%xmm14` and those bytes, and no call
-  comes between. The stack is empty before and after every form, except
+  moves the result back. It uses `%r10` and those bytes, and no call comes
+  between. The stack is empty before and after every form, except
   between a call that returns an `f80` and the two pops that follow it, and
   between the push of a result and `ret`. A volatile `f80` access is one `fldt`
   or one `fstpt`. A plain access is `movq` and `pinsrw`, or `movq`, `pextrw`

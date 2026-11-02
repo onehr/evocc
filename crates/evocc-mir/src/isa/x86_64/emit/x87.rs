@@ -4,8 +4,8 @@
 //! returns an `f80` leaves it in `%st(0)` and `%st(1)` and a function pushes
 //! its result there before it returns. A form moves its operands to the 64
 //! bytes below `%rsp` (no call and no push comes between), runs the x87
-//! instruction and moves the result back. It uses `%r10`, `%xmm14` and those
-//! bytes, nothing else. Only instructions of the x86-64 baseline appear: no
+//! instruction and moves the result back. It uses `%r10` and those bytes,
+//! nothing else. Only instructions of the x86-64 baseline appear: no
 //! `fisttp`, which is SSE3.
 
 use evocc_evoir::FloatingOp;
