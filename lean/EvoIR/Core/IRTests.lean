@@ -17,6 +17,13 @@ private def increment := functionText
 private def loop := functionText
   "br ^loop(%v0)\n^loop(%v1: bits<32>):\n%v2 = const.bits<32> 0\n%v3 = icmp.ne %v1, %v2\ncond_br %v3, ^next(%v1), ^exit(%v1)\n^next(%v4: bits<32>):\n%v5 = const.bits<32> 1\n%v6 = sub.bits<32> %v4, %v5\nbr ^loop(%v6)\n^exit(%v7: bits<32>):\nret %v7"
 
+/-- A value cut to a narrow width, carried by a block parameter and widened again. -/
+private def narrowEight := functionText
+  "%v1 = trunc.bits<8> %v0\nbr ^next(%v1)\n^next(%v2: bits<8>):\n%v3 = zext.bits<32> %v2\nret %v3"
+private def narrowSixteen := narrowEight.replace "bits<8>" "bits<16>"
+private def largestByte := functionText
+  "%v1 = const.bits<8> 255\n%v2 = zext.bits<32> %v1\nret %v2"
+
 private def runText (text : String) (args : List Value) (fuel : Nat := 1000) :
     Except String (Option (Except Source.Fault (List Value))) := do
   let p ← Reader.readProgram text
@@ -28,7 +35,8 @@ private def runText (text : String) (args : List Value) (fuel : Nat := 1000) :
 def irSelfTest : IO UInt32 := do
   let mut failures := 0
   let positive := [increment, loop, functionText "ret %v0",
-    functionText "%v1 = uninitialized.bits<32>\nbr ^exit(%v0, %v1)\n^exit(%v2: bits<32>, %v3: bits<32>):\nret %v2"]
+    functionText "%v1 = uninitialized.bits<32>\nbr ^exit(%v0, %v1)\n^exit(%v2: bits<32>, %v3: bits<32>):\nret %v2",
+    narrowEight, narrowSixteen, largestByte]
   for text in positive do
     if (Reader.readProgram text).toOption.isNone then
       IO.eprintln s!"core IR positive refused: {reprStr (Reader.readProgram text)}"
@@ -53,7 +61,12 @@ def irSelfTest : IO UInt32 := do
     increment.replace "may_unwind=false }" "may_unwind=false, extra=false }",
     increment ++ "garbage\n",
     functionText "%v1 = sext.bits<32> %v0\nret %v1",
-    functionText "(%v1) = call @external(%v0)\nret %v1"]
+    functionText "(%v1) = call @external(%v0)\nret %v1",
+    narrowEight.replace "bits<8>" "bits<7>",
+    narrowEight.replace "bits<8>" "bits<24>",
+    narrowEight.replace "bits<8>" "bits<2>",
+    largestByte.replace "255" "256",
+    (largestByte.replace "bits<8>" "bits<16>").replace "255" "65536"]
   for text in negative do
     if (Reader.readProgram text).toOption.isSome then
       IO.eprintln s!"core IR malformed input accepted: {text}"
@@ -92,6 +105,9 @@ def irSelfTest : IO UInt32 := do
     (loop, [bits 8], some (.ok [bits 0])),
     (functionText "br ^entry(%v0)", [bits 1], none),
     (positive[3]!, [bits 7], some (.ok [bits 7])),
+    (narrowEight, [bits 0x1234], some (.ok [bits 0x34])),
+    (narrowSixteen, [bits 0x12345], some (.ok [bits 0x2345])),
+    (largestByte, [bits 0], some (.ok [bits 255])),
     (functionText "%v1 = uninitialized.bits<32>\nret %v1", [bits 1],
       some (.error (.diagnostic 3001))),
     (functionText "%v1 = const.bits<32> 0\n%v2 = udiv.bits<32> %v0, %v1\nret %v2",
