@@ -4,6 +4,15 @@ use evocc_types::floating::{FiniteOp, FloatBits, FpResult, FpStatus};
 use evocc_types::FloatKind;
 use std::cmp::Ordering;
 
+/// An x87 operand outside the canonical encodings has no value in the
+/// model, which follows the hardware (EvoIR 3.13.7).
+fn non_canonical(span: SourceSpan) -> InterpreterError {
+    InterpreterError::UnsupportedExpression {
+        feature: "non-canonical x87 operand",
+        span,
+    }
+}
+
 /// The fixed-environment admission of a baseline operation; a strict one
 /// needs none.
 pub(super) fn admit_environment(
@@ -21,6 +30,16 @@ fn admit(world: &WorldState, strict: bool, span: SourceSpan) -> Result<(), Inter
             .map_err(|error| InterpreterError::Memory { span, error })?;
     }
     Ok(())
+}
+
+/// An x87 value moves the first ten bytes of its 16-byte object (EvoIR
+/// 3.13.7).
+pub(super) fn access(kind: FloatKind, layout: AccessLayout) -> AccessLayout {
+    if kind == FloatKind::X87 {
+        AccessLayout::new(10, layout.align_bytes)
+    } else {
+        layout
+    }
 }
 
 pub(super) fn builtin(
@@ -197,6 +216,11 @@ pub(super) fn binary(
     admit(world, strict, span)?;
     let kind = if [left, right]
         .iter()
+        .any(|v| matches!(v, CValue::Floating(v) if v.kind() == FloatKind::X87))
+    {
+        FloatKind::X87
+    } else if [left, right]
+        .iter()
         .any(|v| matches!(v, CValue::Floating(v) if v.kind() == FloatKind::F128))
     {
         FloatKind::F128
@@ -221,12 +245,12 @@ pub(super) fn binary(
         if strict {
             let result = a
                 .target_binary_round(b, op, world.fp_environment().rounding)
-                .expect("binary32/64 operands");
+                .ok_or(non_canonical(span))?;
             *world = world.with_fp_environment(world.fp_environment().raised(result.status));
             return Ok(CValue::Floating(result.value));
         }
         return Ok(CValue::Floating(
-            a.target_binary(b, op).expect("binary32/64 operands"),
+            a.target_binary(b, op).ok_or(non_canonical(span))?,
         ));
     }
     let FpResult {
@@ -234,7 +258,7 @@ pub(super) fn binary(
         status,
     } = if strict {
         a.target_compare(b, !matches!(op, BinaryOp::Eq | BinaryOp::Ne))
-            .expect("binary32/64 operands")
+            .ok_or(non_canonical(span))?
     } else {
         FpResult {
             value: a.compare(b),

@@ -369,8 +369,11 @@ impl<'a> FunctionLowerer<'a> {
         integer: CIntegerType,
         volatile: bool,
         state: &mut State,
-        layout: AccessLayout,
+        mut layout: AccessLayout,
     ) -> Result<ExprValue, LowerError> {
+        if result_ty == EvoIRType::F80 {
+            layout.size_bytes = 10;
+        }
         let mem_in = self.token(state, EnvKey::Memory)?.value;
         let guarded = self.fresh_value(EvoIRType::Mem(Region::All));
         self.emit(
@@ -424,10 +427,14 @@ impl<'a> FunctionLowerer<'a> {
         &mut self,
         address: Value,
         value: ExprValue,
-        layout: AccessLayout,
+        mut layout: AccessLayout,
         volatile: bool,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
+        // An `f80` moves the first ten bytes of its 16-byte object.
+        if value.value.ty == EvoIRType::F80 {
+            layout.size_bytes = 10;
+        }
         let mem_in = self.token(state, EnvKey::Memory)?.value;
         let guarded = self.fresh_value(EvoIRType::Mem(Region::All));
         self.emit(

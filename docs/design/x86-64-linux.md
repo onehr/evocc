@@ -41,8 +41,8 @@ an implementation, not an ABI oracle and not a performance plan.
 | D4 | A flags consumer maps its EvoMIR condition by the **family of its producer**: subtraction, addition or logical. Unknown pairs fail closed. | 4.6 |
 | D5 | SysV classification lives in lowering, next to the AAPCS64 classifier. The generic layer gets two extensions: ABI register banks become ordered lists, and an argument-placement marker sends a piece or a record to the stack while registers remain. | 4.7 |
 | D6 | The C front end computes the SysV eightbyte classes of a record and writes them into the `byval`/`sret` mark, as it writes `hfa=` today. This is an EvoIR grammar change. | 4.12 |
-| D7 | `long double` is the x87 80-bit format in 16 bytes. The first slice admits it as **storage only** and refuses every value operation with a new named front-end diagnostic. | 3.4 |
-| D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read. | 3.6, 3.7 |
+| D7 | `long double` is the x87 80-bit format in 16 bytes. EvoIR has the scalar type `f80`. An `f80` lives in an XMM register, and each x87 form runs on the x87 stack through scratch below `%rsp`. | 3.4 |
+| D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read and the scratch of an x87 form. | 3.6, 3.7 |
 | D9 | Operand-carrying inline assembly is refused until M4 adds the subset that SQLite needs. TLS, `_Float128`, vectors, AES and every optional selection, allocation and frame variant are refused on x86-64 in R04. | 3.8, 3.11 |
 | D10 | A trap is `ud1l CODE(%eax), %eax`. It keeps the diagnostic number in the instruction, as `brk #imm16` does, and raises SIGILL (exit 132). | 3.12 |
 | D11 | The proof-required path refuses x86-64 explicitly with exit 6, before any export. The Lean checkers stay AArch64-only. | 8 |
@@ -183,8 +183,12 @@ piece goes to the stack when its bank is empty.
 **Classification.** A scalar integer or pointer is INTEGER. `float` and
 `double` are SSE. `__int128` is two INTEGER eightbytes. A record of more than 16
 bytes, or with an unaligned field, is MEMORY. Otherwise each eightbyte of the
-record gets the merge of its fields' classes: INTEGER wins over SSE, and a
-`long double` or `_Complex long double` member makes the record MEMORY. Arrays
+record gets the merge of its fields' classes: INTEGER wins over SSE. A
+`long double` is X87 then X87UP, and a record of exactly those two classes is
+`x87`: memory as an argument, `%st(0)` as a result. A bare `_Complex long
+double` is `cx87`: memory as an argument, `%st(0)` and `%st(1)` as a result. An
+X87 class that meets another class, and a record that holds a `_Complex long
+double`, are MEMORY. Arrays
 classify element by element; unions overlay their members; bit-fields use their
 declared type; GNU empty records are ignored. **Measured (M3):** GCC 14 ignores
 an unnamed zero-width bit-field in a struct, and in a union it makes the first
@@ -263,33 +267,63 @@ to 8. Every procedure uses existing EvoMIR forms (`ldr.w`, `cmp #imm`,
 
 ### 3.4 `long double`
 
-Decision: **storage only in the first slice; refuse every value operation.**
+`long double` is an x87 value of the EvoIR type `f80`.
 
-- Admitted: declarations, `sizeof`/`_Alignof`, pointers, record and union
-  members, zero initialization, and byte copies (`memcpy`, record assignment).
-- Refused with a new front-end code (the next free `E29xx` in the diagnostic
-  authority table of `spec/evoir.md` Section 6.3, named
-  `x87-long-double-value-unsupported`): arithmetic, comparison, conversion, a
-  nonzero constant or static initializer, a call argument, a return value and
-  `va_arg` of `long double` or `_Complex long double`.
-- Why not `F128`: a constant folded as binary128 would store wrong bytes in a
-  global, and glibc would read them as x87 data. That is silent wrong code.
-- Why not now: x87 values need a new EvoIR scalar format with interpreter
-  semantics (`rustc_apfloat` has `X87DoubleExtended`), x87 stack code in
-  emission, MEMORY passing and `%st(0)` returns. That is a separate milestone
-  (Section 6, "Later").
-- Corpus impact, checked on the pinned sources: SQLite 3.53.4 has no `long
-  double` and no `LONGDOUBLE_TYPE` in `src/`; in its default configuration
-  Lua 5.5.1 uses `long double` only as an alignment member (`luaconf.h:734`,
-  `LUAI_MAXALIGN`); zlib 1.3.2 and cJSON 1.7.19 use none. The c-testsuite
-  count is measured at M4 start.
-- **Measured (M4):** one program of c-testsuite needs a `long double` value
-  (`00204`, E2970); the other 219 run as the suite expects. cJSON names no
-  `long double`, but `<float.h>` of GCC 14 defines `DBL_EPSILON`, `DBL_MAX`,
-  `DBL_MIN` and `DBL_TRUE_MIN` as `((double)2.22e-16L)`. The refusal met that
-  literal in three units of cJSON. The cast of an x87 literal to `float` or
-  `double` is now a literal of the target type, rounded first to the x87
-  format and then to the target. Every other use of an x87 value stays E2970.
+- **Representation.** An `f80` is 80 bits. A scalar access moves the first 10
+  bytes of its 16-byte object. In EvoMIR it is a 128-bit value in an XMM
+  register: bits 0 to 79 hold the value, and the upper bits are zero. A static
+  initializer writes the 10 bytes and six zero bytes, as GCC does.
+- **Emission.** No value stays on the x87 stack between two forms. A form
+  moves its operands to the 64 bytes below `%rsp`, runs the x87 instruction and
+  moves the result back. It uses `%r10`, `%xmm14` and those bytes, and no call
+  comes between. The stack is empty before and after every form, except
+  between a call that returns an `f80` and the two pops that follow it, and
+  between the push of a result and `ret`. A volatile `f80` access is one `fldt`
+  or one `fstpt`. A plain access moves 8 and 2 bytes through `%r10` and keeps
+  every bit, also of a signaling NaN.
+- **Instructions.** `fldt fstpt fstp fldz faddp fsubrp fmulp fdivrp fucomip
+  fcomip fildl fildq fistpl fistpq flds fldl fstps fstpl fadds fnstcw fldcw`
+  and, for the sign and the bit moves, `pextrw` and `pinsrw`. There is no
+  `fisttp`, which is SSE3. A conversion to an integer truncates by setting the
+  rounding of the control word to zero around `fistp`.
+- **Environment.** A fixed form requires the control word `(CW & 0xf3f) ==
+  0x33f`: extended precision, round to nearest, every exception masked. The
+  strict check ignores the rounding bits. `fesetround` sets the rounding of
+  both the control word and MXCSR, and `fetestexcept` reads both.
+- **Model.** The x87 picks the NaN by its significand and not by its position.
+  A quiet NaN beats a signaling one, the larger significand beats the smaller,
+  and the positive NaN wins a tie. Invalid arithmetic gives `0xffffc000000000000000`.
+  Tininess is detected after rounding. `rustc_apfloat` misses the underflow of
+  a result in the boundary interval and drops the overflow flag under a
+  directed rounding mode; the model repairs both. An encoding that the
+  hardware refuses (an unnormal, a pseudo-denormal, a pseudo-infinity and a
+  pseudo-NaN) has no value in the model, and an interpreter stops with `E3007`.
+  QEMU and Rosetta agree with the model on 438 of 440 rows of the probe;
+  Rosetta differs in the denormal-operand flag only.
+- **Calls.** A `long double` argument is in memory, 16-byte aligned, and takes
+  no register of either bank. A result is in `%st(0)`. A `_Complex long double`
+  argument is in memory and its result is in `%st(0)` and `%st(1)`. `%al`
+  counts only the arguments in SSE registers. A `va_arg` of `long double`
+  reads the overflow area, aligned to 16, and advances by 16. A conversion of
+  a 128-bit integer calls `__floattixf`, `__floatuntixf`, `__fixxfti` or
+  `__fixunsxfti`.
+- **Complex arithmetic.** A product or a quotient of `_Complex float`,
+  `_Complex double` or `_Complex long double` calls the libgcc helper
+  `__mulsc3`, `__muldc3`, `__mulxc3`, `__divsc3`, `__divdc3` or `__divxc3`. The
+  two floats of a `_Complex float` result share `%xmm0`. The four arguments of
+  an x87 helper are in memory. The helper models of the interpreters follow
+  the instruction sequences of the helpers of the pinned libgcc; they have no
+  fused multiply-add. GCC folds the product or the quotient of two complex
+  constants with MPC, correctly rounded, and EvoCC folds it with the model of
+  the helper, as on AArch64 Linux.
+- **Why not `F128`.** A constant folded as binary128 would store wrong bytes in
+  a global, and glibc would read them as x87 data.
+- **Corpus.** SQLite 3.53.4 has no `long double`. Lua 5.5.1 uses one as an
+  alignment member. The c-testsuite program `00204` needs `long double`
+  values. `<float.h>` of GCC 14 spells `DBL_EPSILON`, `DBL_MAX`, `DBL_MIN` and
+  `DBL_TRUE_MIN` as `((double)2.22e-16L)`, so the cast of an x87 literal to
+  `float` or `double` is a literal of the target type, rounded first to the x87
+  format and then to the target.
 
 ### 3.5 Predefined macros and feature queries
 
@@ -327,8 +361,10 @@ Decision: **storage only in the first slice; refuse every value operation.**
   `%rbp`; with both, the base is recomputed as `(%rbp - SIZE) & -A`, as
   `emit_frame_address` does on AArch64 (`emit.rs:2046-2066`).
 - Epilogue: restore callee-saved registers, then `leave; ret`.
-- The red zone is never used for values. The one exception is the transient
-  MXCSR read of Section 3.10, which no call or signal can disturb.
+- The red zone holds no value across an instruction of EvoMIR. The exceptions
+  are the transient MXCSR read of Section 3.10 and the 64 bytes that one x87
+  form uses (Section 3.4). No call comes between the stores and the loads of
+  either, and no signal can disturb them.
 - Functions carry no alignment directive unless EvoIR requests `align=N`. GCC
   emits none at -O0 and -O1 (measured), and the Section 6.14 claim about
   `-fno-align-functions` then stays true.
@@ -862,7 +898,7 @@ both directions with `gcc-14 -O2`) and `section9_calling_convention_probe.rs`
   or INTEGER+SSE, two floats in one eightbyte, a 12-byte float triple,
   16-byte-aligned records, unions, bit-fields, nested records, arrays in
   records, GNU empty records; MEMORY records (above 16 bytes, packed fields);
-  `long double` shapes (expect the refusal).
+  `long double` shapes.
 - Positions: exhaustion at 5, 6 and 7 GPRs and at 7, 8 and 9 SSE registers;
   the all-or-nothing cases (a two-GPR record or `__int128` with one GPR left, a
   mixed record with one bank full, followed by an argument that must still take
@@ -1060,6 +1096,21 @@ reduced test (no wrong code); cJSON, zlib, Lua and SQLite pass their upstream
 tests with the pinned sources and flags; the ISA audit is clean on every corpus
 object; receipts under `tests/contracts/` and `.evidence/ladder/`.
 
+### M5a: `long double` values and complex arithmetic
+
+| Change | Files | Lines |
+|---|---|---|
+| x87 model: arithmetic, conversions, comparisons, NaN rule, tininess | `crates/evocc-types/src/floating*` | 190 |
+| Complex helper models of x86-64 | `crates/evocc-types/src/floating/complex.rs` | 120 |
+| EvoIR `f80`, record marks `x87` and `cx87` | `crates/evocc-evoir`, `crates/evocc-types` | 260 |
+| Front end: values, constants, builtins, classification, data bytes | `crates/evocc-parser`, `crates/evocc-chir`, `crates/evocc-lower` | 300 |
+| EvoMIR lowering and x87 emission | `crates/evocc-mir/src/lower/{x87,complex}.rs`, `isa/x86_64/emit/x87.rs` | 900 |
+| ABI: results, memory arguments, `va_arg`, helper conventions | `isa/x86_64/{classification,calls,variadic}.rs` | 100 |
+
+**Exit:** every `long double` and `_Complex` form that AArch64 Linux admits
+compiles on x86-64, runs bit-exact against GCC 14 under QEMU and agrees with
+GCC 14 and Clang 19 at each call boundary.
+
 ### Totals and work split
 
 About 9,600 production and tooling lines (M0 830, M1 3,400, M2 2,300, M3
@@ -1073,8 +1124,6 @@ interfaces first. Tests belong to the slice that owns the code under test.
 ### Out of scope for R04
 
 - The x86-64 kernel (a separately declared stretch, as `TODO.md` states).
-- x87 `long double` values (later: EvoIR format, x87 emission, `%st(0)` returns,
-  about 2,000 lines).
 - `_Float128` on x86-64 (later: the AArch64 Linux helper path applies).
 - TLS (later: about 300 lines).
 - SSE3 and later, AVX, AVX-512, BMI, POPCNT and LZCNT; x86 intrinsics and

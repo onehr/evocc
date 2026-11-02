@@ -42,6 +42,28 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
             })
     }
 
+    /// The bits of a scalar object, with the volatile event of a volatile read.
+    fn load_raw_bits(
+        &mut self,
+        address: Pointer,
+        layout: AccessLayout,
+        qualifiers: Qualifiers,
+        span: SourceSpan,
+    ) -> Result<u128, InterpreterError> {
+        if !qualifiers.is_volatile {
+            return self
+                .memory
+                .load_integer(address, layout)
+                .map_err(|error| self.memory_error(error, span));
+        }
+        let (raw, world) = self
+            .memory
+            .volatile_load_integer(&self.world, address, layout)
+            .map_err(|error| self.memory_error(error, span))?;
+        self.world = world;
+        Ok(raw)
+    }
+
     pub(super) fn load_memory_value_with_layout(
         &mut self,
         address: Pointer,
@@ -66,35 +88,14 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
         }
         match self.value_type(ty, span)? {
             ValueType::Floating(kind) => {
-                let raw = if qualifiers.is_volatile {
-                    let (raw, world) = self
-                        .memory
-                        .volatile_load_integer(&self.world, address, layout)
-                        .map_err(|error| self.memory_error(error, span))?;
-                    self.world = world;
-                    raw
-                } else {
-                    self.memory
-                        .load_integer(address, layout)
-                        .map_err(|error| self.memory_error(error, span))?
-                };
+                let raw =
+                    self.load_raw_bits(address, floating::access(kind, layout), qualifiers, span)?;
                 Ok(CValue::Floating(
                     evocc_types::floating::FloatBits::from_bits(kind, raw).unwrap(),
                 ))
             }
             ValueType::Integer(integer_type) => {
-                let raw = if qualifiers.is_volatile {
-                    let (raw, world) = self
-                        .memory
-                        .volatile_load_integer(&self.world, address, layout)
-                        .map_err(|error| self.memory_error(error, span))?;
-                    self.world = world;
-                    raw
-                } else {
-                    self.memory
-                        .load_integer(address, layout)
-                        .map_err(|error| self.memory_error(error, span))?
-                };
+                let raw = self.load_raw_bits(address, layout, qualifiers, span)?;
                 Ok(CValue::Integer(CInteger::from_raw(raw, integer_type)))
             }
             ValueType::Pointer(pointer_type) => {
@@ -302,6 +303,7 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
         }
         match (self.value_type(ty, span)?, value) {
             (ValueType::Floating(kind), value) => {
+                let layout = floating::access(kind, layout);
                 let strict = self.strict_floating();
                 let value = floating::convert_runtime(value, kind, span, &mut self.world, strict)?;
                 if qualifiers.is_volatile {

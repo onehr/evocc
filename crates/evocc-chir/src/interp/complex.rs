@@ -1,6 +1,6 @@
 use super::*;
 use crate::complex::{ComplexExpr, ComplexOp};
-use evocc_types::floating::{libgcc_complex, ComplexArithmetic, FloatBits, FpRounding};
+use evocc_types::floating::{libgcc_complex_in, ComplexArithmetic, FloatBits, FpModel, FpRounding};
 use evocc_types::FloatKind;
 
 /// One operand of floating complex arithmetic: a real operand stays real
@@ -227,7 +227,8 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
         } else {
             FpRounding::NearestEven
         };
-        let result = libgcc_complex(op, operands, rounding).ok_or(
+        let model = FpModel::for_isa(self.target.isa());
+        let result = libgcc_complex_in(model, op, operands, rounding).ok_or(
             InterpreterError::UnsupportedExpression {
                 feature: "complex helper format",
                 span,

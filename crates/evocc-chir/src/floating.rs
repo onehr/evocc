@@ -8,36 +8,93 @@ use evocc_types::{
     TargetDataLayout, TypeId, TypeInterner, TypeKind,
 };
 
+/// What an eightbyte holds: the classes of the psABI (3.2.3) that a record
+/// of at most 16 bytes can reach.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Eightbyte {
+    NoClass,
+    Integer,
+    Sse,
+    X87,
+    X87Up,
+    Memory,
+}
+
+impl Eightbyte {
+    /// The merge of two classes, by the rules (a) to (f) of the psABI.
+    fn merge(self, other: Self) -> Self {
+        use Eightbyte::{Integer, Memory, NoClass, X87Up, X87};
+        match (self, other) {
+            (a, b) if a == b => a,
+            (NoClass, b) => b,
+            (a, NoClass) => a,
+            (Memory, _) | (_, Memory) => Memory,
+            (Integer, _) | (_, Integer) => Integer,
+            (X87 | X87Up, _) | (_, X87 | X87Up) => Memory,
+            _ => Self::Sse,
+        }
+    }
+
+    fn register_class(self) -> SysvClass {
+        match self {
+            Self::Integer => SysvClass::Integer,
+            Self::Sse => SysvClass::Sse,
+            _ => SysvClass::NoClass,
+        }
+    }
+}
+
+/// The classes of a record or of a complex type. A bare `_Complex long
+/// double` is COMPLEX_X87; a record that holds one is memory, as is any
+/// record where an x87 eightbyte meets another class. A record of exactly one
+/// `long double` is X87 and X87UP, which GCC 14 returns in `%st(0)`.
 pub fn sysv_record_classes(
     types: &TypeInterner,
     target: &TargetDataLayout,
     ty: TypeId,
 ) -> Result<SysvClasses, LayoutError> {
     let layout = target.layout_of(types, ty)?;
+    if matches!(
+        types.get(ty).map(|ty| &ty.kind),
+        Some(TypeKind::Complex(ComplexBase::CF128))
+    ) && target.float_format(FloatKind::F128) == FloatKind::X87
+    {
+        return Ok(SysvClasses::ComplexX87);
+    }
     let mut classifier = SysvClassifier {
         types,
         target,
-        classes: [SysvClass::NoClass; 2],
+        classes: [Eightbyte::NoClass; 2],
     };
-    Ok(if layout.size_bytes == 0 {
-        SysvClasses::Empty
-    } else if layout.size_bytes > 16 || !classifier.classify(ty, 0)? {
-        SysvClasses::Memory
-    } else if layout.size_bytes <= 8 {
-        SysvClasses::One(classifier.classes[0])
-    } else {
-        SysvClasses::Two(classifier.classes[0], classifier.classes[1])
+    if layout.size_bytes == 0 {
+        return Ok(SysvClasses::Empty);
+    }
+    if layout.size_bytes > 16 || !classifier.classify(ty, 0)? {
+        return Ok(SysvClasses::Memory);
+    }
+    let [first, second] = classifier.classes;
+    Ok(match (first, second) {
+        (Eightbyte::X87, Eightbyte::X87Up) => SysvClasses::X87,
+        // X87UP follows X87 only; anything else of the class is memory.
+        _ if [first, second].iter().any(|class| {
+            matches!(class, Eightbyte::X87 | Eightbyte::X87Up | Eightbyte::Memory)
+        }) =>
+        {
+            SysvClasses::Memory
+        }
+        _ if layout.size_bytes <= 8 => SysvClasses::One(first.register_class()),
+        _ => SysvClasses::Two(first.register_class(), second.register_class()),
     })
 }
 
 struct SysvClassifier<'a> {
     types: &'a TypeInterner,
     target: &'a TargetDataLayout,
-    classes: [SysvClass; 2],
+    classes: [Eightbyte; 2],
 }
 
 impl SysvClassifier<'_> {
-    fn merge(&mut self, offset: u64, bytes: u64, class: SysvClass) -> bool {
+    fn merge(&mut self, offset: u64, bytes: u64, class: Eightbyte) -> bool {
         let Some(end) = offset.checked_add(bytes).filter(|end| *end <= 16) else {
             return false;
         };
@@ -46,9 +103,7 @@ impl SysvClassifier<'_> {
         }
         for index in offset / 8..=(end - 1) / 8 {
             let slot = &mut self.classes[index as usize];
-            if *slot == SysvClass::NoClass || class == SysvClass::Integer {
-                *slot = class;
-            }
+            *slot = slot.merge(class);
         }
         true
     }
@@ -77,21 +132,25 @@ impl SysvClassifier<'_> {
             | TypeKind::GnuInt128(_)
             | TypeKind::Pointer(_)
             | TypeKind::Complex(ComplexBase::Integer(_)) => {
-                Ok(self.merge(offset, layout.size_bytes, SysvClass::Integer))
+                Ok(self.merge(offset, layout.size_bytes, Eightbyte::Integer))
             }
+            // An x87 value fills two eightbytes: X87, then X87UP.
+            TypeKind::Float(kind) if self.target.float_format(*kind) == FloatKind::X87 => Ok(self
+                .merge(offset, 8, Eightbyte::X87)
+                && self.merge(offset + 8, 8, Eightbyte::X87Up)),
             TypeKind::Float(kind)
                 if matches!(
                     self.target.float_format(*kind),
                     FloatKind::F16 | FloatKind::BF16 | FloatKind::F32 | FloatKind::F64
                 ) =>
             {
-                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+                Ok(self.merge(offset, layout.size_bytes, Eightbyte::Sse))
             }
             TypeKind::TargetBuiltin(b) if b.half_format().is_some() => {
-                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+                Ok(self.merge(offset, layout.size_bytes, Eightbyte::Sse))
             }
             TypeKind::Complex(ComplexBase::CF16 | ComplexBase::CF32 | ComplexBase::CF64) => {
-                Ok(self.merge(offset, layout.size_bytes, SysvClass::Sse))
+                Ok(self.merge(offset, layout.size_bytes, Eightbyte::Sse))
             }
             TypeKind::Array {
                 element,
@@ -131,7 +190,7 @@ impl SysvClassifier<'_> {
                             // GCC 14 ignores an unnamed zero-width bit-field in
                             // a struct. In a union it makes the first eightbyte
                             // of the union INTEGER, which Clang 19 does not.
-                            if union && !self.merge(offset, 1, SysvClass::Integer) {
+                            if union && !self.merge(offset, 1, Eightbyte::Integer) {
                                 return Ok(false);
                             }
                             continue;
@@ -139,7 +198,7 @@ impl SysvClassifier<'_> {
                         let bit = u64::from(bits.bit_offset);
                         let first = offset + bits.storage_byte_offset + bit / 8;
                         let bytes = (bit % 8 + u64::from(bits.width_bits)).div_ceil(8);
-                        if !self.merge(first, bytes, SysvClass::Integer) {
+                        if !self.merge(first, bytes, Eightbyte::Integer) {
                             return Ok(false);
                         }
                     } else if placed.layout.size_bytes > 0
@@ -238,7 +297,22 @@ pub fn masks(kind: FloatKind) -> Option<(u128, u128)> {
         FloatKind::F32 => Some((0x80000000, 0x7f800000)),
         FloatKind::F64 => Some((0x8000000000000000, 0x7ff0000000000000)),
         FloatKind::F128 => Some((1 << 127, 0x7fff << 112)),
+        // The explicit integer bit belongs to the infinity pattern, so
+        // `magnitude > exponent` is a NaN of canonical encoding.
+        FloatKind::X87 => Some((1 << 79, (0x7fff << 64) | (1 << 63))),
         _ => None,
+    }
+}
+
+/// The bits of the positive quiet NaN of `kind` that carries the low bits of
+/// `payload`. A half literal has the value of a binary32 (C23 H.3).
+pub fn quiet_nan_bits(kind: FloatKind, payload: u128) -> u128 {
+    match kind {
+        FloatKind::F32 => 0x7fc0_0000 | (payload & 0x3f_ffff),
+        FloatKind::F128 => (0x7fff8u128 << 108) | (payload & ((1 << 111) - 1)),
+        // The integer bit and the quiet bit are set.
+        FloatKind::X87 => (0x7fffu128 << 64) | (3u128 << 62) | (payload & ((1 << 62) - 1)),
+        _ => 0x7ff8_0000_0000_0000 | (payload & 0x7_ffff_ffff_ffff),
     }
 }
 

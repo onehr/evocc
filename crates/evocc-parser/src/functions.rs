@@ -306,7 +306,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         &mut self,
     ) -> Option<&'arena CHirExpr<'arena>> {
         let expression = self.parse_conditional()?;
-        self.refuse_x87_constant(expression);
         Some(expression)
     }
 
@@ -314,7 +313,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         &mut self,
     ) -> Option<&'arena CHirExpr<'arena>> {
         let expression = self.parse_assignment()?;
-        self.refuse_x87_constant(expression);
         Some(expression)
     }
 

@@ -110,14 +110,23 @@ fn character_and_extended_storage_macros_match_the_source_layout() {
 }
 
 #[test]
-fn x87_values_report_the_registered_front_end_code() {
-    let output = run(
-        &["--check", TARGET, "/dev/stdin"],
-        "long double x=1.L; int main(void){return 0;}",
+fn x87_values_are_checked_and_computed() {
+    // The interpreter computes with the x87 format: 3 * (1/3) rounds to 1
+    // and 12 * (1/3) rounds to 4, though both products are inexact.
+    let source = concat!(
+        "long double x = 1.L;\n",
+        "int main(void) {\n",
+        "  long double third = x / 3;\n",
+        "  if (third * 3 != x) return 1;\n",
+        "  if (sizeof(third) != 16) return 2;\n",
+        "  if ((double)third != 0x1.5555555555555p-2) return 3;\n",
+        "  return (int)(third * 12);\n",
+        "}\n",
     );
-    assert_eq!(output.status.code(), Some(1));
+    let output = run(&["--check", TARGET, "/dev/stdin"], source);
+    assert!(output.status.success(), "{:?}", output);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("E2970"),
+        String::from_utf8_lossy(&output.stdout).contains("main returned 4"),
         "{:?}",
         output
     );
@@ -150,13 +159,14 @@ fn the_double_limits_of_float_h_are_constants_of_type_double() {
         "#include <float.h>\ndouble f(void) { return DBL_MAX - DBL_EPSILON * DBL_MIN + DBL_TRUE_MIN; }\n",
     );
     assert!(output.status.success(), "{:?}", output);
+    // The long double limit is a value of the x87 format.
     let output = run(
         &["--check", TARGET, "/dev/stdin"],
-        "int main(void){return __LDBL_EPSILON__ > 0;}",
+        "int main(void){return __LDBL_EPSILON__ > 0 && __LDBL_EPSILON__ < 1e-18L;}",
     );
-    assert_eq!(output.status.code(), Some(1));
+    assert!(output.status.success(), "{:?}", output);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("E2970"),
+        String::from_utf8_lossy(&output.stdout).contains("main returned 1"),
         "{:?}",
         output
     );

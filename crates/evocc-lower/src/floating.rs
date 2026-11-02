@@ -11,7 +11,7 @@ pub(super) fn ir_type(kind: FloatKind) -> Option<EvoIRType> {
         FloatKind::F32 => Some(EvoIRType::F32),
         FloatKind::F64 => Some(EvoIRType::F64),
         FloatKind::F128 => Some(EvoIRType::F128),
-        FloatKind::X87 => None,
+        FloatKind::X87 => Some(EvoIRType::F80),
     }
 }
 
@@ -91,7 +91,7 @@ impl<'a> FunctionLowerer<'a> {
         let (sign, exponent) = evocc_chir::floating::masks(kind).unwrap();
         let integer = if kind == FloatKind::F32 {
             CIntegerType::UINT
-        } else if kind == FloatKind::F128 {
+        } else if matches!(kind, FloatKind::F128 | FloatKind::X87) {
             CIntegerType::UINT128
         } else {
             CIntegerType::ULONG
@@ -369,13 +369,7 @@ impl<'a> FunctionLowerer<'a> {
                 .ok_or(LowerError::FloatingValue { span })?
                 .bits(),
             evocc_chir::FloatConstant::QuietNaN(payload) => {
-                if kind == FloatKind::F32 {
-                    0x7fc00000 | (payload & 0x3fffff)
-                } else if kind == FloatKind::F128 {
-                    (0x7fff8u128 << 108) | (payload & ((1 << 111) - 1))
-                } else {
-                    0x7ff8000000000000 | (payload & 0x7ffffffffffff)
-                }
+                evocc_chir::floating::quiet_nan_bits(kind, payload)
             }
         };
         self.floating_instruction(
@@ -427,7 +421,7 @@ impl<'a> FunctionLowerer<'a> {
     ) -> Result<ExprValue, LowerError> {
         let ty = ir_type(kind).expect("a format has an IR type");
         if let Some(source) = floating_kind(&value.value.ty) {
-            if source.is_half() && (kind.is_half() || kind == FloatKind::F128) {
+            if source.is_half() && (kind.is_half() || kind.is_wide()) {
                 let wide = self.floating_instruction(
                     FloatingOp::Convert,
                     vec![value.value],
@@ -700,7 +694,9 @@ impl<'a> FunctionLowerer<'a> {
         right: ExprValue,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        let kind = if left.value.ty == EvoIRType::F128 || right.value.ty == EvoIRType::F128 {
+        let kind = if left.value.ty == EvoIRType::F80 || right.value.ty == EvoIRType::F80 {
+            FloatKind::X87
+        } else if left.value.ty == EvoIRType::F128 || right.value.ty == EvoIRType::F128 {
             FloatKind::F128
         } else if left.value.ty == EvoIRType::F64 || right.value.ty == EvoIRType::F64 {
             FloatKind::F64
@@ -779,6 +775,8 @@ impl<'a> FunctionLowerer<'a> {
             1u128 << 31
         } else if kind == FloatKind::F128 {
             1u128 << 127
+        } else if kind == FloatKind::X87 {
+            1u128 << 79
         } else {
             1u128 << 63
         };

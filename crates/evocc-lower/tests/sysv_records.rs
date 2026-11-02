@@ -50,7 +50,32 @@ fn record_marks_keep_eightbyte_classes_padding_and_memory() {
             1,
             "memory",
         ),
-        ("struct { long double a; }", 16, 16, "memory"),
+        // The psABI classes X87 and X87UP of a whole record (GCC 14 measured):
+        // `%st(0)` as a result, memory as an argument.
+        ("struct { long double a; }", 16, 16, "x87"),
+        ("struct { long double a[1]; }", 16, 16, "x87"),
+        ("struct { struct { long double x; } n; }", 16, 16, "x87"),
+        ("union { long double x; }", 16, 16, "x87"),
+        ("union { long double x; long double y; }", 16, 16, "x87"),
+        ("struct __attribute__((packed)) { long double x; }", 16, 1, "x87"),
+        ("struct { long double x; struct { } e; }", 16, 16, "x87"),
+        ("struct { struct { } e; long double x; char z[0]; }", 16, 16, "x87"),
+        // Every other mix with an x87 eightbyte is memory.
+        ("struct { long double a; int i; }", 32, 16, "memory"),
+        ("struct { long double a; long double b; }", 32, 16, "memory"),
+        ("union { long double x; double y; }", 16, 16, "memory"),
+        ("union { long double x; long y; }", 16, 16, "memory"),
+        ("union { long double x; float y[2]; }", 16, 16, "memory"),
+        ("union { long double x; char c; }", 16, 16, "memory"),
+        ("union { long double x; _Complex long double z; }", 32, 16, "memory"),
+        ("struct { long double x; } __attribute__((aligned(32)))", 32, 32, "memory"),
+        (
+            "struct __attribute__((packed)) { long double x; char c; }",
+            17,
+            1,
+            "memory",
+        ),
+        ("struct { _Complex long double z; }", 32, 16, "memory"),
         ("struct { unsigned a:3; unsigned b:5; }", 4, 4, "integer"),
         ("struct { unsigned :0; }", 0, 1, "empty"),
         ("struct { unsigned :3; }", 1, 1, "integer"),
@@ -143,6 +168,27 @@ fn record_marks_keep_eightbyte_classes_padding_and_memory() {
             parsed.functions[0].param_marks,
             module.functions[0].param_marks
         );
+    }
+}
+
+#[test]
+fn a_bare_complex_long_double_is_cx87_and_the_other_complex_types_are_sse() {
+    for (ty, size, alignment, classes) in [
+        ("_Complex long double", 32, 16, "cx87"),
+        ("_Complex double", 16, 8, "sse.sse"),
+        ("_Complex float", 8, 4, "sse"),
+    ] {
+        let source = format!("typedef {ty} S; S echo(S a) {{ return a; }}");
+        let module = lower(&source, TargetDataLayout::x86_64_unknown_linux_gnu());
+        let text = render_module(&module);
+        for kind in ["byval", "sret"] {
+            assert!(
+                text.contains(&format!("{kind}({size}, {alignment}, sysv={classes})")),
+                "{source}\n{text}"
+            );
+        }
+        let parsed = parse_section9_module(text.as_bytes()).unwrap();
+        assert_eq!(render_module(&parsed), text);
     }
 }
 
@@ -244,7 +290,7 @@ fn grammar_names_the_record_classes_and_excludes_combined_marks() {
         .0;
     assert!(grammar.contains("[hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark]"));
     assert!(grammar.contains(
-        "sysv_mark       := \", sysv=\" (\"empty\" | \"memory\" | sysv_class [\".\" sysv_class])"
+        "sysv_mark       := \", sysv=\" (\"empty\" | \"memory\" | \"x87\" | \"cx87\" | sysv_class [\".\" sysv_class])"
     ));
     assert!(grammar.contains("sysv_class      := \"none\" | \"integer\" | \"sse\""));
 }

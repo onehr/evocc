@@ -17,7 +17,9 @@ impl<'a> FunctionLowerer<'a> {
                 .into_iter()
                 .filter_map(|ty| evocc_evoir::floating_kind(ty).filter(|kind| kind.is_half()))
                 .collect::<Vec<_>>();
-            let kind = if left.value.ty == EvoIRType::F128 || right.value.ty == EvoIRType::F128 {
+            let kind = if left.value.ty == EvoIRType::F80 || right.value.ty == EvoIRType::F80 {
+                evocc_types::FloatKind::X87
+            } else if left.value.ty == EvoIRType::F128 || right.value.ty == EvoIRType::F128 {
                 evocc_types::FloatKind::F128
             } else if left.value.ty == EvoIRType::F64 || right.value.ty == EvoIRType::F64 {
                 evocc_types::FloatKind::F64

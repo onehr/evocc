@@ -326,7 +326,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 self.report("E2954", "constant-string-binding-conflict", span);
             }
         }
-        self.refuse_x87_values(&decls);
         let definitions = decls
             .iter()
             .filter_map(|declaration| match declaration {

@@ -279,7 +279,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
     }
 
     pub(super) fn classify_array_bound(&mut self, expression: &CHirExpr<'_>) -> ArrayBound {
-        self.refuse_x87_constant(expression);
         // Check the expression's type before classifying an integer bound as
         // constant or variable. A noninteger bound is invalid in every storage
         // context; it must not become a VLA and get a different diagnostic.

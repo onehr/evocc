@@ -168,6 +168,13 @@ impl FloatKind {
     pub const fn is_half(self) -> bool {
         matches!(self, Self::F16 | Self::BF16)
     }
+
+    /// Whether this is binary128 or the x87 format, which a half value
+    /// reaches through its exact binary32 value.
+    #[must_use]
+    pub const fn is_wide(self) -> bool {
+        matches!(self, Self::F128 | Self::X87)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

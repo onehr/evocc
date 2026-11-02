@@ -278,18 +278,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         let mut pending = vec![plan];
         while let Some(plan) = pending.pop() {
             for action in plan.actions() {
-                if let InitAction::StoreScalar {
-                    destination_type,
-                    value,
-                    ..
-                } = action
-                {
-                    if self.x87_storage_type(*destination_type)
-                        || self.x87_expression_refusal(value).is_some()
-                    {
-                        continue;
-                    }
-                }
                 match action {
                     InitAction::StoreScalar { value, .. }
                         if !self.static_initializer_expression_is_constant(value) =>
@@ -376,9 +364,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         for action in &mut actions {
             match action {
                 InitAction::StoreScalar { value, .. } => {
-                    if self.x87_expression_refusal(value).is_some() {
-                        continue;
-                    }
                     if self.eval_integer_constant_expression(value).is_err() {
                         if let Some(constant) = self.static_integer_value(value) {
                             *value = self.resolved_integer_expression(constant, value.span());

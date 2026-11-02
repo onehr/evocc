@@ -1,3 +1,7 @@
+//! An x87 `long double` on x86-64: storage, values and constants (EvoIR
+//! 3.13.7). The parser admits every use of the type; a value is a constant
+//! of the x87 format, folded at translation time as the hardware computes it.
+
 use evocc_chir::{CHirDecl, InitAction};
 use evocc_common::{Arena, FileId};
 use evocc_lex::Lexer;
@@ -48,7 +52,7 @@ fn storage_types_addresses_and_unevaluated_values_are_admitted() {
 }
 
 #[test]
-fn zero_initializers_have_no_floating_value_action() {
+fn zero_initializers_are_scalar_stores_of_a_constant() {
     let source = "long double a = 0, b = 0.L, c = {}; _Complex long double z = 0;";
     let arena = Arena::default();
     let file = FileId::new(10_261);
@@ -62,7 +66,7 @@ fn zero_initializers_have_no_floating_value_action() {
         if let CHirDecl::Object(object) = declaration {
             assert!(matches!(
                 object.initializer.as_ref().unwrap().plan.actions(),
-                [InitAction::ZeroScalar { .. }]
+                [InitAction::StoreScalar { .. } | InitAction::ZeroScalar { .. }]
             ));
             count += 1;
         }
@@ -76,7 +80,7 @@ fn zero_initializers_have_no_floating_value_action() {
 }
 
 #[test]
-fn arithmetic_conversions_and_comparisons_are_named_refusals() {
+fn arithmetic_conversions_and_comparisons_are_admitted() {
     for source in [
         "long double x; void f(void) { x; }",
         "long double x; void f(void) { x + 1; }",
@@ -95,12 +99,12 @@ fn arithmetic_conversions_and_comparisons_are_named_refusals() {
         "_Complex long double x; void f(void) { __real__ x = 0; }",
         "void f(void) { __builtin_complex(0.L, 0.L); }",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
 }
 
 #[test]
-fn a_long_double_literal_that_a_cast_narrows_is_a_constant_of_the_narrower_type() {
+fn a_cast_narrows_a_long_double_literal_to_a_constant_of_the_narrower_type() {
     // GCC's <float.h> spells DBL_EPSILON, DBL_MAX, DBL_MIN and DBL_TRUE_MIN as
     // ((double)2.2e-16L), so a program that reads one holds no long double value.
     for source in [
@@ -112,7 +116,7 @@ fn a_long_double_literal_that_a_cast_narrows_is_a_constant_of_the_narrower_type(
     ] {
         check(source, None);
     }
-    // The long double value itself and its other conversions stay refused.
+    // The long double value itself and its other conversions are values.
     for source in [
         "long double f(void) { return 1.5L; }",
         "long double f(void) { return (long double)1.5L; }",
@@ -120,12 +124,12 @@ fn a_long_double_literal_that_a_cast_narrows_is_a_constant_of_the_narrower_type(
         "int f(void) { return (int)1.5L; }",
         "double f(void) { return 1.5L + 1.0; }",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
 }
 
 #[test]
-fn nonzero_initializers_and_nested_stores_are_refused() {
+fn nonzero_initializers_and_nested_stores_are_admitted() {
     for source in [
         "long double x = 1;",
         "long double x = 1.L;",
@@ -138,26 +142,24 @@ fn nonzero_initializers_and_nested_stores_are_refused() {
         "struct S { long double x; }; void f(void) { (struct S){1}; }",
         "void f(void) { &(long double){1}; }",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
 }
 
 #[test]
-fn the_c_testsuite_program_that_needs_x87_values_is_refused_by_name() {
-    // tests/single-exec/00204.c starts with records of this shape. Its first
-    // initializer needs a long double value, so the program is refused with
-    // E2970 and no code is emitted.
+fn the_c_testsuite_program_that_needs_x87_values_is_admitted() {
+    // tests/single-exec/00204.c starts with records of this shape.
     for source in [
         "struct hfa31 { long double a; } hfa31 = { 31.1 };",
         "struct hfa32 { long double a, b; } hfa32 = { 32.1, 32.2 };",
         "struct hfa34 { long double a, b, c, d; } hfa34 = { 34.1, 34.2, 34.3, 34.4 };",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
 }
 
 #[test]
-fn function_arguments_results_and_varargs_are_refused() {
+fn function_arguments_results_and_varargs_are_admitted() {
     for source in [
         "void f(long double x) {}",
         "int f(x) long double x; { return 0; }",
@@ -169,29 +171,23 @@ fn function_arguments_results_and_varargs_are_refused() {
         "void f(__builtin_va_list a) { __builtin_va_arg(a, long double); }",
         "void f(__builtin_va_list a) { __builtin_va_arg(a, _Complex long double); }",
         "_Complex long double f(void) { return 0; }",
+        "static inline long double f(long double x) { return x + 1.L; } int main(void) { return (int)f(0); }",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
 }
 
 #[test]
-fn unreferenced_private_bodies_do_not_restrict_headers() {
-    check("static inline long double f(long double x) { return x + 1.L; } int main(void) { return 0; }", None);
-    check(
-        "static inline void f(void) { long double x = 1.L; } int main(void) { return 0; }",
-        None,
-    );
-    check("static inline long double f(long double x) { return x + 1.L; } int main(void) { return (int)f(0); }", Some("E2970"));
-}
-
-#[test]
-fn translation_time_value_operations_are_refused() {
+fn translation_time_value_operations_fold() {
     for source in [
         "_Static_assert((int)1.L == 1, \"value\");",
-        "enum { N = (int)1.L };",
+        "_Static_assert((int)2.9L == 2 && (int)0.5L == 0, \"truncation\");",
+        "enum { N = (int)2.5L };",
         "int a[(int)1.L];",
         "int f(void) { int a[(int)1.L]; return sizeof(a); }",
     ] {
-        check(source, Some("E2970"));
+        check(source, None);
     }
+    // The fold is the hardware's: 2.5 truncates to 2, not 3.
+    check("_Static_assert((int)2.5L == 3, \"value\");", Some("E2911"));
 }

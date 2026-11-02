@@ -42,9 +42,7 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
                 kind @ (evocc_types::FloatKind::F32
                 | evocc_types::FloatKind::F64
                 | evocc_types::FloatKind::F128),
-            )) if self.target.float_format(*kind) != evocc_types::FloatKind::X87 => {
-                Ok(ValueType::Floating(self.target.float_format(*kind)))
-            }
+            )) => Ok(ValueType::Floating(self.target.float_format(*kind))),
             // A half value is its storage format (EvoIR 3.13.6).
             Some(TypeKind::TargetBuiltin(builtin)) if builtin.half_format().is_some() => {
                 Ok(ValueType::Floating(builtin.half_format().unwrap()))

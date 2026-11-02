@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.10.0** | **Pinned ground truth**
+**Revision 3.11.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -71,6 +71,7 @@ Type ::=
     bits<N>          -- unsigned bit-vector of width N (arbitrary positive integer)
   | f16 | bf16      -- the half storage formats binary16 and bfloat16 (3.13.6)
   | f32 | f64 | f128 -- IEEE 754 binary32, binary64 and binary128
+  | f80              -- the x87 double-extended format (3.13.7)
   | ptr<AS>          -- typed pointer in address space AS
   | mem<R>           -- memory snapshot for region R
   | world            -- global ordering token for volatile/IO effects
@@ -219,6 +220,7 @@ return values from calls. A `tuple<>` (empty tuple) is equivalent to `void`.
 | `f32` | always well-formed |
 | `f64` | always well-formed |
 | `f128` | always well-formed |
+| `f80` | always well-formed |
 | `ptr<AS>` | always well-formed |
 | `mem<R>` | always well-formed |
 | `world` | always well-formed |
@@ -1241,7 +1243,7 @@ returns twice (4.4). A call that returns twice is outside `core-v1`.
 **Anonymous arguments.** When the callee's signature is
 variadic, the arguments between the last listed parameter and `%m0` are
 anonymous. Each has one of the types `bits<32>`, `bits<64>`, `bits<128>`,
-`f16`, `bf16`, `f64`, `f128`, `ptr<AS>` or `fnptr<Sig>`: these are the C types
+`f16`, `bf16`, `f64`, `f128`, `f80`, `ptr<AS>` or `fnptr<Sig>`: these are the C types
 that survive the
 default argument promotions (10.1.7), and the front end performs the
 promotions, so `bits<8>` and `bits<16>` never appear here. There may be any
@@ -1402,7 +1404,7 @@ or an implicit conversion. A template is responsible for using an instruction
 and view appropriate to its data; selecting a wider view does not define the
 unprovided high bits of a scalar input. General-register modifiers on `w`
 operands are invalid. The `vN/dN/sN` clobber aliases and local `@vN`
-bindings keep their scope. `f128`, floating vectors, integer vectors other than
+bindings keep their scope. `f128`, `f80`, floating vectors, integer vectors other than
 64 or 128 bits, half formats and SVE are not admitted under `w` (`E3021`), and
 `r` binds no floating or vector operand. An early-clobber `w` output shares no
 register with an independent input or another output. Register allocation,
@@ -1526,7 +1528,7 @@ it ineligible as a region root or witness, so no rewrite can reach it.
 | Field | Description |
 |---|---|
 | `%ap` | A `ptr<AS>` to a **list object**, the lowering of one `__builtin_va_list` (10.1.18): 32 bytes on AArch64 Linux, 24 on x86-64 Linux, 8 on Darwin, alignment 8 on all of them (10.5). |
-| `Type` | For `va_arg`: one of `bits<32>`, `bits<64>`, `bits<128>`, `f16`, `bf16`, `f64`, `f128`, `ptr<AS>`, `fnptr<Sig>` or a vector `vec<L, bits<N>>`, `vec<L, f32>` or `vec<L, f64>`, the promoted types of Section 3.10. A half format has no default argument promotion (C23 6.5.2.2), so it is one of them (3.13.6). |
+| `Type` | For `va_arg`: one of `bits<32>`, `bits<64>`, `bits<128>`, `f16`, `bf16`, `f64`, `f128`, `f80`, `ptr<AS>`, `fnptr<Sig>` or a vector `vec<L, bits<N>>`, `vec<L, f32>` or `vec<L, f64>`, the promoted types of Section 3.10. A half format has no default argument promotion (C23 6.5.2.2), so it is one of them (3.13.6). |
 
 **Semantics.** A variadic function receives, besides its listed parameters,
 the sequence of anonymous arguments its caller passed. `va_start` makes the
@@ -1596,6 +1598,7 @@ NaN is not poison, and numerical equality does not identify object representatio
 %v = const.f32 0x3f800000
 %v = const.f64 0x3ff0000000000000
 %v = const.f128 0x3fff0000000000000000000000000000
+%v = const.f80 0x3fff8000000000000000
 %v = fp.OP %a, %b : T
 %v = fp.OP %a : T
 ```
@@ -1610,8 +1613,9 @@ operation is total with zero for nonrepresentable input, but C lowering must
 first emit `fp.to_int_defined.sN/uN %a : bits<1>` and
 `ub.assume.floating_to_integer`, reporting **E3063** on false, including NaN
 and infinity. `to_bits/from_bits` are exact representation conversions between
-f16/bits<16>, bf16/bits<16>, f32/bits<32>, f64/bits<64> or f128/bits<128>, not
-numerical casts. The half formats admit only constants, conversions and these
+f16/bits<16>, bf16/bits<16>, f32/bits<32>, f64/bits<64>, f128/bits<128> or
+f80/bits<128>, not numerical casts. The upper 48 bits of the `bits<128>` of an
+`f80` are zero, and `from_bits` reads the low 80 bits. The half formats admit only constants, conversions and these
 representation moves (3.13.6).
 
 These baseline operations are pure and excluded from P0 roots/witnesses; all
@@ -1637,7 +1641,7 @@ evaluates in binary32, as `FLT_EVAL_METHOD` 0 requires (3.13.6). It changes
 neither the selected rounding/environment policy nor contraction, and
 repetition is idempotent. It does not authorize `-ffast-math`,
 `-fexcess-precision=fast/16` or any other unsupported profile.
-For f32/f64/f128, `__builtin_isnan/isinf/isinf_sign/isfinite/isnormal/signbit` inspect
+For f32/f64/f128/f80, `__builtin_isnan/isinf/isinf_sign/isfinite/isnormal/signbit` inspect
 the exact representation; truth results are 0/1 except `isinf_sign`, which
 returns -1/0/1. `fabs/fabsf/fabsl` clear the sign bit, and `copysign/copysignf/copysignl` copy it
 after their prototype conversions, preserving payloads and signaling bits.
@@ -1727,7 +1731,7 @@ remove operand consumption or FPCR admission.
 
 #### 3.13.1 Strict world operations and explicit FMA
 
-`fp.fma %a, %b, %c : T` accepts three identical f32/f64/f128 operands and returns
+`fp.fma %a, %b, %c : T` accepts three identical f32/f64/f128 operands (no f80, 3.13.7) and returns
 their product-plus-addend rounded once to T. It is never introduced implicitly
 from multiply/add. For f32/f64 its target NaN order is addend, a, b (signaling first);
 a quiet addend does not hide invalid zero*infinity, which yields default NaN.
@@ -1898,7 +1902,7 @@ vector lane, traps, contraction or Annex F claim is implied.
 (%y, %w2) = fp.strict.cmul.imag %w1, %a, %b, %c, %d : T
 ```
 
-The four operands and the result have one format `T`: f32, f64 or f128.
+The four operands and the result have one format `T`: f32, f64, f128 or f80.
 The operands are the parts of `a + bi` and `c + di`. `cmul.real` and
 `cmul.imag` give the real and the imaginary part of the product. `cdiv.real`
 and `cdiv.imag` give the parts of the quotient. Each part is the part that
@@ -1946,7 +1950,7 @@ platform helpers as EvoMIR specifies.
 The pure parts are baseline operations (3.13). The strict forms have the
 `fp.strict.*` row of Section 4.
 Validation rejects a part with another operand count, with formats that
-differ, or with a format other than f32, f64 or f128.
+differ, or with a format other than f32, f64, f128 or f80.
 
 #### 3.13.6 Half formats
 
@@ -2035,29 +2039,62 @@ builtins of 3.13 on a half operand (`E2951`), `_Atomic` half objects
 (`E2702`), half values under `-mgeneral-regs-only` (`E4002`, EvoMIR 2.6) and
 `-fexcess-precision=16`, which is an unsupported option.
 
-#### 3.13.7 x86-64 extended storage
+#### 3.13.7 The x87 format (`f80`)
 
-On x86-64 Linux, C `long double` stores the x87 80-bit format in 16 bytes,
-aligned to 16. `_Complex long double` occupies 32 bytes, aligned to 16.
-Neither type has an EvoIR scalar representation. Declarations, size and
-alignment queries, pointers, record members, zero initialization and byte
-copies are admitted. A zero initializer writes zero bytes without a floating
-conversion. Negative floating zero is not a zero-byte initializer.
+On x86-64 Linux, C `long double` is the x87 double-extended format, `f80`: a
+sign bit, 15 exponent bits, an explicit integer bit and 63 fraction bits. A
+`long double` object has 16 bytes and alignment 16. A `_Complex long double`
+object has 32 bytes, alignment 16, and its parts at offsets 0 and 16. The
+pattern of an `f80` is a `bits<128>` whose upper 48 bits are zero, and
+`const.f80` takes 20 hexadecimal digits.
 
-An evaluated value of either type is `E2970`
-(`x87-long-double-value-unsupported`). This includes arithmetic, comparisons,
-conversions, nonzero initializers, scalar call arguments and results, and
-`va_arg`. The same refusal applies to translation-time value operations.
-Unevaluated operands and bodies that emission omits do not require value
-support. No x87 value is encoded as binary128.
+A scalar load or store of an `f80` moves the first 10 bytes of the object and
+leaves bytes 10 to 15 as they are. Its `access_in_bounds` guard has size 10 and
+the alignment of the object. A copy of a record moves all 16 bytes. A static
+initializer writes the 10 bytes of the value and six zero bytes. Loads, stores
+and copies keep every bit, also those of a signaling NaN and of an encoding
+that the hardware refuses.
 
-One conversion holds no x87 value: the cast of a floating literal of type
-`long double` to `float` or `double`. The front end replaces the cast by the
-literal of the target type, whose value is the x87 value of the literal rounded
-to nearest even in the target format, as the cast rounds it. GCC's `<float.h>`
-spells `DBL_EPSILON`, `DBL_MAX`, `DBL_MIN` and `DBL_TRUE_MIN` this way. A
-literal that is not finite in the x87 format, a cast to another type and every
-other use of the literal stay `E2970`.
+`f80` has the operations of 3.13, except that `fp.fma` takes no `f80` operand.
+Those are `fp.add`, `fp.sub`, `fp.mul`, `fp.div`, `fp.neg`, the comparisons,
+`fp.convert` to and from `f32` and `f64`, the conversions of integers of up to
+128 bits, `fp.to_bits` and `fp.from_bits`. The parts of a complex product and
+quotient are `f80` operations as 3.13.5 states. A conversion of an integer of
+up to 64 bits to `f80` is exact. A wider integer rounds once, as the
+`__floattixf` and `__floatuntixf` of libgcc round it.
+
+The model of `f80` is the model of x87 hardware with extended precision
+control and every exception masked. The rules hold for the interpreters, the
+constant folder and the emitted code:
+
+- A result is rounded to a 64-bit significand in the rounding direction in
+  force.
+- Invalid arithmetic without a NaN operand gives the negative quiet NaN, the
+  real indefinite `0xffffc000000000000000`.
+- A NaN result is quiet. With two NaN operands, a quiet NaN wins over a
+  signaling one. Two NaNs of one kind give the NaN of the larger significand,
+  and the positive one if the significands are equal. Invalid status follows a
+  signaling NaN in either position.
+- A conversion to `f32` or `f64` quiets a NaN and keeps its sign and its highest
+  payload bits.
+- Tininess is detected after rounding, with underflow only for an inexact tiny
+  result.
+- The ordered comparisons raise invalid for any NaN. The equality comparisons
+  and the `quiet_*` comparisons raise it for a signaling NaN only.
+- A conversion to an integer truncates toward zero. It is total, and a value
+  outside the range gives zero. A strict conversion raises invalid for such a
+  value and inexact for a fraction.
+- An operand outside the canonical encodings (an unnormal, a pseudo-denormal,
+  a pseudo-infinity or a pseudo-NaN) has no value in the model, because the
+  hardware turns it into the real indefinite. An interpreter stops with
+  `E3007` for such an operand of arithmetic, a comparison or a conversion.
+  `fp.neg`, `fp.to_bits`, `fp.from_bits`, loads and stores accept every
+  pattern.
+
+A fixed `f80` operation requires the x87 control word with extended precision,
+rounding to nearest and every exception masked, as a fixed `f32` operation
+requires the default MXCSR (3.13.8). `fesetround` sets the rounding of both
+units.
 
 #### 3.13.8 x86-64 scalar floating model
 
@@ -2910,7 +2947,6 @@ for them. Codes `E4xxx` belong to EvoMIR (`spec/evomir.md`).
 | `E2967` | `unsupported-darwin-attribute` | front end |
 | `E2968` | `unsupported-pedantic-errors` | driver |
 | `E2969` | `range-designator-value-not-constant` | front end |
-| `E2970` | `x87-long-double-value-unsupported` | front end |
 | `E3001` | `read-of-uninitialized-object` | runtime |
 | `E3002` | `integer-division-by-zero` | runtime |
 | `E3003` | `integer-remainder-by-zero` | runtime |
@@ -4009,7 +4045,7 @@ visibility_mark := " visibility=" ("internal" | "hidden" | "protected")
 declaration_visibility := " visibility=" ("hidden" | "protected")
 
 type            := "bits<" positive_int ">"
-                 | "f16" | "bf16" | "f32" | "f64" | "f128"
+                 | "f16" | "bf16" | "f32" | "f64" | "f128" | "f80"
                  | "ptr<" address_space ">"
                  | "mem<" region ">"
                  | "world"
@@ -4026,7 +4062,7 @@ byval_mark      := " byval(" integer ", " integer [hva_mark | hfa_mark | sysv_ma
 hfa_mark        := ", hfa=" integer "x" ("f16" | "f32" | "f64" | "f128") [", abi_align=16"]
 abi_mark        := ", abi_align=8"
 hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive_int ">>"
-sysv_mark       := ", sysv=" ("empty" | "memory" | sysv_class ["." sysv_class])
+sysv_mark       := ", sysv=" ("empty" | "memory" | "x87" | "cx87" | sysv_class ["." sysv_class])
 sysv_class      := "none" | "integer" | "sse"
 lp64d_mark      := ", lp64d=" lp64d_piece ["+" lp64d_piece]
 lp64d_piece     := ("f32" | "f64" | "i8" | "i16" | "i32" | "i64") "@" integer
@@ -4076,6 +4112,7 @@ inst_body :=
   | value_name " = const.f32 0x" hex8
   | value_name " = const.f64 0x" hex16
   | value_name " = const.f128 0x" hex32
+  | value_name " = const.f80 0x" hex20
   | value_name " = fp." fp_op " " value_list " : " type
   | "(" value_name ", " value_name ") = fp.strict." strict_fp_op
         " " value_list " : " type
@@ -4553,7 +4590,7 @@ Every C-HIR expression lowers to an EvoIR value of the corresponding
 | `__bf16` | `bf16`; the value of an operation is `f32` (3.13.6) |
 | `float` | `f32` |
 | `double` | `f64` |
-| `long double` | AArch64 Linux: `f128` (3.13.4); Darwin: `f64` (10.5); x86-64 Linux: storage only (3.13.7) |
+| `long double` | AArch64 Linux: `f128` (3.13.4); Darwin: `f64` (10.5); x86-64 Linux: `f80` (3.13.7) |
 | pointer to object `T*` | `ptr<generic>`; storage duration is object metadata |
 | pointer to function | `fnptr<Sig>`, where `Sig` is the complete lowered parameter/result interface including trailing tokens |
 | `void` (in return position) | `void` (empty return type) |
@@ -4848,7 +4885,8 @@ and `abi_align=`. The key `abi_align=8` marks a record of alignment 16 on
 (Section 3.13).
 
 For `x86_64-unknown-linux-gnu`, each record mark must carry `sysv=`. `empty`
-requires size zero. `memory` requires nonzero size. Otherwise one class
+requires size zero. `memory` requires nonzero size. `x87` requires size 16 and
+`cx87` size 32. Otherwise one class
 describes bytes 0 to 7 for sizes 1 to 8, and two
 classes describe successive eightbytes for sizes 9 to 16. `none` denotes
 padding only; at least one class must differ from `none`. These requirements
@@ -4856,10 +4894,16 @@ apply to definitions, declarations, function-pointer signatures, anonymous
 record arguments and `va_arg.byval`.
 
 The C front end computes the classes from the target record layout. A record
-larger than 16 bytes, with an unaligned member or with an x87 member is
-`memory`. Otherwise each eightbyte starts at `none`. Integer and pointer
-members contribute `integer`; binary floating members contribute `sse`.
-`integer` wins over `sse`, which wins over `none`. Arrays classify each
+larger than 16 bytes or with an unaligned member is `memory`. Otherwise each
+eightbyte starts at `none`. Integer and pointer members contribute `integer`;
+binary floating members contribute `sse`. A `long double` member contributes
+the classes X87 and X87UP of the psABI to its two eightbytes. `integer` wins
+over `sse`, which wins over `none`. An x87 class meets `none` or itself and
+nothing else: a record where it meets `integer` or `sse`, or where X87UP does
+not follow X87, is `memory`. A record of exactly X87 and X87UP has the class
+`x87`, which GCC 14 passes in memory and returns in `%st(0)`. A bare
+`_Complex long double` has the class `cx87`, which is passed in memory and
+returned in `%st(0)` and `%st(1)`; a record that holds one is `memory`. Arrays classify each
 element; unions overlay all members; nested records retain member offsets.
 A bit-field contributes `integer` to each eightbyte containing its bits.
 Zero-sized members contribute no class, and nor does a zero-width bit-field of
@@ -9062,7 +9106,7 @@ Section 3 defines each instruction and Section 9.3 gives its exact spelling.
 | | `icmp.slt`, `icmp.sle`, `icmp.ult`, `icmp.ule` | `bits<1>` | `%a`, `%b` : `bits<N>` | no |
 | Extension | `sext.bits<N>`, `zext.bits<N>` | `bits<N>` | `%a` : `bits<W>` (W <= N) | no |
 | | `trunc.bits<N>` | `bits<N>` | `%a` : `bits<W>` (W >= N) | no |
-| Floating | `const.f16`, `const.bf16`, `const.f32`, `const.f64`, `const.f128` | `f16`, `bf16`, `f32`, `f64`, `f128` | 4, 4, 8, 16 or 32 hexadecimal digits | no |
+| Floating | `const.f16`, `const.bf16`, `const.f32`, `const.f64`, `const.f80`, `const.f128` | `f16`, `bf16`, `f32`, `f64`, `f80`, `f128` | 4, 4, 8, 16, 20 or 32 hexadecimal digits | no |
 | | `fp.<op> ... : T` | `T` or `bits<1>` | per operation (3.13); a half format admits only conversions and representation moves (3.13.6) | no |
 | | `fp.strict.<op> %w, ... : T` | result, `world` | world token, operands (3.13.1) | no; `fenv` effect |
 | Pointer | `ptr.null` | `ptr<AS>` or `fnptr<Sig>` | — | no |
@@ -9115,7 +9159,7 @@ Section 3 defines each instruction and Section 9.3 gives its exact spelling.
 
 ```
 Type       := "bits" "<" Integer ">"
-            | "f16" | "bf16" | "f32" | "f64" | "f128"
+            | "f16" | "bf16" | "f32" | "f64" | "f128" | "f80"
             | "ptr" "<" AddressSpace ">"
             | "mem" "<" Region ">"
             | "world"
@@ -9142,6 +9186,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.11.0, 2026-11-03.** The x87 format. The type `f80` and its constants (3.13.7) give C `long double` a value on x86-64 Linux. Loads and stores move 10 bytes, and the model follows the x87 hardware. A record mark can carry `sysv=x87` and `sysv=cx87` (9.3, 10.1.3). The diagnostic `E2970`, which refused every x87 value, is removed; no release had it. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.10.0, 2026-11-02.** x86-64 `<float.h>`. The cast of a `long double` literal to `float` or `double` is a constant of the target type on x86-64 Linux (3.13.7), because GCC's `<float.h>` spells the double limits so; every other use of an x87 value stays `E2970`. No registry, row of the Section 6.3 table or proved Core domain changes.
 

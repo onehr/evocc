@@ -1820,24 +1820,6 @@ int main(void) { int a[3] = {[0 ... 2] = 7}; return a[2] != 7; }
 
 Use a constant value or initialize the elements in a loop.
 
-### E2970: x87-long-double-value-unsupported
-
-This expression needs an x87 long double value, which the target does not support.
-
-Flags: --target=x86_64-unknown-linux-gnu
-
-```c
-long double value = 1.L;
-int main(void) { return 0; }
-```
-
-```c
-double value = 1.;
-int main(void) { return 0; }
-```
-
-Use double if its precision and range meet the program's requirements.
-
 ## E3xxx
 
 ### E3001: read-of-uninitialized-object

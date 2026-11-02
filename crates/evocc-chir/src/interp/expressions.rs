@@ -684,13 +684,7 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
                     crate::FloatConstant::QuietNaN(payload) => {
                         evocc_types::floating::FloatBits::from_bits(
                             kind,
-                            if kind == evocc_types::FloatKind::F32 {
-                                0x7fc00000 | (payload & 0x3fffff)
-                            } else if kind == evocc_types::FloatKind::F128 {
-                                (0x7fff8u128 << 108) | (payload & ((1 << 111) - 1))
-                            } else {
-                                0x7ff8000000000000 | (payload & 0x7ffffffffffff)
-                            },
+                            crate::floating::quiet_nan_bits(kind, payload),
                         )
                         .unwrap()
                     }

@@ -3,7 +3,9 @@
 use super::*;
 use crate::complex::ComplexOp;
 use crate::{FloatConstant, FloatLit, FloatSuffix};
-use evocc_types::floating::{libgcc_complex, ComplexArithmetic, FiniteOp, FloatBits, FpRounding};
+use evocc_types::floating::{
+    libgcc_complex_in, ComplexArithmetic, FiniteOp, FloatBits, FpModel, FpRounding,
+};
 use evocc_types::FloatKind;
 use std::cmp::Ordering;
 
@@ -28,9 +30,6 @@ impl Number {
     }
 
     fn real(self, kind: FloatKind) -> Option<FloatBits> {
-        if kind == FloatKind::X87 {
-            return None;
-        }
         let value = match (self, kind) {
             (Self::Integer(value), _) if value.ty().is_signed() => {
                 FloatBits::from_signed(kind, value.mathematical_value())
@@ -46,12 +45,11 @@ impl Number {
                 _,
             ) => {
                 let (sign, exponent) = crate::floating::masks(source)?;
-                let quiet = if source == FloatKind::F32 {
-                    0x400000
-                } else if source == FloatKind::F128 {
-                    1 << 111
-                } else {
-                    0x8000000000000
+                let quiet = match source {
+                    FloatKind::F32 => 0x400000,
+                    FloatKind::F128 => 1 << 111,
+                    FloatKind::X87 => 1 << 62,
+                    _ => 0x8000000000000,
                 };
                 FloatBits::from_bits(
                     source,
@@ -76,6 +74,7 @@ fn common(left: NumberType, right: NumberType) -> Option<NumberType> {
     use NumberType::{Integer, Real};
     match (left, right) {
         (Real(FloatKind::F128), _) | (_, Real(FloatKind::F128)) => Some(Real(FloatKind::F128)),
+        (Real(FloatKind::X87), _) | (_, Real(FloatKind::X87)) => Some(Real(FloatKind::X87)),
         (Real(FloatKind::F64), _) | (_, Real(FloatKind::F64)) => Some(Real(FloatKind::F64)),
         (Real(FloatKind::F32), _) | (_, Real(FloatKind::F32)) => Some(Real(FloatKind::F32)),
         (Real(left), Real(right)) => (left == right).then_some(Real(left)),
@@ -515,9 +514,14 @@ impl Folder<'_> {
                         } else {
                             ComplexArithmetic::Divide
                         };
-                        libgcc_complex(op, [a, b, c, d], FpRounding::NearestEven)
-                            .ok_or(NotConstant)?
-                            .value
+                        libgcc_complex_in(
+                            FpModel::for_isa(self.target.isa()),
+                            op,
+                            [a, b, c, d],
+                            FpRounding::NearestEven,
+                        )
+                        .ok_or(NotConstant)?
+                        .value
                     }
                     (Operand::Complex([a, b]), Operand::Real(r)) => {
                         [arithmetic(a, r, finite)?, arithmetic(b, r, finite)?]
@@ -729,7 +733,15 @@ pub(super) fn representation(
             FloatKind::F32 => (32, 23, 0xff, CIntegerType::UINT),
             FloatKind::F64 => (64, 52, 0x7ff, CIntegerType::ULONG),
             FloatKind::F128 => (128, 112, 0x7fff, CIntegerType::UINT128),
-            FloatKind::X87 => return None,
+            FloatKind::X87 => {
+                // The integer bit and the quiet bit are set; the fraction is
+                // the 62 low payload bits.
+                let bits = (u128::from(negative) << 79)
+                    | (0x7fffu128 << 64)
+                    | (3u128 << 62)
+                    | (payload & ((1u128 << 62) - 1));
+                return Some(CInteger::from_raw(bits, CIntegerType::UINT128));
+            }
         };
         let bits = (u128::from(negative) << (width - 1))
             | ((exponent as u128) << fraction)

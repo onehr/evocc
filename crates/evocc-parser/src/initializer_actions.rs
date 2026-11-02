@@ -472,9 +472,6 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                     self.report("E2202", "invalid-initializer-type", expression.span());
                     return None;
                 }
-                if self.normalize_x87_initializer(target, &path, expression, actions) {
-                    return Some(());
-                }
                 let expression = self.explicit_floating_integer_conversion(target, expression);
                 actions.push(InitAction::store_scalar(
                     path,
