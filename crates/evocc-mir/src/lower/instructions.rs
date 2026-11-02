@@ -122,8 +122,8 @@ pub(super) fn lower_basic(
             });
             lowerer.bind(&a.result, address);
         }
-        // x86-64 Linux: see `tls.rs`.
-        Inst::TlsAddr(a) if target.isa() == crate::Isa::X86_64 => {
+        // x86-64 Linux and Darwin: see `tls.rs`.
+        Inst::TlsAddr(a) if target.isa() == crate::Isa::X86_64 || target == Target::Darwin => {
             tls::lower(target, signatures, lowerer, insts, a)?
         }
         Inst::TlsAddr(a) => {

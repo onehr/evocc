@@ -8,6 +8,7 @@
 
 mod instructions;
 mod syntax;
+mod tls;
 use self::{instructions::emit_inst, syntax::emit_lifecycle};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -835,27 +836,13 @@ fn emit_unit(
             };
             let thread_local =
                 module.is_some_and(|m| m.tls.iter().any(|t| t.symbol == global.symbol));
+            if thread_local && target.is_darwin() {
+                tls::darwin_variable(&mut text, target, global, zero_filled);
+                section = String::new();
+                continue;
+            }
             let wanted = if thread_local {
-                if let Some(name) = &global.section {
-                    format!(
-                        ".section {name:?},\"awT\",%{}",
-                        if global.has_bss_section() {
-                            "nobits"
-                        } else {
-                            "progbits"
-                        }
-                    )
-                } else if options.data_sections {
-                    if zero_filled {
-                        individual(".tbss", "awT", "nobits")
-                    } else {
-                        individual(".tdata", "awT", "progbits")
-                    }
-                } else if zero_filled {
-                    ".section .tbss,\"awT\",%nobits".to_owned()
-                } else {
-                    ".section .tdata,\"awT\",%progbits".to_owned()
-                }
+                tls::elf_section_of(global, options, zero_filled)
             } else if let Some(name) = &global.section {
                 match target {
                     Target::Linux | Target::LinuxRiscv64 | Target::LinuxX86_64 => format!(

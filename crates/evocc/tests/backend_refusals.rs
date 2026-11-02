@@ -42,7 +42,6 @@ fn a_refused_function_does_not_hide_behind_a_translation_unit_error() {
 fn darwin_profile_refusals_are_lowering_diagnostics() {
     for (source, flags, detail) in [
         ("int f(void) __attribute__((section(\".text.custom\")));\nint f(void) { return 0; }\n", &[][..], "explicit function sections"),
-        ("__thread int value;\nint f(void) { return value; }\n", &[][..], "ELF TLS"),
         ("int f(void) __attribute__((patchable_function_entry(2,1)));\nint f(void) { return 0; }\n", &[][..], "patchable function entries"),
         ("int f(void) { return 0; }\n", &["-ffunction-sections"][..], "individual function/data sections"),
     ] {

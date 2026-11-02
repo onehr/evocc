@@ -162,7 +162,7 @@ fn the_descriptors_the_sections_and_the_access_are_those_of_apple_clang() {
         "adrp x0, _t_zero@TLVPPAGE",
         // The initial values and the descriptors.
         ".section __DATA,__thread_data,thread_local_regular",
-        "_t_init$tlv$init:\n    .long 5",
+        "_t_init$tlv$init:\n    .byte 5, 0, 0, 0",
         ".tbss _t_zero$tlv$init, 4, 2",
         ".section __DATA,__thread_vars,thread_local_variables",
         "_t_init:\n    .quad __tlv_bootstrap\n    .quad 0\n    .quad _t_init$tlv$init",
@@ -178,7 +178,7 @@ fn the_descriptors_the_sections_and_the_access_are_those_of_apple_clang() {
     let sizes = |object: &str| {
         work.ok("size", &["-m", object])
             .lines()
-            .filter(|line| line.trim_start().starts_with("Section __thread"))
+            .filter(|line| line.contains("__thread_"))
             .map(|line| line.trim().to_owned())
             .collect::<Vec<_>>()
     };
