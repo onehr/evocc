@@ -397,11 +397,11 @@ A checker with the wrong digest does not run:
 $ evocc --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong \
     --proof-checker="$(command -v evoir-sem)" --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 \
     --core-entry=abs -O0 -fno-builtin abs.c; echo "exit status $?"
-error: proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+error: proof-required compilation refused: checker digest 8bb2feaedf2bd5af2f025033868ced24eac187d12f73655fec6ffe34e805f97c is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
   --> <command-line>:1:1
    |
  1 | --target=aarch64-unknown-linux-gnu --emit=asm --proof-required=proof-wrong --proof-checker=$REPO/lean/.lake/build/bin/evoir-sem --proof-checker-sha256=0000000000000000000000000000000000000000000000000000000000000000 --core-entry=abs -O0 -fno-builtin abs.c
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest b40f67a3a2618c4eea0fcdb8998f0a28e7c605494f77e84a4b6f6203dbcaaaff is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proof-required compilation refused: checker digest 8bb2feaedf2bd5af2f025033868ced24eac187d12f73655fec6ffe34e805f97c is not the pinned digest 0000000000000000000000000000000000000000000000000000000000000000; no output was written
    |
 exit status 5
 ```
