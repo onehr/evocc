@@ -279,8 +279,8 @@ to 8. Every procedure uses existing EvoMIR forms (`ldr.w`, `cmp #imm`,
   comes between. The stack is empty before and after every form, except
   between a call that returns an `f80` and the two pops that follow it, and
   between the push of a result and `ret`. A volatile `f80` access is one `fldt`
-  or one `fstpt`. A plain access moves 8 and 2 bytes through `%r10` and keeps
-  every bit, also of a signaling NaN.
+  or one `fstpt`. A plain access is `movq` and `pinsrw`, or `movq`, `pextrw`
+  and `movw` through `%r10`; it keeps every bit, also of a signaling NaN.
 - **Instructions.** `fldt fstpt fstp fldz faddp fsubrp fmulp fdivrp fucomip
   fcomip fildl fildq fistpl fistpq flds fldl fstps fstpl fadds fnstcw fldcw`
   and, for the sign and the bit moves, `pextrw` and `pinsrw`. There is no
@@ -884,6 +884,13 @@ Receipts record each skip.
 4. Each (producer family, condition) pair, including the refused ones.
 5. Verifier refusals: a forged assignment that keeps a live value in `rax`
    across `sdiv`, a shift amount in `rcx`, an `atomic.rmw` result in `rax`.
+6. The x87 forms: `x86_64_x87.rs` builds one function for each form in the
+   four aliasing classes and compares the result bits and the x87 status flags
+   with the model, under `qemu-x86_64 -cpu qemu64`. `x86_64_x87_agreement.rs`
+   compares the EvoMIR interpreter with the EvoIR interpreter on the same
+   forms and on the complex helpers. The model has the rows of QEMU
+   (`crates/evocc-types/tests/x87_model.rs`) and the hashes of the real libgcc
+   helpers (`floating::complex`).
 
 ### 5.5 ABI cross-call tests
 
@@ -898,7 +905,9 @@ both directions with `gcc-14 -O2`) and `section9_calling_convention_probe.rs`
   or INTEGER+SSE, two floats in one eightbyte, a 12-byte float triple,
   16-byte-aligned records, unions, bit-fields, nested records, arrays in
   records, GNU empty records; MEMORY records (above 16 bytes, packed fields);
-  `long double` shapes.
+  `long double` shapes: `x87_and_complex_calls_agree_with_gcc_and_clang_in_both_directions`
+  adds `long double`, the three `_Complex` types and twenty records of the
+  classes `x87`, `cx87`, SSE and memory (`abi_shapes.py --x87`).
 - Positions: exhaustion at 5, 6 and 7 GPRs and at 7, 8 and 9 SSE registers;
   the all-or-nothing cases (a two-GPR record or `__int128` with one GPR left, a
   mixed record with one bank full, followed by an argument that must still take

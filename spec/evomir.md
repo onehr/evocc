@@ -302,7 +302,7 @@ its destination. Every form uses only the baseline of x86-64: there is no
 | `fp.oeq`, `une`, `quiet_*` | `fucomip`, with `fstp %st(0)`, `sete` and `setnp` or `setne` and `setp` |
 | `fp.olt`, `ole`, `ogt`, `oge` | `fcomip` of the swapped operands, `seta` or `setae` |
 | `fp.to_signed`, `to_unsigned`, `to_int_defined` | the NaN test on the exponent, two `fcomip` against the exact bounds, then `fistpl` or `fistpq` with the rounding of the control word set to zero; zero where a test fails |
-| `ldr.t`, `str.t` | `movq (m), %r10; movq %r10, x; movzwl 8(m), %r10d; pinsrw $4, %r10d, x` and the reverse with `pextrw`. A volatile access is one `fldt` or one `fstpt`. |
+| `ldr.t`, `str.t` | `movq (m), x; pinsrw $4, 8(m), x` and, for a store, `movq x, (m); pextrw $4, x, %r10d; movw %r10w, 8(m)`. A volatile access is one `fldt` or one `fstpt`. |
 
 The call that returns an `f80` pops `%st(0)` and `%st(1)` into `%xmm0` and
 `%xmm1` at once, and `ret` pushes the values it returns. `fcomip` raises
