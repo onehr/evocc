@@ -1915,7 +1915,7 @@ of the world. C lowering emits the real part, then the imaginary part, with
 the same operands and nothing between them. A part has no other effect, and
 no rewrite can replace it by the ordinary operations.
 
-On the Linux GNU target, the helpers are `__mulsc3`, `__muldc3`, `__multc3`,
+On the AArch64 and RISC-V64 Linux GNU targets, the helpers are `__mulsc3`, `__muldc3`, `__multc3`,
 `__divsc3`, `__divdc3` and `__divtc3` of the libgcc.a of GCC 14.2.0 (Debian
 14.2.0-19, SHA-256
 `60dbf748e1c310aa50300a33f30bf4ee070061071aee74a52cf115a7b8765e50`).
@@ -1940,6 +1940,21 @@ The model gives the recorded hashes of the special-value grid of
 `tests/fixtures/floating-complex-grid.c` and of its sample, in the four
 rounding modes. The two interpreters and translation-time evaluation use this
 model.
+
+On x86-64 Linux, the helpers are the same six names, with `__mulxc3` and
+`__divxc3` for `long double`, of the libgcc.a of GCC 14.2.0 (Debian 14.2.0-19)
+for x86_64-linux-gnu (SHA-256
+`c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d`). The
+baseline has no fused multiply-add, so every product and sum is separate. The
+operands of a binary32 or binary64 instruction are in the order that the SSE
+code uses: the first NaN operand wins, and the product `bc` is `cb`, as above.
+`__divsc3` computes the quotient in binary64 and rounds each part once. The
+x87 helpers pick the NaN by the rule of 3.13.7, so no order matters there.
+`tests/fixtures/floating-complex-grid-x86_64.c` and its `.out` record the
+hashes of the grid for the three formats. The hashes of binary32 and binary64
+take every NaN as one NaN, because the emulator that recorded them picks the
+NaN of two operands by the larger significand where the Intel SDM, and the
+model, pick the first operand.
 
 On the Darwin target, the helpers are compiler-rt's, and this revision has no
 model of them. An interpreter that reaches a part stops with `E3067`
@@ -9187,7 +9202,7 @@ to the signature spelling.
 
 ## Revision
 
-**Revision 3.11.0, 2026-11-03.** The x87 format. The type `f80` and its constants (3.13.7) give C `long double` a value on x86-64 Linux. Loads and stores move 10 bytes, and the model follows the x87 hardware. A record mark can carry `sysv=x87` and `sysv=cx87` (9.3, 10.1.3). The diagnostic `E2970`, which refused every x87 value, is removed; no release had it. No registry, row of the Section 6.3 table or proved Core domain changes.
+**Revision 3.11.0, 2026-11-03.** The x87 format. The type `f80` and its constants (3.13.7) give C `long double` a value on x86-64 Linux. Loads and stores move 10 bytes, and the model follows the x87 hardware. A record mark can carry `sysv=x87` and `sysv=cx87` (9.3, 10.1.3). The complex helpers of x86-64 have a model (3.13.5), and `fp.cmul` and `fp.cdiv` take an `f80`. The diagnostic `E2970`, which refused every x87 value, is removed; no release had it. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.10.0, 2026-11-02.** x86-64 `<float.h>`. The cast of a `long double` literal to `float` or `double` is a constant of the target type on x86-64 Linux (3.13.7), because GCC's `<float.h>` spells the double limits so; every other use of an x87 value stays `E2970`. No registry, row of the Section 6.3 table or proved Core domain changes.
 

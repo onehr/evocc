@@ -529,6 +529,73 @@ fn floating_and_variadic_programs_end_as_gcc_14_ends_them() {
 }
 
 #[test]
+fn long_double_and_complex_programs_end_as_gcc_14_ends_them() {
+    run_programs(
+        "long_double",
+        &[
+            (
+                // Values, calls, records, variadic arguments, glibc's printf, a
+                // volatile access, pointer arithmetic and the three complex
+                // types. Each return code names the check that failed.
+                "values",
+                &[],
+                "int snprintf(char *, unsigned long, const char *, ...);\n\
+                 int strcmp(const char *, const char *);\n\
+                 long double id(long double x) { return x; }\n\
+                 long double sum3(long double a, long double b, long double c) { return a + b - c; }\n\
+                 struct R { long double x; int i; };\n\
+                 struct R mk(long double x, int i) { struct R r = { x, i }; return r; }\n\
+                 typedef struct { long double x; } W;\n\
+                 W wrap(W w) { return w; }\n\
+                 long double va(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); long double s = 0;\n\
+                   while (n--) s += __builtin_va_arg(ap, long double); __builtin_va_end(ap); return s; }\n\
+                 int main(void) {\n\
+                   long double a = 1.5L, b = 100.25L, c = 0.5L;\n\
+                   if (sum3(a, b, c) != 101.25L) return 1;\n\
+                   if (id(a) * 2 != 3.0L) return 2;\n\
+                   if ((long long)(b * 4) != 401LL) return 3;\n\
+                   if ((unsigned long long)18446744073709551615.0L != 18446744073709551615ULL) return 4;\n\
+                   if ((double)(1.0L / 3.0L) != 0x1.5555555555555p-2) return 5;\n\
+                   if (1.0L / 3.0L == (long double)(1.0 / 3.0)) return 6;\n\
+                   if (mk(a, 7).i != 7 || mk(a, 7).x != a) return 7;\n\
+                   W w = { b }; if (wrap(w).x != b) return 8;\n\
+                   if (va(3, a, b, c) != 102.25L) return 9;\n\
+                   char buf[64]; snprintf(buf, sizeof buf, \"%Lf|%La\", c, a);\n\
+                   if (strcmp(buf, \"0.500000|0xcp-3\")) return 10;\n\
+                   volatile long double big = 1e4000L; if (!__builtin_isinf(big * big)) return 11;\n\
+                   volatile long double v = 2.5L; v += 1; if (v != 3.5L) return 12;\n\
+                   long double arr[3] = { 1, 2, 3 }; long double *p = arr + 2;\n\
+                   if (*p - arr[0] != 2 || (char *)p - (char *)arr != 32) return 13;\n\
+                   _Complex long double z = __builtin_complex(1.0L, 2.0L); z = z * z;\n\
+                   if (__real__ z != -3.0L || __imag__ z != 4.0L) return 14;\n\
+                   _Complex double d = __builtin_complex(3.0, 4.0); d = d / d;\n\
+                   if (__real__ d != 1.0 || __imag__ d != 0.0) return 15;\n\
+                   _Complex float f = __builtin_complex(1.0f, 1.0f); f = f * f;\n\
+                   if (__real__ f != 0.0f || __imag__ f != 2.0f) return 16;\n\
+                   return 0; }\n",
+                0,
+            ),
+            (
+                // The result of a function, the sign of a zero and the order of a NaN.
+                "special",
+                &[],
+                "long double neg(long double x) { return -x; }\n\
+                 int sign(long double x) { return __builtin_signbit(x) != 0; }\n\
+                 int main(void) {\n\
+                   volatile long double zero = 0.0L, inf = __builtin_infl();\n\
+                   long double nan = zero / zero;\n\
+                   if (nan == nan || !(nan != nan)) return 1;\n\
+                   if (!sign(neg(zero)) || sign(neg(neg(zero)))) return 2;\n\
+                   if (!(inf > 1e4900L) || !(neg(inf) < 0)) return 3;\n\
+                   if (!sign(nan)) return 4;\n\
+                   return 0; }\n",
+                0,
+            ),
+        ],
+    );
+}
+
+#[test]
 fn symbol_metadata_links_and_runs() {
     run_programs(
         "metadata",
