@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::{physical, suffix, Emitter};
-use crate::{AsmBody, AsmClobber, LoadKind, MInst, VReg};
+use crate::{LoadKind, MInst, VReg};
 use evocc_memory::{AtomicOrder, AtomicRmwOp};
 
 /// The width in bits of an atomic access of `kind`.
@@ -68,27 +68,6 @@ impl Emitter<'_> {
             MInst::StackRelease { address } => self.stack_release(*address),
             MInst::Asm(body) => self.assembly(body)?,
             _ => return Err(format!("x86-64 integer emission does not admit {inst:?}")),
-        }
-        Ok(())
-    }
-
-    /// An operand-free `asm`: its template, copied line by line. The register
-    /// allocator and the lowering admit nothing else (design Section 3.11).
-    fn assembly(&mut self, body: &AsmBody) -> Result<(), String> {
-        if !body.outputs.is_empty()
-            || !body.inputs.is_empty()
-            || body
-                .clobbers
-                .iter()
-                .any(|clobber| !matches!(clobber, AsmClobber::Flags | AsmClobber::Memory))
-        {
-            return Err("x86-64 inline assembly admits no operands or register clobbers".into());
-        }
-        for line in body.template.replace("%%", "%").lines() {
-            let line = line.trim();
-            if !line.is_empty() {
-                self.line(line);
-            }
         }
         Ok(())
     }

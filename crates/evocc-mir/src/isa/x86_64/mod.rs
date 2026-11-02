@@ -1,6 +1,7 @@
 pub mod abi;
 pub mod abi_tables;
 pub mod allocation;
+pub(crate) mod assembly;
 pub(crate) mod calls;
 pub(crate) mod classification;
 pub mod conditions;

@@ -51,18 +51,19 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                 .chain(std::iter::once(&block.terminator))
                 .enumerate()
             {
+                if matches!(inst, evocc_evoir::Inst::AsmGoto { .. }) {
+                    errors.push(refusal(
+                        &function.name,
+                        block.id,
+                        index,
+                        "x86-64 inline assembly does not admit asm goto",
+                    ));
+                    continue;
+                }
                 if evocc_evoir::inst_results(inst)
                     .into_iter()
                     .chain(evocc_evoir::inst_uses(inst))
                     .any(|value| !integer(&value.ty))
-                    || match inst {
-                        evocc_evoir::Inst::Asm(assembly) => {
-                            !assembly.outputs.is_empty()
-                                || !assembly.inputs.is_empty()
-                                || assembly.clobbers.iter().any(|c| c != "memory" && c != "cc")
-                        }
-                        other => matches!(other, evocc_evoir::Inst::AsmGoto { .. }),
-                    }
                 {
                     errors.push(refusal(
                         &function.name,

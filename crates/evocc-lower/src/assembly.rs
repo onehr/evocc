@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "assembly_x86_64.rs"]
+mod x86_64;
+
 impl<'a> FunctionLowerer<'a> {
     pub(super) fn bound_assembly_constraint(
         &self,
@@ -15,6 +18,12 @@ impl<'a> FunctionLowerer<'a> {
         let Some(register) = self.local_registers.get(symbol) else {
             return Ok(constraint.to_owned());
         };
+        if self.target.isa() == evocc_types::Isa::X86_64 {
+            return Err(LowerError::AsmOperand {
+                span,
+                reason: "x86-64 inline assembly does not admit a register variable".to_owned(),
+            });
+        }
         // Memory/immediate constraints do not request the object's register.
         if !(matches!(
             constraint,
@@ -173,8 +182,10 @@ impl<'a> FunctionLowerer<'a> {
             span: source.span,
             reason,
         };
+        let x86 = self.target.isa() == evocc_types::Isa::X86_64;
         let mut outputs = Vec::new();
         let mut inputs = Vec::new();
+        let mut effective_inputs = Vec::new();
         let mut result_types = Vec::new();
         let mut writebacks = Vec::new();
         let mut temporary_keys = Vec::new();
@@ -183,17 +194,23 @@ impl<'a> FunctionLowerer<'a> {
         for operand in &source.outputs {
             // Select the register alternative before binding the place. The
             // source keeps its written constraint; IR has no alternatives.
-            let constraint = match operand.constraint.as_str() {
-                "=rm" | "=mr" | "=g" => "=r",
-                "+rm" | "+mr" | "+g" => "+r",
-                "=&rm" | "=&mr" | "=&g" => "=&r",
-                "+&rm" | "+&mr" | "+&g" => "+&r",
-                "=m" => "=Q",
-                "+m" => "+Q",
-                constraint => constraint,
+            let chosen;
+            let constraint = if x86 {
+                chosen = x86_64::output(&operand.constraint).map_err(&refuse)?;
+                chosen.as_str()
+            } else {
+                match operand.constraint.as_str() {
+                    "=rm" | "=mr" | "=g" => "=r",
+                    "+rm" | "+mr" | "+g" => "+r",
+                    "=&rm" | "=&mr" | "=&g" => "=&r",
+                    "+&rm" | "+&mr" | "+&g" => "+&r",
+                    "=m" => "=Q",
+                    "+m" => "+Q",
+                    constraint => constraint,
+                }
             };
             if !matches!(
-                constraint,
+                constraint.split('@').next().unwrap_or(constraint),
                 "=r" | "+r" | "=&r" | "+&r" | "=w" | "+w" | "=&w" | "+&w" | "=Q" | "+Q"
             ) {
                 return Err(refuse(operand.constraint.clone()));
@@ -298,13 +315,11 @@ impl<'a> FunctionLowerer<'a> {
             if operand.constraint.contains('@') {
                 return Err(refuse(operand.constraint.clone()));
             }
-            let immediate = matches!(
-                operand.constraint.as_str(),
-                "I" | "J" | "K" | "L" | "i" | "n"
-            );
+            let effective = self.effective_input_constraint(operand, x86, source.span)?;
+            let immediate = matches!(effective.as_str(), "I" | "J" | "K" | "L" | "i" | "n");
             if immediate {
-                let constant = match self.assembly_constant(operand.expression, &operand.constraint)
-                {
+                effective_inputs.push(effective.clone());
+                let constant = match self.assembly_constant(operand.expression, &effective) {
                     Ok(constant) => constant,
                     Err(error) => {
                         let Some(value) = self.result_after_evaluation(operand.expression) else {
@@ -323,7 +338,8 @@ impl<'a> FunctionLowerer<'a> {
                 pending_inputs.push(AssemblyInputSource::Constant(constant));
                 continue;
             }
-            let value = if evocc_evoir::assembly_memory_constraint(&operand.constraint) {
+            effective_inputs.push(effective.clone());
+            let value = if evocc_evoir::assembly_memory_constraint(&effective) {
                 self.lower_unary(
                     UnaryOp::AddrOf,
                     operand.expression,
@@ -351,7 +367,12 @@ impl<'a> FunctionLowerer<'a> {
             temporary_keys.push(key);
             pending_inputs.push(AssemblyInputSource::Temporary(key));
         }
-        for (operand, pending) in source.inputs.iter().zip(pending_inputs) {
+        for ((operand, pending), effective) in source
+            .inputs
+            .iter()
+            .zip(pending_inputs)
+            .zip(&effective_inputs)
+        {
             // Immediate expression effects have already executed. Define their
             // values here, after other operands may have split the block, so
             // machine lowering need not guess constants through edge arguments.
@@ -362,91 +383,33 @@ impl<'a> FunctionLowerer<'a> {
                 AssemblyInputSource::Temporary(key) => self.token(&state, key)?.value,
             };
             // A tie names a physical location, not a C arithmetic conversion.
-            // RELOC_HIDE ties a pointer to an unsigned long output. Make that
-            // shared address representation explicit before any truncation,
-            // without weakening the IR validator's equal-type requirement.
-            // A wider input supplies the low part of a narrower output
-            // location; never guess high bits for the reverse case.
-            if let [digit @ b'0'..=b'9'] = operand.constraint.as_bytes() {
+            if let [digit @ b'0'..=b'9'] = effective.as_bytes() {
                 if let Some(output) = outputs.get(usize::from(*digit - b'0')) {
-                    if matches!(output.ty, EvoIRType::Bits(_))
-                        && value.ty != EvoIRType::Bits(64)
-                        && evocc_evoir::assembly_address_type(&value.ty)
-                    {
-                        let result = self.fresh_value(EvoIRType::Bits(64));
-                        self.emit(
-                            &state,
-                            Inst::PointerCast {
-                                result: result.clone(),
-                                operand: value,
-                            },
-                        )?;
-                        value = result;
-                    }
-                    if let (EvoIRType::Bits(destination), EvoIRType::Bits(source)) =
-                        (&output.ty, &value.ty)
-                    {
-                        if destination < source {
-                            let result = self.fresh_value(output.ty.clone());
-                            self.emit(
-                                &state,
-                                Inst::Trunc(result.clone(), value, output.ty.clone()),
-                            )?;
-                            value = result;
-                        }
-                    }
-                    if !evocc_evoir::assembly_memory_constraint(&output.constraint)
-                        && output.ty != value.ty
-                        && evocc_evoir::assembly_address_type(&output.ty)
-                        && evocc_evoir::assembly_address_type(&value.ty)
-                    {
-                        if value.ty != EvoIRType::Bits(64) {
-                            let result = self.fresh_value(EvoIRType::Bits(64));
-                            self.emit(
-                                &state,
-                                Inst::PointerCast {
-                                    result: result.clone(),
-                                    operand: value,
-                                },
-                            )?;
-                            value = result;
-                        }
-                        if output.ty != EvoIRType::Bits(64) {
-                            let result = self.fresh_value(output.ty.clone());
-                            self.emit(
-                                &state,
-                                Inst::PointerCast {
-                                    result: result.clone(),
-                                    operand: value,
-                                },
-                            )?;
-                            value = result;
-                        }
-                    }
+                    value = self.convert_tied_input(output, value, &state)?;
                 }
             }
             // An admitted immediate letter paired with r permits a register
             // for every value. Select it after the single evaluation, leaving
             // no alternatives for downstream consumers to resolve.
             let register_alternative = matches!(
-                operand.constraint.as_bytes(),
+                effective.as_bytes(),
                 [b'I' | b'J' | b'K' | b'L' | b'i' | b'n' | b'm', b'r']
                     | [b'r', b'I' | b'J' | b'K' | b'L' | b'i' | b'n' | b'm']
             );
-            let constraint = if operand.constraint == "p" {
+            let constraint = if effective == "p" {
                 if !evocc_evoir::assembly_address_type(&value.ty) {
                     return Err(refuse(operand.constraint.clone()));
                 }
                 "r".to_owned()
-            } else if register_alternative || operand.constraint == "g" {
+            } else if register_alternative || effective == "g" {
                 if !evocc_evoir::assembly_register_type(&value.ty) {
                     return Err(refuse(operand.constraint.clone()));
                 }
                 "r".to_owned()
-            } else if operand.constraint == "m" {
+            } else if effective == "m" {
                 "Q".to_owned()
             } else {
-                operand.constraint.clone()
+                effective.clone()
             };
             inputs.push(AssemblyInput {
                 constraint: self.bound_assembly_constraint(
@@ -467,8 +430,14 @@ impl<'a> FunctionLowerer<'a> {
             .into_iter()
             .map(|ty| self.fresh_value(ty))
             .collect::<Vec<_>>();
+        let template = if x86 && source.goto_span.is_none() {
+            x86_64::check_types(&outputs, &inputs).map_err(&refuse)?;
+            x86_64::template(&source.template, &outputs, &inputs).map_err(&refuse)?
+        } else {
+            source_assembly_template(source)?
+        };
         let assembly = InlineAssembly {
-            template: source_assembly_template(source)?,
+            template,
             volatile: source.volatile_span.is_some(),
             outputs,
             inputs,
@@ -577,6 +546,97 @@ impl<'a> FunctionLowerer<'a> {
         }
         let _ = live_after;
         Ok(Flow { normal })
+    }
+
+    /// A tie names a physical location, not a C arithmetic conversion.
+    /// RELOC_HIDE ties a pointer to an unsigned long output. Make that shared
+    /// address representation explicit before any truncation, without
+    /// weakening the IR validator's equal-type requirement. A wider input
+    /// supplies the low part of a narrower output location; never guess high
+    /// bits for the reverse case.
+    fn convert_tied_input(
+        &mut self,
+        output: &AssemblyOutput,
+        mut value: Value,
+        state: &State,
+    ) -> Result<Value, LowerError> {
+        if matches!(output.ty, EvoIRType::Bits(_))
+            && value.ty != EvoIRType::Bits(64)
+            && evocc_evoir::assembly_address_type(&value.ty)
+        {
+            let result = self.fresh_value(EvoIRType::Bits(64));
+            self.emit(
+                state,
+                Inst::PointerCast {
+                    result: result.clone(),
+                    operand: value,
+                },
+            )?;
+            value = result;
+        }
+        if let (EvoIRType::Bits(destination), EvoIRType::Bits(source)) = (&output.ty, &value.ty) {
+            if destination < source {
+                let result = self.fresh_value(output.ty.clone());
+                self.emit(state, Inst::Trunc(result.clone(), value, output.ty.clone()))?;
+                value = result;
+            }
+        }
+        if !evocc_evoir::assembly_memory_constraint(&output.constraint)
+            && output.ty != value.ty
+            && evocc_evoir::assembly_address_type(&output.ty)
+            && evocc_evoir::assembly_address_type(&value.ty)
+        {
+            if value.ty != EvoIRType::Bits(64) {
+                let result = self.fresh_value(EvoIRType::Bits(64));
+                self.emit(
+                    state,
+                    Inst::PointerCast {
+                        result: result.clone(),
+                        operand: value,
+                    },
+                )?;
+                value = result;
+            }
+            if output.ty != EvoIRType::Bits(64) {
+                let result = self.fresh_value(output.ty.clone());
+                self.emit(
+                    state,
+                    Inst::PointerCast {
+                        result: result.clone(),
+                        operand: value,
+                    },
+                )?;
+                value = result;
+            }
+        }
+        Ok(value)
+    }
+
+    /// The constraint that an input has in EvoIR. On x86-64 it comes from the
+    /// letters of GCC and from whether the operand is a constant.
+    fn effective_input_constraint(
+        &self,
+        operand: &evocc_chir::AsmOperand<'_>,
+        x86: bool,
+        span: SourceSpan,
+    ) -> Result<String, LowerError> {
+        if !x86 {
+            return Ok(operand.constraint.clone());
+        }
+        let refuse = |reason: String| LowerError::AsmOperand { span, reason };
+        let constant = x86_64::takes_immediate(&operand.constraint)
+            .map_err(&refuse)?
+            .is_some_and(|letter| {
+                self.assembly_constant(operand.expression, &letter.to_string())
+                    .is_ok()
+            });
+        Ok(
+            match x86_64::input(&operand.constraint, constant).map_err(&refuse)? {
+                x86_64::Input::Tie => operand.constraint.clone(),
+                x86_64::Input::Immediate(letter) => letter.to_string(),
+                x86_64::Input::Constraint(text) => text,
+            },
+        )
     }
 
     pub(super) fn register_assembly(

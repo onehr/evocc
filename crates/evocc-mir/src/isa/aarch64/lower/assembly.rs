@@ -1,4 +1,5 @@
 use super::*;
+use crate::Isa;
 
 /// Assembly immediates are link-time operands, not runtime address loads.
 /// Keep their pure definition closure for resolution without creating GPRs or
@@ -48,49 +49,97 @@ pub(crate) fn assembly_literal_definitions(block: &Block) -> HashSet<u32> {
     literals
 }
 
+/// Whether the binding of a constraint is spelled with an x86-64 register
+/// name rather than with the `xN` and `vN` of AArch64.
+fn binding_is_x86_64(constraint: &str) -> bool {
+    constraint.split_once('@').is_some_and(|(_, register)| {
+        !(register.starts_with(['x', 'v'])
+            && register.len() > 1
+            && register[1..].bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// The width letters `B H W K Q` of an x86-64 template (EvoIR Section 3.11).
+fn has_x86_64_view(template: &str) -> bool {
+    let bytes = template.as_bytes();
+    bytes.windows(3).enumerate().any(|(at, window)| {
+        window[0] == b'%'
+            && matches!(window[1], b'B' | b'H' | b'W' | b'K' | b'Q')
+            && (window[2].is_ascii_digit() || window[2] == b'[')
+            && (at == 0 || bytes[at - 1] != b'%')
+    })
+}
+
 /// Whether every constraint and clobber of one `asm` is in the closed
 /// vocabulary EvoMIR carries.
 ///
 /// EvoIR has already refused anything outside its own table (`E3021`); this is
 /// the machine side of the same closure, so a constraint EvoMIR cannot spell
-/// is named rather than approximated.
-pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly) -> Result<(), String> {
-    for output in &assembly.outputs {
-        if AsmConstraint::parse(evocc_evoir::assembly_register_binding(&output.constraint)?.0)
-            .is_none()
+/// is named rather than approximated. EvoIR spells the registers of every
+/// target, so a name of another target is refused here.
+pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result<(), String> {
+    let x86 = isa == Isa::X86_64;
+    for operand in assembly
+        .outputs
+        .iter()
+        .map(|output| (&output.constraint, "output"))
+        .chain(
+            assembly
+                .inputs
+                .iter()
+                .map(|input| (&input.constraint, "input")),
+        )
+    {
+        let (constraint, role) = operand;
+        if AsmConstraint::parse(evocc_evoir::assembly_register_binding(constraint)?.0).is_none()
+            || (binding_is_x86_64(constraint) != x86 && constraint.contains('@'))
         {
-            return Err(format!(
-                "an assembly output constraint '{}'",
-                output.constraint
-            ));
+            return Err(format!("an assembly {role} constraint '{constraint}'"));
         }
     }
-    for input in &assembly.inputs {
-        if AsmConstraint::parse(evocc_evoir::assembly_register_binding(&input.constraint)?.0)
-            .is_none()
-        {
-            return Err(format!(
-                "an assembly input constraint '{}'",
-                input.constraint
-            ));
-        }
+    if !x86 && has_x86_64_view(&assembly.template) {
+        return Err("an assembly template with an x86-64 width modifier".to_owned());
     }
     for clobber in &assembly.clobbers {
-        match AsmClobber::parse(clobber) {
-            None => return Err(format!("an assembly clobber '{clobber}'")),
+        match clobber_of(isa, clobber)? {
             // Section 6.7: the frame record and every frame address use the
             // frame register after the prologue, so no `asm` may write it.
-            Some(AsmClobber::Register(number))
-                if number == crate::isa::aarch64::regfile::FRAME_POINTER =>
+            AsmClobber::Register(number)
+                if !x86 && number == crate::isa::aarch64::regfile::FRAME_POINTER =>
             {
                 return Err(format!(
                     "an assembly clobber '{clobber}' of the frame register"
                 ));
             }
-            Some(_) => {}
+            // The same holds for `rbp`, and `rsp` is the stack register.
+            AsmClobber::Register(number)
+                if x86
+                    && matches!(
+                        number,
+                        crate::isa::x86_64::regfile::FRAME_POINTER | STACK_POINTER_NUMBER
+                    ) =>
+            {
+                return Err(format!(
+                    "an assembly clobber '{clobber}' of the frame register or the stack register"
+                ));
+            }
+            _ => {}
         }
     }
     Ok(())
+}
+
+/// The number of `rsp` in the register file of x86-64.
+const STACK_POINTER_NUMBER: u8 = 4;
+
+/// One clobber name, read in the vocabulary of the target.
+pub(crate) fn clobber_of(isa: Isa, name: &str) -> Result<AsmClobber, String> {
+    if isa == Isa::X86_64 {
+        crate::isa::x86_64::assembly::clobber(name)
+    } else {
+        AsmClobber::parse(name)
+    }
+    .ok_or_else(|| format!("an assembly clobber '{name}'"))
 }
 
 /// Carry one EvoIR `asm` into its EvoMIR body.
@@ -237,12 +286,11 @@ pub(crate) fn lower_assembly(
     }
     inputs.extend(read_write_inputs);
 
-    let mut clobbers = Vec::new();
-    for clobber in &assembly.clobbers {
-        clobbers.push(
-            AsmClobber::parse(clobber).ok_or_else(|| format!("an assembly clobber '{clobber}'"))?,
-        );
-    }
+    let clobbers = assembly
+        .clobbers
+        .iter()
+        .map(|clobber| clobber_of(lowerer.abi.register_names(), clobber))
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(AsmBody {
         template: assembly.template.clone(),

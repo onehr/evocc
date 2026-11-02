@@ -18,6 +18,7 @@ IN(a, "eax") IN(b, "ebx") IN(c, "ecx") IN(d, "edx") IN(S, "esi") IN(D, "edi")
 OUT(a, "eax") OUT(b, "ebx") OUT(c, "ecx") OUT(d, "edx") OUT(S, "esi") OUT(D, "edi")
 static unsigned long r_(unsigned long v) { unsigned long o; __asm__("movq %1, %0" : "=r"(o) : "r"(v)); return o; }
 static unsigned char q_(unsigned a, unsigned b) { unsigned char r; __asm__("cmpl %2, %1; setb %0" : "=q"(r) : "r"(a), "r"(b) : "cc"); return r; }
+static int q_use(unsigned a, unsigned b) { unsigned char r = q_(a, b); return r == 1 ? 100 : r == 0 ? 200 : 300; }
 static unsigned i_(unsigned a) { unsigned r; __asm__("movl %1, %0; addl %2, %0" : "=r"(r) : "r"(a), "i"(1000)); return r; }
 static unsigned n_(unsigned a) { unsigned r; __asm__("movl %1, %0; subl %2, %0" : "=r"(r) : "r"(a), "n"(7)); return r; }
 static unsigned m_(unsigned *p) { unsigned r; __asm__("movl %1, %0" : "=r"(r) : "m"(*p)); return r; }
@@ -32,7 +33,7 @@ int main(void)
     unsigned cell = 5;
     printf("in %u %u %u %u %u %u\n", in_a(1), in_b(2), in_c(3), in_d(4), in_S(5), in_D(6));
     printf("out %u %u %u %u %u %u\n", out_a(11), out_b(12), out_c(13), out_d(14), out_S(15), out_D(16));
-    printf("r %lu q %d %d i %u n %u\n", r_(123456789012UL), q_(1, 2), q_(2, 1), i_(5), n_(50));
+    printf("r %lu q %d %d %d %d i %u n %u\n", r_(123456789012UL), q_(1, 2), q_(2, 1), q_use(1, 2), q_use(2, 1), i_(5), n_(50));
     m_out(&cell, 99);
     printf("m %u %u g %u %u %u\n", m_(&cell), cell, g_in(31), g_imm(), g_out(32));
     printf("x %g %g\n", x_sqrt(2.25), x_add(1.5f, 2.25f));

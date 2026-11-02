@@ -29,6 +29,7 @@ fn physical(number: u8, bits: u16) -> String {
     format!("%{}", view.spell(number))
 }
 
+mod assembly;
 mod floating;
 mod frame;
 mod memory;

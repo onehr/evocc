@@ -749,7 +749,7 @@ fn scan_inst(
         }
         // Section 4 carries both assembly forms through the same vocabulary.
         Inst::Asm(assembly) | Inst::AsmGoto { assembly, .. } => {
-            if let Err(detail) = assembly_vocabulary(assembly) {
+            if let Err(detail) = assembly_vocabulary(assembly, target.isa()) {
                 report(E4009, block, index, detail);
             }
         }

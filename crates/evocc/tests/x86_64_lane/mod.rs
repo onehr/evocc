@@ -3,6 +3,9 @@
 //! probe image). GCC 14 is the oracle: every build of a program prints the
 //! same bytes.
 
+// Each test crate that includes this module uses some of the functions.
+#![allow(dead_code)]
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

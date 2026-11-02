@@ -79,6 +79,16 @@ impl LoweringAbi {
         }
     }
 
+    /// The instruction set whose register names an `asm` clobber spells.
+    /// RISC-V64 lowers through the AArch64 value, and its backend refuses a
+    /// register clobber by name.
+    pub(crate) fn register_names(self) -> Isa {
+        match self {
+            Self::Aarch64(_) => Isa::Aarch64,
+            Self::X86_64(_) => Isa::X86_64,
+        }
+    }
+
     pub(crate) fn facts(self) -> &'static crate::generic::abi::AbiFacts {
         match self {
             Self::Aarch64(abi) => &abi.facts,

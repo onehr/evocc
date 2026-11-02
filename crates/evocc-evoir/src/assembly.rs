@@ -6,6 +6,8 @@ use crate::{BlockId, Value};
 
 #[path = "assembly_registers.rs"]
 mod registers;
+#[path = "assembly_x86_64.rs"]
+mod x86_64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyOutput {
@@ -63,6 +65,20 @@ pub fn assembly_register_binding(constraint: &str) -> Result<(&str, Option<u8>),
     let Some((base, register)) = constraint.split_once('@') else {
         return Ok((constraint, None));
     };
+    // An x86-64 register is bound by its 64-bit name: `=r@rax`, `w@xmm3`.
+    if let Some(bound) = x86_64::binding(register) {
+        let simd = matches!(base, "w" | "=w" | "+w" | "=&w" | "+&w");
+        let general = matches!(base, "r" | "=r" | "+r" | "=&r" | "+&r")
+            || (base.len() == 1 && base.as_bytes()[0].is_ascii_digit());
+        return match bound {
+            Ok(number) if (number >= registers::SIMD_BASE) == simd && (simd || general) => {
+                Ok((base, Some(number)))
+            }
+            _ => Err(format!(
+                "unsupported assembly register binding {constraint}"
+            )),
+        };
+    }
     if let Some(number) = register
         .strip_prefix(registers::SIMD_BINDING_PREFIX)
         .and_then(|text| text.parse::<u8>().ok())
@@ -293,7 +309,20 @@ impl InlineAssembly {
             let modifier = bytes.get(position).copied().filter(|byte| {
                 matches!(
                     byte,
-                    b'w' | b'x' | b'l' | b'c' | b'a' | b'b' | b'h' | b's' | b'd' | b'q'
+                    b'w' | b'x'
+                        | b'l'
+                        | b'c'
+                        | b'a'
+                        | b'b'
+                        | b'h'
+                        | b's'
+                        | b'd'
+                        | b'q'
+                        | b'B'
+                        | b'H'
+                        | b'W'
+                        | b'K'
+                        | b'Q'
                 )
             });
             position += usize::from(modifier.is_some());
@@ -356,7 +385,11 @@ impl InlineAssembly {
             };
             let (constraint, _) = assembly_register_binding(constraint)?;
             let simd = assembly_simd_type(ty);
-            if (simd && matches!(modifier, Some(b'w' | b'x' | b'a' | b'c')))
+            if (simd
+                && matches!(
+                    modifier,
+                    Some(b'w' | b'x' | b'a' | b'c' | b'B' | b'H' | b'W' | b'K' | b'Q')
+                ))
                 || (!simd && matches!(modifier, Some(b'b' | b'h' | b's' | b'd' | b'q')))
             {
                 return Err(format!(
@@ -416,12 +449,22 @@ pub fn assembly_simd_type(ty: &EvoIRType) -> bool {
     }
 }
 
+/// The register of an x86-64 name in any width, in the numbering of the
+/// register file (the SIMD bank starts at 64).
+#[must_use]
+pub fn assembly_x86_64_register(name: &str) -> Option<u8> {
+    x86_64::register(name)
+}
+
 #[must_use]
 pub fn assembly_clobber(name: &str) -> bool {
     matches!(name, "memory" | "cc") || assembly_clobber_register(name).is_some()
 }
 
 fn assembly_clobber_register(name: &str) -> Option<u8> {
+    if let Some(number) = x86_64::register(name) {
+        return Some(number);
+    }
     if let Some(number) = name.strip_prefix(registers::SIMD_CLOBBER_PREFIXES) {
         number
             .parse::<u8>()
