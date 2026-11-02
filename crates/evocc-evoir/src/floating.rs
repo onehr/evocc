@@ -327,13 +327,19 @@ impl FloatingInst {
 impl FloatingInst {
     /// Whether the operands have encodings that the operation computes with.
     /// An x87 operand of arithmetic, a comparison or a conversion must be
-    /// canonical; moving the bits and flipping the sign accept any pattern.
-    pub fn operands_computable(&self, inputs: &[u128]) -> bool {
+    /// canonical, and only the x86-64 model has the format; moving the bits
+    /// and flipping the sign accept any pattern.
+    pub fn operands_computable(&self, model: FpModel, inputs: &[u128]) -> bool {
         if matches!(
             self.op,
             FloatingOp::Constant(_) | FloatingOp::Neg | FloatingOp::ToBits | FloatingOp::FromBits
         ) {
             return true;
+        }
+        let x87 = self.arguments.iter().any(|a| a.ty == EvoIRType::F80)
+            || self.result.ty == EvoIRType::F80;
+        if x87 && model != FpModel::X86_64 {
+            return false;
         }
         self.arguments.iter().zip(inputs).all(|(argument, bits)| {
             floating_kind(&argument.ty).is_none_or(|kind| {
@@ -386,7 +392,7 @@ pub(super) fn execute(
         .iter()
         .map(|v| read_value(values, v, block))
         .collect::<Result<Vec<_>, _>>()?;
-    if !inst.operands_computable(&args) {
+    if !inst.operands_computable(model, &args) {
         return Err(InterpreterError::NonCanonicalOperand { block });
     }
     write_value(values, &inst.result, inst.evaluate_in(model, &args));

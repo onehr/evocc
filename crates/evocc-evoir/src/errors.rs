@@ -106,9 +106,10 @@ pub enum InterpreterError {
     ComplexHelperUnavailable {
         block: BlockId,
     },
-    /// An x87 operand with an encoding that arithmetic refuses: the hardware
-    /// computes the default NaN for it, and the interpreters do not follow
-    /// (3.13.7). `E3007`.
+    /// An x87 operand with an encoding that arithmetic refuses, or an x87
+    /// value on a target other than x86-64: the hardware computes the default
+    /// NaN for the first, and the interpreters do not follow (3.13.7).
+    /// `E3007`.
     NonCanonicalOperand {
         block: BlockId,
     },
@@ -300,7 +301,7 @@ impl fmt::Display for InterpreterError {
             ),
             Self::NonCanonicalOperand { block } => write!(
                 formatter,
-                "E3007: unsupported-interpreter-input: a non-canonical x87 operand in block {block}"
+                "E3007: unsupported-interpreter-input: an x87 operand that the model does not compute in block {block}"
             ),
             Self::ComplexHelperUnavailable { block } => write!(
                 formatter,

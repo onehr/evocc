@@ -175,7 +175,10 @@ pub(super) fn execute(
         .iter()
         .map(|value| read_value(values, value, block))
         .collect::<Result<Vec<_>, _>>()?;
-    if !operation.instruction.operands_computable(&inputs) {
+    if !operation
+        .instruction
+        .operands_computable(state.fp_model, &inputs)
+    {
         return Err(InterpreterError::NonCanonicalOperand { block });
     }
     let environment = state.world.fp_environment();

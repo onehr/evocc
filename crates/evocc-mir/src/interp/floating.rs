@@ -141,9 +141,9 @@ pub(super) fn execute(state: &mut State, frame: &mut Frame, inst: &MInst) -> Res
             }
         })
         .collect::<Vec<_>>();
-    if !operation.operands_computable(&values) {
+    if !operation.operands_computable(state.fp_model, &values) {
         return Err(MirError::Invalid {
-            detail: "a non-canonical x87 operand".into(),
+            detail: "an x87 operand that the model does not compute".into(),
         });
     }
     let bits = if *strict {
