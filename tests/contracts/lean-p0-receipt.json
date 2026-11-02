@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.10.0** | **Pinned ground truth**",
     "spec_sha256": "28efaff49fa916bd4dcdc98644702fc77604b0f9c367dd4d165d430a2c844c1a",
-    "lean_commit": "a87acaa197290588c546cf54a97182cbb06b4c01",
+    "lean_commit": "d42e535f74a330b91581393a7582ddcf79be730b",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -340,6 +340,8 @@
       "lean/EvoIR/MachineSelectionGuard.lean",
       "lean/EvoIR/MachineSelectionModule.lean",
       "lean/EvoIR/MachineSelectionMultiply.lean",
+      "lean/EvoIR/MachineSelectionNarrowCFGTests.lean",
+      "lean/EvoIR/MachineSelectionNarrowTests.lean",
       "lean/EvoIR/MachineSelectionNormal.lean",
       "lean/EvoIR/MachineSelectionNormalTests.lean",
       "lean/EvoIR/MachineSelectionPair.lean",
@@ -387,6 +389,7 @@
       "lean/EvoIR/MachineTransportTerms.lean",
       "lean/EvoIR/MachineTransportTests.lean",
       "lean/EvoIR/MachineTransportWrites.lean",
+      "lean/EvoIR/MachineWidthFacts.lean",
       "lean/EvoIR/MachineWrites.lean",
       "lean/EvoIR/Pipeline/Check.lean",
       "lean/EvoIR/Pipeline/Soundness.lean",
@@ -467,6 +470,7 @@
         "EvoIR.Alloc.Soundness",
         "EvoIR.Alloc.AcceptanceTests",
         "EvoIR.MachineSelectionDivisionTests",
+        "EvoIR.MachineSelectionNarrowTests",
         "EvoIR.Asm.Baseline",
         "EvoIR.Asm.CheckTests",
         "EvoIR.Asm.PrintTests",
@@ -1281,6 +1285,7 @@
         "EvoIR.MachineSelectionCallerTests",
         "EvoIR.MachineSelectionDemandCallerTests",
         "EvoIR.MachineSelectionTokenFunctionTests",
+        "EvoIR.MachineSelectionNarrowCFGTests",
         "EvoIR.IRPoisonProposalTests",
         "EvoIR.IRPoisonSoundTests",
         "EvoIR.MachinePrivateProposalTests",
@@ -1661,6 +1666,7 @@
       "lean/EvoIR/MachineSelectionCutpoint.lean": [
         "EvoIR.MachineSelectionEdges",
         "EvoIR.MachineSelectionPair",
+        "EvoIR.MachineWidthFacts",
         "EvoIR.Core.SymbolicEdge"
       ],
       "lean/EvoIR/MachineSelectionDemandArguments.lean": [
@@ -1711,6 +1717,12 @@
       ],
       "lean/EvoIR/MachineSelectionMultiply.lean": [
         "EvoIR.MachineSelectionNormal"
+      ],
+      "lean/EvoIR/MachineSelectionNarrowCFGTests.lean": [
+        "EvoIR.MachineSelectionTokenFunction"
+      ],
+      "lean/EvoIR/MachineSelectionNarrowTests.lean": [
+        "EvoIR.MachineSelectionConditional"
       ],
       "lean/EvoIR/MachineSelectionNormal.lean": [
         "EvoIR.MachineSelectionConvert",
@@ -1887,6 +1899,9 @@
       "lean/EvoIR/MachineTransportWrites.lean": [
         "EvoIR.MachineTransportResults",
         "EvoIR.MachineWrites"
+      ],
+      "lean/EvoIR/MachineWidthFacts.lean": [
+        "EvoIR.Machine"
       ],
       "lean/EvoIR/MachineWrites.lean": [
         "EvoIR.MachineExecution"
