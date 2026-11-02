@@ -49,4 +49,77 @@ theorem signed_byte_word (σ : Subst Γ) :
 
 #print axioms signed_byte_word
 
+/-! C2: the compare of extended operands is the compare of the narrow values. -/
+
+private def other8 : Term Γ 8 := input "y" 8
+private def widened (cast : CastOp) (a : Term Γ 8) : Term Γ 32 := .cast cast 32 a
+private def byteTest (op : CmpOp) : Term Γ 1 := .cmp op low8 (.const 8 0)
+
+-- `if (c)`, `!c`, `c ? a : b` and `c && y` test the byte against zero. The machine tests
+-- the extended register against zero.
+example : (checkTerm (byteTest .ne) (.cmp .ne (widened .zext low8) (.const 32 0))).isSome = true := by
+  decide
+example : (checkTerm (byteTest .eq) (.cmp .eq (widened .zext low8) (.const 32 0))).isSome = true := by
+  decide
+example : (checkTerm (byteTest .ne) (.cmp .ne (widened .sext low8) (.const 32 0))).isSome = true := by
+  decide
+-- The extended operands of two bytes. A zero extension is not negative, so the signed
+-- compare of the extended values is the unsigned compare of the bytes.
+example : (checkTerm (.cmp .ult low8 other8)
+    (.cmp .slt (widened .zext low8) (widened .zext other8))).isSome = true := by decide
+example : (checkTerm (.cmp .ule low8 other8)
+    (.cmp .ule (widened .zext low8) (widened .zext other8))).isSome = true := by decide
+example : (checkTerm (.cmp .eq low8 other8)
+    (.cmp .eq (widened .zext low8) (widened .zext other8))).isSome = true := by decide
+example : (checkTerm (.cmp .slt low8 other8)
+    (.cmp .slt (widened .sext low8) (widened .sext other8))).isSome = true := by decide
+-- The constant is the zero extension of 255 and the sign extension of -1.
+example : (checkTerm (.cmp .ne low8 (.const 8 255)) (.cmp .ne (widened .zext low8) (.const 32 255))).isSome
+    = true := by decide
+example : (checkTerm (.cmp .ne low8 (.const 8 255))
+    (.cmp .ne (widened .sext low8) (.const 32 4294967295))).isSome = true := by decide
+
+-- A constant outside the byte, the wrong predicate, a different byte, and mixed extensions
+-- change the value for some input.
+example : (checkTerm (byteTest .ne) (.cmp .ne (widened .zext low8) (.const 32 256))).isNone = true := by
+  decide
+example : (checkTerm (byteTest .ne) (.cmp .eq (widened .zext low8) (.const 32 0))).isNone = true := by
+  decide
+example : (checkTerm (byteTest .ne) (.cmp .ne (widened .zext other8) (.const 32 0))).isNone = true := by
+  decide
+example : (checkTerm (.cmp .ne low8 (.const 8 255)) (.cmp .ne (widened .sext low8) (.const 32 255))).isNone
+    = true := by decide
+example : (checkTerm (.cmp .ult low8 other8)
+    (.cmp .ult (widened .zext low8) (widened .sext other8))).isNone = true := by decide
+-- Sign extensions keep the signed order only: the unsigned compare of the extended values
+-- is not the unsigned compare of the bytes, and a zero extension is not a signed compare.
+example : (checkTerm (.cmp .ult low8 other8)
+    (.cmp .ult (widened .sext low8) (widened .sext other8))).isNone = true := by decide
+example : (checkTerm (.cmp .slt low8 other8)
+    (.cmp .slt (widened .zext low8) (widened .zext other8))).isNone = true := by decide
+
+-- The flags of `cmp w1, #0` after `uxtb w1, w0` or `sxtb w1, w0`, against the byte test.
+private def extendedFlags (op : EvoIR.Machine.ExtOp) : FlagExpr Γ :=
+  .comparison .w (.normalize .gpr32 (.extend op (.input ⟨32, x⟩))) (.literal 0)
+example : (checkFlag (byteTest .ne) (extendedFlags .uxtb) .ne).isSome = true := by decide
+example : (checkFlag (byteTest .eq) (extendedFlags .uxtb) .eq).isSome = true := by decide
+example : (checkFlag (byteTest .ne) (extendedFlags .sxtb) .ne).isSome = true := by decide
+-- A target that drops the `uxtb` before the compare reads the bits above the byte.
+example : (checkFlag (byteTest .ne) (.comparison .w (.input ⟨32, x⟩) (.literal 0)) .ne).isNone = true := by
+  decide
+-- The extension of another width, and the opposite condition.
+example : (checkFlag (byteTest .ne) (extendedFlags .uxth) .ne).isNone = true := by decide
+example : (checkFlag (byteTest .ne) (extendedFlags .uxtb) .eq).isNone = true := by decide
+
+/-- The accepted check gives the equation for every valuation. -/
+theorem byte_test_flags (σ : Subst Γ) :
+    EvoIR.Machine.condition ((extendedFlags .uxtb).denote σ) .ne =
+      .ok ((denoteTerm σ (byteTest .ne)).getLsbD 0) := by
+  have accepted : (checkFlag (byteTest .ne) (extendedFlags .uxtb) .ne).isSome = true := by decide
+  cases found : checkFlag (byteTest .ne) (extendedFlags .uxtb) .ne with
+  | none => simp [found] at accepted
+  | some proof => exact proof.down σ
+
+#print axioms byte_test_flags
+
 end EvoIR.Core.Symbolic.MachineSelection.NarrowTests
