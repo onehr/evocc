@@ -171,5 +171,10 @@ $ tools/export-sysroot.sh
 Without that image, copy the headers from a release archive of the same version: unpack the
 archive and move its `sysroot/` directory into the checkout.
 
+For `--target=x86_64-unknown-linux-gnu` the directory is `sysroot/x86_64-unknown-linux-gnu/`.
+`tools/export-sysroot.sh --target x86_64-unknown-linux-gnu` writes it from the image
+`evo-nexlab-amd64:sealed`. On macOS the driver assembles and links in that image, which runs under
+Rosetta or QEMU. The 0.1.0 archives do not hold this target.
+
 The rest of this book calls the four programs by their names, `evo`, `evocc`, `evocc-checker` and
 `evoir-sem`, and expects them on your `PATH`.
