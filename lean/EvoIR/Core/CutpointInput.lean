@@ -28,6 +28,7 @@ def sourceSites : Nat → Nat → List Source.Frame → SiteWalk → List Source
         sourceSites fuel count (.loopBody condition none body :: k) (.statement body)
     | .doWhile body condition =>
       sourceSites fuel count (.loopBody condition none body :: k) (.statement body)
+    | .switch _ _ items => sourceSites fuel count (.scope count :: .switchEnd :: k) (.items items)
     | .for init condition increment body =>
       let n := count + (match init with | .declarations objects => objects.length | _ => 0)
       let test := condition.getD (.literal .int 1)

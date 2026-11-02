@@ -50,7 +50,7 @@ mutual
     all_goals try (solve | apply isFalse; intro h; cases h)
     all_goals try (solve | exact isTrue rfl)
     all_goals simp only [Stmt.expression.injEq, Stmt.return.injEq, Stmt.compound.injEq,
-      Stmt.ite.injEq, Stmt.while.injEq, Stmt.doWhile.injEq, Stmt.for.injEq]
+      Stmt.ite.injEq, Stmt.while.injEq, Stmt.doWhile.injEq, Stmt.for.injEq, Stmt.switch.injEq]
     all_goals repeat first
       | apply andDec
       | exact stmtDecEq _ _

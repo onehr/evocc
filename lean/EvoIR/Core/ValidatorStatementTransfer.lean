@@ -26,11 +26,12 @@ theorem validator_abrupt_control_preserves (program : Program) (entryType : IntT
     (task : ValidatorStatementTask callees statement) (models : task.environment.Models state.locals)
     (tail : ValidatorContinuation program entryType state.functionId task.output state.continuation) :
     ValidatorMachineInvariant program entryType (enterStatement state statement) := by
-  obtain ⟨inLoop, _⟩ := checked_abrupt_statement callees task.result task.checked.fuel task.depth
-    task.checkedInput statement task.checked.facts abrupt task.checked.accepted
+  obtain ⟨inLoop, inLoopContinue, _⟩ := checked_abrupt_statement callees task.result
+    task.checked.fuel task.depth task.checkedInput statement task.checked.facts abrupt
+    task.checked.accepted
   rcases abrupt with rfl | rfl
-  all_goals
-    exact .running _ task.output checked (.delivered _ _ _ ⟨rfl, inLoop, models⟩) tail
+  · exact .running _ task.output checked (.delivered _ _ _ ⟨rfl, inLoop, models⟩) tail
+  · exact .running _ task.output checked (.delivered _ _ _ ⟨rfl, inLoopContinue rfl, models⟩) tail
 
 theorem validator_expression_statement_preserves (program : Program) (entryType : IntType)
     (checked : CheckedSourceProgram program) (state : State) (callees : List Function)
@@ -114,7 +115,7 @@ theorem validator_while_control_preserves (program : Program) (entryType : IntTy
   let bodyTask := ValidatorStatementTask.ofChecked callees body tested
     {task.checkedInput with initialized := conditionFacts.initialized}
     task.bindings (fun id member => mem_validator_union id _ _ |>.mpr (Or.inr member))
-    task.result (task.depth + 1) ⟨fuel, bodyFacts, bodyAccepted⟩
+    task.result (task.depth + 2) ⟨fuel, bodyFacts, bodyAccepted⟩
   let loop : ValidatorLoop callees := {
     condition
     increment := none
@@ -170,7 +171,7 @@ theorem validator_do_while_control_preserves (program : Program) (entryType : In
     ⟨task.environment, task.checkedInput, ⟨fuel, conditionFacts, conditionAccepted⟩,
       fun id => by simp [lookup, task.bindings], task.initialized⟩
   let bodyTask := ValidatorStatementTask.ofChecked callees body task.environment task.checkedInput
-    task.bindings task.initialized task.result (task.depth + 1) ⟨fuel, bodyFacts, bodyAccepted⟩
+    task.bindings task.initialized task.result (task.depth + 2) ⟨fuel, bodyFacts, bodyAccepted⟩
   let loop : ValidatorLoop callees := {
     condition
     increment := none

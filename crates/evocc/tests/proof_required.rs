@@ -516,6 +516,149 @@ fn a_call_argument_may_be_a_widened_comparison_when_the_callee_loops() {
     );
 }
 
+/// A `switch` runs the statements of its body from the label that matches. A `case` falls
+/// through to the next label, `break` leaves the `switch`, and `default` is taken when no
+/// `case` matches.
+#[test]
+fn a_switch_falls_through_from_one_case_to_the_next() {
+    accept_text(
+        "int sw(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 10;\n        break;\n    case 2:\n        y = 20;\n    case 3:\n        y = y + 1;\n        break;\n    default:\n        y = 7;\n    }\n    return y;\n}\n",
+        &["sw"],
+    );
+}
+
+/// `default` may stand first, in the middle or last. It is taken when no `case` matches,
+/// wherever it stands, and a statement falls through into it and out of it.
+#[test]
+fn default_may_stand_first_in_the_middle_or_last() {
+    accept_text(
+        "int d_first(int x)\n{\n    int y = 0;\n    switch (x) {\n    default:\n        y = 5;\n    case 1:\n        y = y + 1;\n        break;\n    case 2:\n        y = y + 2;\n    }\n    return y;\n}\nint d_middle(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 1;\n        break;\n    default:\n        y = y + 3;\n    case 2:\n        y = y + 2;\n        break;\n    case 3:\n        y = 9;\n    }\n    return y;\n}\nint d_last(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 1;\n    case 2:\n        y = y + 2;\n        break;\n    default:\n        y = 4;\n    }\n    return y;\n}\n",
+        &["d_first", "d_middle", "d_last"],
+    );
+}
+
+/// With no `default` and no matching `case`, control goes past the `switch`. An empty body and
+/// statements before the first label run nothing.
+#[test]
+fn a_switch_may_match_no_case_and_have_no_default() {
+    accept_text(
+        "int nodefault(int x)\n{\n    int y = 3;\n    switch (x) {\n    case 1:\n        y = 10;\n        break;\n    case 2:\n        y = 20;\n        break;\n    }\n    return y;\n}\nint empty(int x)\n{\n    int y = 1;\n    switch (x) {\n    }\n    return y;\n}\nint dead(int x)\n{\n    int y = 1;\n    switch (x) {\n        y = 2;\n    }\n    return y;\n}\n",
+        &["nodefault", "empty", "dead"],
+    );
+}
+
+/// `break` leaves the `switch` from inside an `if`, and the `if` that does not break falls
+/// through to the next label.
+#[test]
+fn break_may_leave_a_switch_from_a_nested_if() {
+    accept_text(
+        "int nested_break(int x, int z)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        if (z > 3) {\n            y = 1;\n            break;\n        }\n        y = 2;\n    case 2:\n        y = y + 5;\n    }\n    return y;\n}\n",
+        &["nested_break"],
+    );
+}
+
+/// `continue` in a `switch` goes to the loop around it, and `break` leaves only the `switch`.
+#[test]
+fn continue_in_a_switch_goes_to_the_loop() {
+    accept_text(
+        "int cont(int n)\n{\n    int s = 0;\n    for (int i = 0; i < n; i++) {\n        switch (i & 3) {\n        case 0:\n            continue;\n        case 1:\n            s = s + 1;\n            break;\n        default:\n            s = s + 10;\n        }\n        s = s + 100;\n    }\n    return s;\n}\n",
+        &["cont"],
+    );
+}
+
+/// A loop stands in a case, and control reaches the loop of the second case by the
+/// dispatch and by falling through from the first.
+#[test]
+fn a_loop_may_stand_in_a_case() {
+    accept_text(
+        "int loop_in_case(int x, int n)\n{\n    int s = 0;\n    switch (x) {\n    case 1:\n        for (int i = 0; i < n; i++)\n            s = s + i;\n    case 2:\n        while (n > 0) {\n            s = s + 2;\n            n = n - 1;\n        }\n        break;\n    default:\n        s = 5;\n    }\n    return s;\n}\n",
+        &["loop_in_case"],
+    );
+}
+
+/// A `switch` stands in the body of a loop.
+#[test]
+fn a_switch_may_stand_in_a_loop() {
+    accept_text(
+        "int in_loop(int n)\n{\n    int s = 0;\n    int i = 0;\n    while (i < n) {\n        switch (i % 3) {\n        case 0:\n            s = s + 1;\n            break;\n        case 1:\n            s = s + 2;\n        default:\n            s = s + 3;\n        }\n        i = i + 1;\n    }\n    return s;\n}\n",
+        &["in_loop"],
+    );
+}
+
+/// A `switch` stands in a case of another. `break` leaves the inner one only.
+#[test]
+fn a_switch_may_stand_in_a_switch() {
+    accept_text(
+        "int nested(int x, int y)\n{\n    int r = 0;\n    switch (x) {\n    case 1:\n        switch (y) {\n        case 1:\n            r = 11;\n            break;\n        case 2:\n            r = 12;\n        default:\n            r = r + 1;\n        }\n        r = r + 100;\n        break;\n    case 2:\n        r = 2;\n    }\n    return r;\n}\n",
+        &["nested"],
+    );
+}
+
+/// The selector is evaluated once, with its side effect.
+#[test]
+fn the_selector_of_a_switch_is_evaluated_once() {
+    accept_text(
+        "int once(int x)\n{\n    int n = 0;\n    switch (n = x + 1) {\n    case 1:\n        n = n + 10;\n        break;\n    case 2:\n        n = n + 20;\n        break;\n    default:\n        n = n + 30;\n    }\n    return n;\n}\nint post(int x)\n{\n    switch (x++) {\n    case 0:\n        x = x + 100;\n        break;\n    case 1:\n        x = x + 200;\n    }\n    return x;\n}\n",
+        &["once", "post"],
+    );
+}
+
+/// A `case` constant converts to the type of the selector: -1 is the largest `unsigned`.
+/// A `long` selector has `case` constants above 2^32.
+#[test]
+fn a_case_constant_converts_to_the_type_of_the_selector() {
+    accept_text(
+        "unsigned neg(unsigned x)\n{\n    unsigned r = 0;\n    switch (x) {\n    case -1:\n        r = 1;\n        break;\n    case 0:\n        r = 2;\n        break;\n    default:\n        r = 3;\n    }\n    return r;\n}\nlong wide(long x)\n{\n    long r = 0;\n    switch (x) {\n    case 4294967296L:\n        r = 1;\n        break;\n    case -4294967296L:\n        r = 2;\n        break;\n    case 7:\n        r = 3;\n    default:\n        r = r + 4;\n    }\n    return r;\n}\n",
+        &["neg", "wide"],
+    );
+}
+
+/// A call stands in the selector and in the cases, and the callee holds a `switch`.
+#[test]
+fn a_switch_may_hold_calls_and_stand_in_a_callee() {
+    accept_text(
+        "int callee(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1:\n        y = 4;\n    case 2:\n        y = y + 5;\n        break;\n    default:\n        y = 1;\n    }\n    return y;\n}\nint caller(int x)\n{\n    int s = 0;\n    switch (callee(x)) {\n    case 4:\n        s = callee(x + 1);\n        break;\n    case 9:\n        s = 1;\n        break;\n    default:\n        s = callee(x - 1) + 2;\n    }\n    return s;\n}\n",
+        &["callee", "caller"],
+    );
+}
+
+/// The forms of `switch` that the profile does not admit give exit 6: a label in a nested
+/// statement (Duff's device), a declaration directly in the body, a body that is no compound
+/// statement and a GNU case range are statements outside the profile, and a function whose
+/// last statement is a `switch` may fall off its end.
+#[test]
+fn a_switch_outside_the_profile_is_refused() {
+    for (text, reason) in [
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 0:\n        if (x) {\n    case 1:\n            y = 1;\n        }\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n        int z = 1;\n    case 0:\n        y = 1;\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x)\n    case 1:\n        y = 1;\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    int y = 0;\n    switch (x) {\n    case 1 ... 3:\n        y = 1;\n    }\n    return y;\n}\n",
+            "Statement",
+        ),
+        (
+            "int f(int x)\n{\n    switch (x) {\n    case 1:\n        return 1;\n    default:\n        return 2;\n    }\n}\n",
+            "Fallthrough",
+        ),
+    ] {
+        let source = source_file(text);
+        let directory = new_directory();
+        let output = run_proof(&directory, &lean_checker(), &["--core-entry=f"], &source, &[]);
+        let message = format!("entry `f` is outside core-v1: {reason}");
+        assert_refused(&output, &directory, UNSUPPORTED, &message);
+        std::fs::remove_file(source).unwrap();
+    }
+}
+
 #[test]
 fn evo_prove_checks_the_loop_of_the_book() {
     let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();

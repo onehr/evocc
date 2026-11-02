@@ -27,6 +27,8 @@ def Frame.map {α β : Type} (f : α → β) : Frame α → Frame β
   | .loopTest test increment body => .loopTest test increment body
   | .loopBody test increment body => .loopBody test increment body
   | .loopIncrement test increment body => .loopIncrement test increment body
+  | .switchSelect labels items => .switchSelect labels items
+  | .switchEnd => .switchEnd
   | .function caller t => .function caller t
 
 theorem Frame.map_map {α β γ : Type} (f : α → β) (g : β → γ) (frame : Frame α) :
@@ -51,6 +53,8 @@ def Frame.static? {α : Type} : Frame α → Option Frame
   | .loopTest test increment body => some (.loopTest test increment body)
   | .loopBody test increment body => some (.loopBody test increment body)
   | .loopIncrement test increment body => some (.loopIncrement test increment body)
+  | .switchSelect labels items => some (.switchSelect labels items)
+  | .switchEnd => some .switchEnd
   | .function caller t => some (.function caller t)
 
 theorem Frame.static_sound {α : Type} (f : α → Value) (frame : Frame α) (out : Frame)

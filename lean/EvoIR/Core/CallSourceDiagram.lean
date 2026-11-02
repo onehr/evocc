@@ -1,4 +1,5 @@
 import EvoIR.Core.CallFlow
+import EvoIR.Core.SwitchCall
 
 /-! Executable proof construction for source call closures. The original
 source is retained. Finite statements reuse the existing symbolic storage and
@@ -232,6 +233,13 @@ mutual
           let a ← callFlow p fuel locals (.items items)
           let b ← a.val.mapLeaves? (scopeExit locals.length)
           return ⟨b.val, context_scope p locals items a.val b.val a.property b.property⟩
+        | .statement (.switch selector labels items) => do
+          let a ← callExpression p fuel locals selector
+          let b ← a.val.bindFlow? (next := (ContextFrameDiagram p · (.switchSelect labels items) · ·))
+            (fun ls w => switchContextDiagram p ls labels items w
+              (fun q => callFlow p fuel ls (.statement (.compound (items.drop q)))))
+          return ⟨b.val, context_expression_flow p locals locals _ selector (.switchSelect labels items)
+            a.val b.val (by intros; rfl) a.property b.property⟩
         | _ => none
 
   def callFunction {Γ : Var → Nat} (p : Source.Program) : (fuel : Nat) →

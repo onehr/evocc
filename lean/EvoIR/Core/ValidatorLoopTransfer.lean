@@ -93,7 +93,7 @@ theorem validator_loop_body_transfer (program : Program) (entryType : IntType)
       simpa [resumeFlow, present] using validator_loop_start_increment program entryType checked state
         callees context loop result expression present models tail
   | «continue» =>
-    change statementAllowsAbrupt loop.body = true ∧ loop.bodyTask.depth > 0 ∧
+    change statementAllowsAbrupt loop.body = true ∧ loop.bodyTask.depth > 1 ∧
       loop.bodyTask.environment.Models state.locals at delivered
     cases present : loop.increment with
     | none =>

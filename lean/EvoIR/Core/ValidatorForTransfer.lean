@@ -212,7 +212,7 @@ theorem validator_for_control_preserves (program : Program) (entryType : IntType
     rw [incomingEq] at member
     exact mem_validator_union id _ _ |>.mpr (Or.inr member)
   let bodyTask := ValidatorStatementTask.ofChecked callees body tested incoming testedBindings testedInitialized
-    task.result (task.depth + 1) ⟨fuel, bodyFacts, bodyChecked⟩
+    task.result (task.depth + 2) ⟨fuel, bodyFacts, bodyChecked⟩
   have incrementFacts : ∀ expression, increment = some expression →
       ∃ facts, checkExpr callees fuel incoming expression = .ok facts := by
     intro expression present

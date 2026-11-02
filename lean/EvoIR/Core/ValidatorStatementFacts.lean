@@ -67,7 +67,13 @@ theorem ValidatorProtocol.restored_flow_entails_when (strong weak : ValidatorFlo
   rename_i flow
   cases flow with
   | normal => exact ⟨normal models.1, models.2.weaken strong.normal weak.normal (normalModels models.1)⟩
-  | «break» | «continue» =>
+  | «break» =>
+    obtain ⟨allowed, inLoop, localModels⟩ := models
+    simp only [strongRestored, ↓reduceIte] at localModels
+    refine ⟨abrupt allowed, by simpa [depth] using inLoop, ?_⟩
+    simp only [weakRestored, ↓reduceIte]
+    exact localModels.weaken strong.before weak.before before
+  | «continue» =>
     obtain ⟨allowed, inLoop, localModels⟩ := models
     simp only [strongRestored, ↓reduceIte] at localModels
     refine ⟨abrupt allowed, by simpa [depth] using inLoop, ?_⟩
@@ -103,7 +109,7 @@ theorem checked_abrupt_statement (callees : List Function) (result : QualifiedTy
     (fuel depth : Nat) (input : LocalState) (statement : Stmt) (facts : FlowFacts)
     (abrupt : statement = .break ∨ statement = .continue)
     (accepted : checkStmt callees result fuel depth input statement = .ok facts) :
-    depth > 0 ∧ facts = ⟨input, false⟩ := by
+    depth > 0 ∧ (statement = .continue → depth > 1) ∧ facts = ⟨input, false⟩ := by
   cases fuel with
   | zero => simp [checkStmt] at accepted
   | succ fuel =>
@@ -112,8 +118,10 @@ theorem checked_abrupt_statement (callees : List Function) (result : QualifiedTy
       simp only [checkStmt] at accepted
       obtain ⟨checkedUnit, checked, returned⟩ := except_bind_success _ _ _ accepted
       cases checkedUnit
-      exact ⟨by simpa using require_success _ _ checked,
-        by simpa [pure, Except.pure] using returned.symm⟩
+      have inside := by simpa using require_success _ _ checked
+      have same : facts = ⟨input, false⟩ := by simpa [pure, Except.pure] using returned.symm
+    · exact ⟨inside, by simp, same⟩
+    · exact ⟨by omega, fun _ => inside, same⟩
 
 theorem checked_expression_statement (callees : List Function) (result : QualifiedType)
     (fuel depth : Nat) (input : LocalState) (expression : Expr) (facts : FlowFacts)
@@ -152,7 +160,7 @@ theorem checked_while_statement (callees : List Function) (result : QualifiedTyp
     (accepted : checkStmt callees result fuel depth input (.while condition body) = .ok facts) :
     ∃ innerFuel conditionFacts bodyFacts, fuel = innerFuel + 1 ∧
       checkExpr callees innerFuel input condition = .ok conditionFacts ∧
-      checkStmt callees result innerFuel (depth + 1)
+      checkStmt callees result innerFuel (depth + 2)
         {input with initialized := conditionFacts.initialized} body = .ok bodyFacts ∧
       facts = ⟨{input with initialized := conditionFacts.initialized}, true⟩ := by
   cases fuel with
@@ -170,7 +178,7 @@ theorem checked_do_while_statement (callees : List Function) (result : Qualified
     (fuel depth : Nat) (input : LocalState) (body : Stmt) (condition : Expr) (facts : FlowFacts)
     (accepted : checkStmt callees result fuel depth input (.doWhile body condition) = .ok facts) :
     ∃ innerFuel bodyFacts conditionFacts, fuel = innerFuel + 1 ∧
-      checkStmt callees result innerFuel (depth + 1) input body = .ok bodyFacts ∧
+      checkStmt callees result innerFuel (depth + 2) input body = .ok bodyFacts ∧
       checkExpr callees innerFuel input condition = .ok conditionFacts ∧ facts = ⟨input, true⟩ := by
   cases fuel with
   | zero => simp [checkStmt] at accepted
@@ -182,6 +190,51 @@ theorem checked_do_while_statement (callees : List Function) (result : Qualified
       checked_expression_state callees fuel input conditionState condition conditionChecked
     exact ⟨fuel, bodyFacts, conditionFacts, rfl, bodyChecked, expressionChecked,
       by simpa [pure, Except.pure] using returned.symm⟩
+
+/-- Every arm of a `switch` is checked from the state after the selector, and only the arms. -/
+theorem checked_switch_arms (check : Nat → Except String FlowFacts) (positions : List Nat)
+    (accepted : positions.foldlM (fun (_ : Unit) position => do
+      let _ ← check position
+      pure ()) () = .ok ()) :
+    ∀ position ∈ positions, ∃ armFacts, check position = .ok armFacts := by
+  induction positions with
+  | nil => intro position member; simp at member
+  | cons head rest induction =>
+    intro position member
+    simp only [List.foldlM_cons] at accepted
+    obtain ⟨unit, step, remaining⟩ := except_bind_success _ _ _ accepted
+    cases unit
+    obtain ⟨armFacts, armChecked, _⟩ := except_bind_success _ _ _ step
+    rcases List.mem_cons.mp member with rfl | member
+    · exact ⟨armFacts, armChecked⟩
+    · exact induction remaining position member
+
+theorem checked_switch_statement (callees : List Function) (result : QualifiedType)
+    (fuel depth : Nat) (input : LocalState) (selector : Expr) (labels : List SwitchLabel)
+    (items : List BlockItem) (facts : FlowFacts)
+    (accepted : checkStmt callees result fuel depth input (.switch selector labels items) =
+      .ok facts) :
+    ∃ innerFuel selectorFacts, fuel = innerFuel + 1 ∧
+      checkExpr callees innerFuel input selector = .ok selectorFacts ∧
+      (∀ position ∈ labels.map (·.position) ++ [items.length], ∃ armFacts,
+        checkStmt callees result innerFuel (Jumps.switch depth)
+          {input with initialized := selectorFacts.initialized}
+          (.compound (items.drop position)) = .ok armFacts) ∧
+      facts = ⟨{input with initialized := selectorFacts.initialized}, true⟩ := by
+  cases fuel with
+  | zero => simp [checkStmt] at accepted
+  | succ fuel =>
+    simp only [checkStmt] at accepted
+    obtain ⟨branch, selectorChecked, remaining⟩ := except_bind_success _ _ _ accepted
+    obtain ⟨selectorFacts, expressionChecked, rfl⟩ :=
+      checked_expression_state callees fuel input branch selector selectorChecked
+    obtain ⟨unit, _, remaining⟩ := except_bind_success _ _ _ remaining
+    cases unit
+    obtain ⟨_, arms, returned⟩ := except_bind_success _ _ _ remaining
+    exact ⟨fuel, selectorFacts, rfl, expressionChecked,
+      checked_switch_arms (fun position => checkStmt callees result fuel (Jumps.switch depth)
+        {input with initialized := selectorFacts.initialized} (.compound (items.drop position)))
+        _ arms, by simpa [pure, Except.pure] using returned.symm⟩
 
 def validatorBranchInitialized (yes no : FlowFacts) : List Nat :=
   if yes.fallsThrough then

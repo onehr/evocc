@@ -123,7 +123,7 @@ pub fn export_core(
     entries: &[&str],
 ) -> Result<String> {
     let inventory = inspect_core(unit, target, entries)?;
-    let exporter = Exporter { unit };
+    let exporter = Exporter { unit, target };
     let definitions = inventory
         .functions
         .iter()
@@ -160,6 +160,7 @@ pub fn export_core(
 
 struct Exporter<'u, 'a> {
     unit: &'u CHirUnit<'a>,
+    target: &'u TargetDataLayout,
 }
 
 impl<'u, 'a> Exporter<'u, 'a> {
@@ -383,6 +384,59 @@ impl<'u, 'a> Exporter<'u, 'a> {
         ))
     }
 
+    /// A `case` label. Its constant keeps its own type, as a literal does, and the
+    /// reader converts it to the type of the selector.
+    fn case_label(&self, value: &CHirExpr<'_>, span: SourceSpan) -> Result<Node> {
+        let constant = evocc_chir::constant::eval_integer_constant(
+            value,
+            self.unit.types(),
+            self.unit.symbols(),
+            self.target,
+        )
+        .ok_or(refusal(CoreRefusal::Expression, span))?;
+        let integer = constant.ty();
+        Ok(Node::tagged(
+            "case",
+            [
+                Node::text(integer_name(integer).ok_or(refusal(CoreRefusal::Type, span))?),
+                Node::Text(format!(
+                    "{:0width$x}",
+                    constant.raw_bits(),
+                    width = usize::from(integer.bits() / 4)
+                )),
+            ],
+        ))
+    }
+
+    /// The body of a `switch`: its labels and its statements in order.
+    fn switch_items(&self, body: &CHirStmt<'_>, return_type: TypeId) -> Result<Node> {
+        let CHirStmt::Compound(items, span, _) = body else {
+            return Err(refusal(CoreRefusal::Statement, body.span()));
+        };
+        let mut nodes = Vec::new();
+        for item in items {
+            let CHirBlockItem::Statement(first) = item else {
+                return Err(refusal(CoreRefusal::Statement, *span));
+            };
+            let mut inner = *first;
+            loop {
+                match inner {
+                    CHirStmt::Case(value, next, label) => {
+                        nodes.push(self.case_label(value, *label)?);
+                        inner = *next;
+                    }
+                    CHirStmt::Default(next, _) => {
+                        nodes.push(Node::tagged("default", []));
+                        inner = *next;
+                    }
+                    _ => break,
+                }
+            }
+            nodes.push(self.statement(inner, return_type)?);
+        }
+        Ok(Node::Array(nodes))
+    }
+
     fn optional_expression(&self, expression: Option<&CHirExpr<'_>>) -> Result<Node> {
         expression.map_or(Ok(Node::Null), |value| self.expression(value))
     }
@@ -436,6 +490,13 @@ impl<'u, 'a> Exporter<'u, 'a> {
                 [
                     self.statement(body, return_type)?,
                     self.expression(condition)?,
+                ],
+            ),
+            CHirStmt::Switch(selector, body, _) => Node::tagged(
+                "switch",
+                [
+                    self.expression(selector)?,
+                    self.switch_items(body, return_type)?,
                 ],
             ),
             CHirStmt::For(init, condition, increment, body, _) => {

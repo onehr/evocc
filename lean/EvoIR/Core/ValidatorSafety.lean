@@ -2,6 +2,7 @@ import EvoIR.Core.ValidatorInitial
 import EvoIR.Core.ValidatorForTransfer
 import EvoIR.Core.ValidatorObjectTransfer
 import EvoIR.Core.ValidatorSequenceTransfer
+import EvoIR.Core.ValidatorSwitchTransfer
 
 /-! Independent source-validator safety. The public admission theorem has only
 the actual checker result, selected entry, actual function lookup and typed
@@ -40,6 +41,9 @@ theorem validator_value_frame_preserves (program : Program) (entryType : IntType
   case branch callees condition yes no context parent result checkedCondition fuel =>
     exact validator_branch_value_transfer program entryType checked _ callees condition yes no context
       parent result checkedCondition fuel value delivered tail
+  case switchSelect callees selector labels items context parent result checkedSelector fuel =>
+    exact validator_switch_value_transfer program entryType checked _ callees selector labels items
+      context parent result checkedSelector fuel value delivered tail
   case loopTest callees context loop result =>
     exact validator_loop_test_transfer program entryType checked _ callees context loop result value delivered tail
   case loopIncrement callees context loop result expression present =>
@@ -69,6 +73,9 @@ theorem validator_flow_frame_preserves (program : Program) (entryType : IntType)
       parent functionResult child environment input result depth fuel flow delivered tail
   case scopeProtocol input output certificate =>
     exact validator_scope_protocol_preserves program entryType checked _ input output certificate flow delivered tail
+  case switchEnd input output certificate =>
+    exact validator_switch_end_transfer program entryType checked _ input output certificate flow
+      delivered tail
   case loopBody callees context loop result =>
     exact validator_loop_body_transfer program entryType checked _ callees context loop result flow delivered tail
   case startLoop callees context loop result input after onlyNormal =>
@@ -142,6 +149,9 @@ theorem validator_statement_control_preserves (program : Program) (entryType : I
   | ite condition yes no =>
     exact validator_branch_control_preserves program entryType checked state callees
       condition yes no context task result models tail
+  | «switch» selector labels items =>
+    exact validator_switch_control_preserves program entryType checked state callees selector labels
+      items context task result models tail
   | «while» condition body =>
     exact validator_while_control_preserves program entryType checked state callees
       condition body context task result models tail
