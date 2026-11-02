@@ -68,6 +68,8 @@ PLATFORM = "linux/arm64"
 WORK = BUILD
 #: Options that every EvoCC emission gets, such as the optimization level.
 EVOCC_FLAGS: list[str] = []
+#: Ends the name of the directory of a campaign, so that two levels can run at once.
+SUFFIX = ""
 
 #: The image, the container platform and the status of a trap (128 plus the
 #: signal: SIGTRAP of `brk` on AArch64, SIGILL of `ud1` on x86-64) of each target.
@@ -507,7 +509,7 @@ def prepare_runtime(work: Path) -> dict:
 
 
 def campaign(evocc: Path, binary: Path, name: str, count: int, inc: list[str], out_dir: Path, results) -> dict:
-    work = WORK / f"run-csmith-{name}"
+    work = WORK / f"run-csmith-{name}{SUFFIX}"
     if work.exists():
         shutil.rmtree(work)
     runtime = prepare_runtime(work)
@@ -590,10 +592,11 @@ def select_target(name: str, opt: str | None = None) -> None:
     The AArch64 settings are the defaults. Another target keeps its programs
     and its evidence below target/ and writes a receipt of its own.
     """
-    global TARGET, IMAGE, PLATFORM, TRAP_EXIT, WORK, EVIDENCE, RECEIPT, EVOCC_FLAGS
+    global TARGET, IMAGE, PLATFORM, TRAP_EXIT, WORK, EVIDENCE, RECEIPT, EVOCC_FLAGS, SUFFIX
     chosen = TARGETS[name]
     TARGET, IMAGE, PLATFORM, TRAP_EXIT = name, chosen["image"], chosen["platform"], chosen["trap"]
     EVOCC_FLAGS = [f"-{opt}"] if opt else []
+    SUFFIX = f"-{opt}" if opt and name != "aarch64-unknown-linux-gnu" else ""
     WORK, EVIDENCE, RECEIPT = BUILD, AARCH64_EVIDENCE, AARCH64_RECEIPT
     if name != "aarch64-unknown-linux-gnu":
         WORK = ROOT / "target" / "ladder" / name
@@ -641,7 +644,7 @@ def main() -> int:
         return 0 if report["outcome"] in DISAGREEMENT else 1
     binary = build_csmith()
     run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out_dir = EVIDENCE / run_id
+    out_dir = EVIDENCE / f"{run_id}{SUFFIX}"
     (out_dir / "mismatch").mkdir(parents=True, exist_ok=True)
     head = e0.sh(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"]).stdout.strip()
     summary = {

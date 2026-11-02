@@ -265,6 +265,14 @@ class TargetTest(unittest.TestCase):
         self.assertTrue(csmith.RECEIPT.name.startswith("x86_64-ladder-csmith-O0-"))
         self.assertNotEqual(csmith.RECEIPT.name, "ladder-csmith-receipt.json")
 
+    def test_a_level_has_a_work_directory_of_its_own_and_the_aarch64_rung_has_none(self):
+        csmith.select_target("x86_64-unknown-linux-gnu", "O2")
+        self.assertEqual(csmith.SUFFIX, "-O2")
+        csmith.select_target("x86_64-unknown-linux-gnu")
+        self.assertEqual(csmith.SUFFIX, "")
+        csmith.select_target("aarch64-unknown-linux-gnu", "O2")
+        self.assertEqual(csmith.SUFFIX, "")
+
     def test_the_trap_status_names_the_target_in_the_reading(self):
         row = {"program": "s1", "outcome": "run-fail", "runs": {"evocc": {"exit": 132}}}
         csmith.select_target("x86_64-unknown-linux-gnu")
