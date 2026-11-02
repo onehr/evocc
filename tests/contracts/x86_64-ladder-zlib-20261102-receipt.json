@@ -1,0 +1,157 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "zlib",
+ "authority": "docs/design/x86-64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261102T192955Z",
+ "target": "x86_64-unknown-linux-gnu",
+ "pin": "1.3.2 (2026-02-17, zlib.net)",
+ "url": "https://zlib.net/zlib-1.3.2.tar.gz",
+ "tarballSha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "044ae140a7782367ca901690e46671199923f453a2c135aac9db26ef1fe897e7",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "ffe04a0d93f984583b8637194c58c0b35b24126b",
+  "dirtyTree": false,
+  "driver": "evocc --target=x86_64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-nexlab-amd64:sealed",
+   "digest": "sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-x86_64-unknown-linux-gnu.json",
+   "contractSha256": "953ed894e07eb330a459d1f81cf6d6f73a71dcf47fc8d26854b5c4ae6dc5b334",
+   "headers": 1797,
+   "imageDigest": "sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/amd64",
+   "--network none",
+   "--cpus 2",
+   "--memory 4G"
+  ],
+  "root": "tools/ladder/x86_64_root/environment.sh",
+  "shims": []
+ },
+ "commands": {
+  "prepare": "",
+  "build": "CC=\"$CC\" ./configure && make -j2",
+  "test": "make test"
+ },
+ "units": {
+  "compileCommands": 40,
+  "sources": 34,
+  "files": [
+   "adler32.c",
+   "compress.c",
+   "crc32.c",
+   "deflate.c",
+   "gzclose.c",
+   "gzlib.c",
+   "gzread.c",
+   "gzwrite.c",
+   "infback.c",
+   "inffast.c",
+   "inflate.c",
+   "inftrees.c",
+   "test/example.c",
+   "test/minigzip.c",
+   "trees.c",
+   "uncompr.c",
+   "zutil.c"
+  ]
+ },
+ "audit": {
+  "units": 34,
+  "status": "0",
+  "totals": {
+   "objects": 34,
+   "instructions": 72314,
+   "distinct_mnemonics": 58,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 34
+   },
+   "failed_commands": 0,
+   "identical_to_build": 19,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 34 objects, 72314 instructions, 0 offenses, producers {'evocc': 34}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "gcc-14",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "17",
+   "test-status": "0",
+   "test-seconds": "0"
+  },
+  "seconds": 22,
+  "tools": [
+   "evocc 0.1.0 (ffe04a0d93f9 2026-11-03)",
+   "gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "GNU ld (GNU Binutils for Debian) 2.44",
+   "Linux x86_64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "b12f111513b6166dd9f90adaaaf0bc86096c40f1c2e9544e02aea7b2ee4672c4",
+   "test.log": "6da0d32cbb5651f42f4e14eb55ff9b303f4c7533143a52443af1c3bfc935e518"
+  },
+  "suite": {
+   "markers": [
+    "zlib test OK",
+    "zlib 64-bit test OK"
+   ]
+  },
+  "buildTail": "read.o gzread.c\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -DPIC -c -o objs/gzwrite.o gzwrite.c\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -I. -D_FILE_OFFSET_BITS=64 -c -o example64.o test/example.c\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -I. -D_FILE_OFFSET_BITS=64 -c -o minigzip64.o test/minigzip.c\nar rc libz.a adler32.o crc32.o deflate.o infback.o inffast.o inflate.o inftrees.o trees.o zutil.o compress.o uncompr.o gzclose.o gzlib.o gzread.o gzwrite.o \ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o example example.o -L. libz.a\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o minigzip minigzip.o -L. libz.a\ngcc-14 -shared -Wl,-soname,libz.so.1,--version-script,zlib.map -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o libz.so.1.3.2 adler32.lo crc32.lo deflate.lo infback.lo inffast.lo inflate.lo inftrees.lo trees.lo zutil.lo compress.lo uncompr.lo gzclose.lo gzlib.lo gzread.lo gzwrite.lo  -lc \ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o example64 example64.o -L. libz.a\nrm -f libz.so libz.so.1\nln -s libz.so.1.3.2 libz.so\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN  -o minigzip64 minigzip64.o -L. libz.a\nln -s libz.so.1.3.2 libz.so.1\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o examplesh example.o  -L. libz.so.1.3.2\ngcc-14 -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -o minigzipsh minigzip.o  -L. libz.so.1.3.2\nmake: warning:  Clock skew detected.  Your build may be incomplete.\n",
+  "testTail": "make: Warning: File 'examplesh' has modification time 0.012 s in the future\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib shared test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib 64-bit test OK ***\nmake: warning:  Clock skew detected.  Your build may be incomplete.\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=x86_64-unknown-linux-gnu",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "6",
+   "test-status": "0",
+   "test-seconds": "0"
+  },
+  "seconds": 8,
+  "tools": [
+   "evocc 0.1.0 (ffe04a0d93f9 2026-11-03)",
+   "gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "GNU ld (GNU Binutils for Debian) 2.44",
+   "Linux x86_64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "5723c262477d1c1315efd9e20b34f9938bf493afec87d90f919f566e5d7c32f3",
+   "test.log": "b532e1571e90f288fb648d458edfcd2e0105c683cf16894b106cbe994619740a"
+  },
+  "suite": {
+   "markers": [
+    "zlib test OK",
+    "zlib 64-bit test OK"
+   ]
+  },
+  "buildTail": "E64_SOURCE=1  -DPIC -c -o objs/gzread.o gzread.c\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -DPIC -c -o objs/gzwrite.o gzwrite.c\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -I. -D_FILE_OFFSET_BITS=64 -c -o example64.o test/example.c\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -I. -D_FILE_OFFSET_BITS=64 -c -o minigzip64.o test/minigzip.c\nar rc libz.a adler32.o crc32.o deflate.o infback.o inffast.o inflate.o inftrees.o trees.o zutil.o compress.o uncompr.o gzclose.o gzlib.o gzread.o gzwrite.o \nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o example example.o -L. libz.a\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o minigzip minigzip.o -L. libz.a\ncc -shared -O -D_LARGEFILE64_SOURCE=1 -o libz.so.1.3.2 adler32.lo crc32.lo deflate.lo infback.lo inffast.lo inflate.lo inftrees.lo trees.lo zutil.lo compress.lo uncompr.lo gzclose.lo gzlib.lo gzread.lo gzwrite.lo  -lc \nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o example64 example64.o -L. libz.a\nrm -f libz.so libz.so.1\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1  -o minigzip64 minigzip64.o -L. libz.a\nln -s libz.so.1.3.2 libz.so\nln -s libz.so.1.3.2 libz.so.1\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -o examplesh example.o  -L. libz.so.1.3.2\nevocc --target=x86_64-unknown-linux-gnu -O -D_LARGEFILE64_SOURCE=1 -o minigzipsh minigzip.o  -L. libz.so.1.3.2\n",
+  "testTail": "hello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib shared test OK ***\nhello world\nzlib version 1.3.2 = 0x1320, compile flags = 0xa9\nuncompress(): hello, hello!\ngzread(): hello, hello!\ngzgets() after gzseek:  hello!\ninflate(): hello, hello!\nlarge_inflate(): OK\nafter inflateSync(): hello, hello!\ninflate with dictionary: hello, hello!\n\t\t*** zlib 64-bit test OK ***\n",
+  "containerStderr": ""
+ },
+ "harness": [],
+ "notes": [
+  "the subject's own configure and make, with the flags that configure chooses for this compiler; make test runs example and minigzip, static and with 64-bit offsets",
+  "for a compiler that is not GCC, configure tests the shared library with the cc of the image, which passes, so the build makes libz.so and links minigzipsh to it, and -static refuses that link; for the reference GCC, configure tests gcc-14 -static -shared, which fails, and builds the static library alone"
+ ],
+ "linkMode": null,
+ "passed": true,
+ "summaryLine": "zlib: 34 units by EvoCC in a passing direct build for x86_64-unknown-linux-gnu; 34 objects audited, 0 offenses"
+}

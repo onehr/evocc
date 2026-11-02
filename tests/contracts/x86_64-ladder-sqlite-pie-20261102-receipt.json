@@ -1,0 +1,249 @@
+{
+ "schemaVersion": 1,
+ "rung": "M4",
+ "subject": "sqlite",
+ "authority": "docs/design/x86-64-linux.md, Sections 5.7 and 6 (M4)",
+ "run": "20261102T200232Z",
+ "target": "x86_64-unknown-linux-gnu",
+ "pin": "3.53.4 public source + testfixture",
+ "url": "https://www.sqlite.org/2026/sqlite-src-3530400.zip",
+ "tarballSha256": "d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b",
+ "compiler": {
+  "binary": "target/aarch64-unknown-linux-musl/release/evocc",
+  "sha256": "044ae140a7782367ca901690e46671199923f453a2c135aac9db26ef1fe897e7",
+  "buildTarget": "aarch64-unknown-linux-musl",
+  "repositoryCommit": "ffe04a0d93f984583b8637194c58c0b35b24126b",
+  "dirtyTree": false,
+  "driver": "evocc --target=x86_64-unknown-linux-gnu"
+ },
+ "environment": {
+  "image": {
+   "name": "evo-nexlab-amd64:sealed",
+   "digest": "sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac"
+  },
+  "sysroot": {
+   "contract": "contracts/sysroot-x86_64-unknown-linux-gnu.json",
+   "contractSha256": "953ed894e07eb330a459d1f81cf6d6f73a71dcf47fc8d26854b5c4ae6dc5b334",
+   "headers": 1797,
+   "imageDigest": "sha256:0e5a6fdc7f76048f04ca31f07215c2577d9b91f40e3a04c4609bb9dcc73d4bac"
+  },
+  "containerFlags": [
+   "--platform",
+   "linux/amd64",
+   "--network none",
+   "--cpus 4",
+   "--memory 8G"
+  ],
+  "root": "tools/ladder/x86_64_root/environment.sh",
+  "shims": []
+ },
+ "commands": {
+  "prepare": "(cd /work/harness/tcl8.6.16/unix && ./configure --prefix=/work/harness/tcl --disable-shared CC=$HARNESS_CC && make -j2 binaries libraries && make install-binaries install-libraries install-headers) && (cd /work/harness/zlib-1.3.2 && CC=$HARNESS_CC ./configure --prefix=/work/harness/zlib --static && make -j2 && make install)",
+  "build": "./configure CC=\"$CC\" CFLAGS=\"-g -O2 -I/work/harness/zlib/include\" --with-tcl=/work/harness/tcl/lib --disable-shared LDFLAGS=\"-L/work/harness/zlib/lib\" && make -j2 testfixture",
+  "test": "(cp -a . /tmp/sqlite-test && chown -R nobody:nogroup /tmp/sqlite-test && cd /tmp/sqlite-test && runuser -u nobody -- ./testfixture test/testrunner.tcl --jobs 2 veryquick; runner_status=$?; python3 /opt/ladder/sqlite_fixture.py --test-verdict /tmp/sqlite-test/testrunner.db \"$runner_status\")"
+ },
+ "units": {
+  "compileCommands": 1,
+  "sources": 86,
+  "files": [
+   "/work/src/sqlite-src-3530400/ext/expert/sqlite3expert.c",
+   "/work/src/sqlite-src-3530400/ext/expert/test_expert.c",
+   "/work/src/sqlite-src-3530400/ext/fts3/fts3_term.c",
+   "/work/src/sqlite-src-3530400/ext/fts3/fts3_test.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_tcl.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_test_mi.c",
+   "/work/src/sqlite-src-3530400/ext/fts5/fts5_test_tok.c",
+   "/work/src/sqlite-src-3530400/ext/intck/sqlite3intck.c",
+   "/work/src/sqlite-src-3530400/ext/intck/test_intck.c",
+   "/work/src/sqlite-src-3530400/ext/misc/amatch.c",
+   "/work/src/sqlite-src-3530400/ext/misc/appendvfs.c",
+   "/work/src/sqlite-src-3530400/ext/misc/basexx.c",
+   "/work/src/sqlite-src-3530400/ext/misc/cksumvfs.c",
+   "/work/src/sqlite-src-3530400/ext/misc/closure.c",
+   "/work/src/sqlite-src-3530400/ext/misc/csv.c",
+   "/work/src/sqlite-src-3530400/ext/misc/decimal.c",
+   "/work/src/sqlite-src-3530400/ext/misc/eval.c",
+   "/work/src/sqlite-src-3530400/ext/misc/explain.c",
+   "/work/src/sqlite-src-3530400/ext/misc/fileio.c",
+   "/work/src/sqlite-src-3530400/ext/misc/fuzzer.c",
+   "/work/src/sqlite-src-3530400/ext/misc/ieee754.c",
+   "/work/src/sqlite-src-3530400/ext/misc/mmapwarm.c",
+   "/work/src/sqlite-src-3530400/ext/misc/nextchar.c",
+   "/work/src/sqlite-src-3530400/ext/misc/normalize.c",
+   "/work/src/sqlite-src-3530400/ext/misc/prefixes.c",
+   "/work/src/sqlite-src-3530400/ext/misc/qpvtab.c",
+   "/work/src/sqlite-src-3530400/ext/misc/randomjson.c",
+   "/work/src/sqlite-src-3530400/ext/misc/regexp.c",
+   "/work/src/sqlite-src-3530400/ext/misc/remember.c",
+   "/work/src/sqlite-src-3530400/ext/misc/series.c",
+   "/work/src/sqlite-src-3530400/ext/misc/spellfix.c",
+   "/work/src/sqlite-src-3530400/ext/misc/stmtrand.c",
+   "/work/src/sqlite-src-3530400/ext/misc/totype.c",
+   "/work/src/sqlite-src-3530400/ext/misc/unionvtab.c",
+   "/work/src/sqlite-src-3530400/ext/misc/wholenumber.c",
+   "/work/src/sqlite-src-3530400/ext/misc/zipfile.c",
+   "/work/src/sqlite-src-3530400/ext/rbu/test_rbu.c",
+   "/work/src/sqlite-src-3530400/ext/recover/dbdata.c",
+   "/work/src/sqlite-src-3530400/ext/recover/sqlite3recover.c",
+   "/work/src/sqlite-src-3530400/ext/recover/test_recover.c",
+   "/work/src/sqlite-src-3530400/ext/rtree/test_rtreedoc.c",
+   "/work/src/sqlite-src-3530400/ext/session/test_session.c",
+   "/work/src/sqlite-src-3530400/src/test1.c",
+   "/work/src/sqlite-src-3530400/src/test2.c",
+   "/work/src/sqlite-src-3530400/src/test3.c",
+   "/work/src/sqlite-src-3530400/src/test4.c",
+   "/work/src/sqlite-src-3530400/src/test5.c",
+   "/work/src/sqlite-src-3530400/src/test6.c",
+   "/work/src/sqlite-src-3530400/src/test8.c",
+   "/work/src/sqlite-src-3530400/src/test9.c",
+   "/work/src/sqlite-src-3530400/src/test_autoext.c",
+   "/work/src/sqlite-src-3530400/src/test_backup.c",
+   "/work/src/sqlite-src-3530400/src/test_bestindex.c",
+   "/work/src/sqlite-src-3530400/src/test_blob.c",
+   "/work/src/sqlite-src-3530400/src/test_btree.c",
+   "/work/src/sqlite-src-3530400/src/test_config.c",
+   "/work/src/sqlite-src-3530400/src/test_delete.c",
+   "/work/src/sqlite-src-3530400/src/test_demovfs.c",
+   "/work/src/sqlite-src-3530400/src/test_devsym.c",
+   "/work/src/sqlite-src-3530400/src/test_fs.c",
+   "/work/src/sqlite-src-3530400/src/test_func.c",
+   "/work/src/sqlite-src-3530400/src/test_hexio.c",
+   "/work/src/sqlite-src-3530400/src/test_init.c",
+   "/work/src/sqlite-src-3530400/src/test_intarray.c",
+   "/work/src/sqlite-src-3530400/src/test_journal.c",
+   "/work/src/sqlite-src-3530400/src/test_malloc.c",
+   "/work/src/sqlite-src-3530400/src/test_md5.c",
+   "/work/src/sqlite-src-3530400/src/test_multiplex.c",
+   "/work/src/sqlite-src-3530400/src/test_mutex.c",
+   "/work/src/sqlite-src-3530400/src/test_onefile.c",
+   "/work/src/sqlite-src-3530400/src/test_osinst.c",
+   "/work/src/sqlite-src-3530400/src/test_pcache.c",
+   "/work/src/sqlite-src-3530400/src/test_quota.c",
+   "/work/src/sqlite-src-3530400/src/test_rtree.c",
+   "/work/src/sqlite-src-3530400/src/test_schema.c",
+   "/work/src/sqlite-src-3530400/src/test_superlock.c",
+   "/work/src/sqlite-src-3530400/src/test_syscall.c",
+   "/work/src/sqlite-src-3530400/src/test_tclsh.c",
+   "/work/src/sqlite-src-3530400/src/test_tclvar.c",
+   "/work/src/sqlite-src-3530400/src/test_thread.c",
+   "/work/src/sqlite-src-3530400/src/test_vdbecov.c",
+   "/work/src/sqlite-src-3530400/src/test_vfs.c",
+   "/work/src/sqlite-src-3530400/src/test_window.c",
+   "/work/src/sqlite-src-3530400/src/test_wsd.c",
+   "sqlite3.c",
+   "tclsqlite-ex.c"
+  ]
+ },
+ "audit": {
+  "units": 86,
+  "status": "0",
+  "totals": {
+   "objects": 86,
+   "instructions": 620137,
+   "distinct_mnemonics": 93,
+   "objects_with_offenses": 0,
+   "offenses": 0,
+   "producers": {
+    "evocc": 86
+   },
+   "failed_commands": 0,
+   "identical_to_build": 0,
+   "different_from_build": 0
+  },
+  "failedCommands": [],
+  "tail": "audit: 86 objects, 620137 instructions, 0 offenses, producers {'evocc': 86}, 0 failed commands\n"
+ },
+ "reference": {
+  "compiler": "gcc-14 -pie",
+  "status": {
+   "prepare-status": "0",
+   "build-status": "0",
+   "build-seconds": "98",
+   "test-status": "0",
+   "test-seconds": "150"
+  },
+  "seconds": 400,
+  "tools": [
+   "evocc 0.1.0 (ffe04a0d93f9 2026-11-03)",
+   "gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "GNU ld (GNU Binutils for Debian) 2.44",
+   "Linux x86_64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "5fed9176c04b95f8c8987e8e4ffbd5ffd3b0755d391bc56ec3958aea68645fa2",
+   "prepare.log": "d9bce336ccdadcf6a0109886f080feefc283898f047f17c26bbd9715371abaf3",
+   "test.log": "c8f5c0865dd30992f9f5283c208cef2d2712833316fbea0d27ad085971f463c8"
+  },
+  "suite": {
+   "verdict": {
+    "errors": 0,
+    "failedJobs": [],
+    "jobs": 1238,
+    "passed": true,
+    "status": 0,
+    "tests": 329803
+   }
+  },
+  "buildTail": "k/src/sqlite-src-3530400/ext/misc/cksumvfs.c /work/src/sqlite-src-3530400/ext/misc/closure.c /work/src/sqlite-src-3530400/ext/misc/csv.c /work/src/sqlite-src-3530400/ext/misc/decimal.c /work/src/sqlite-src-3530400/ext/misc/eval.c /work/src/sqlite-src-3530400/ext/misc/explain.c /work/src/sqlite-src-3530400/ext/misc/fileio.c /work/src/sqlite-src-3530400/ext/misc/fuzzer.c /work/src/sqlite-src-3530400/ext/fts5/fts5_tcl.c /work/src/sqlite-src-3530400/ext/fts5/fts5_test_mi.c /work/src/sqlite-src-3530400/ext/fts5/fts5_test_tok.c /work/src/sqlite-src-3530400/ext/misc/ieee754.c /work/src/sqlite-src-3530400/ext/misc/mmapwarm.c /work/src/sqlite-src-3530400/ext/misc/nextchar.c /work/src/sqlite-src-3530400/ext/misc/normalize.c /work/src/sqlite-src-3530400/ext/misc/prefixes.c /work/src/sqlite-src-3530400/ext/misc/qpvtab.c /work/src/sqlite-src-3530400/ext/misc/randomjson.c /work/src/sqlite-src-3530400/ext/misc/regexp.c /work/src/sqlite-src-3530400/ext/misc/remember.c /work/src/sqlite-src-3530400/ext/misc/series.c /work/src/sqlite-src-3530400/ext/misc/spellfix.c /work/src/sqlite-src-3530400/ext/misc/stmtrand.c /work/src/sqlite-src-3530400/ext/misc/totype.c /work/src/sqlite-src-3530400/ext/misc/unionvtab.c /work/src/sqlite-src-3530400/ext/misc/wholenumber.c /work/src/sqlite-src-3530400/ext/misc/zipfile.c /work/src/sqlite-src-3530400/ext/rtree/test_rtreedoc.c tclsqlite-ex.c sqlite3.c \\\n\t$TCL_LIB_SPEC $TCL_INCLUDE_SPEC $TCL_LIBS \\\n\t-Wl,-rpath,/usr/local/lib  -lm  -lz   -L/work/harness/zlib/lib\n",
+  "testTail": "                        \n02:04 tcl(933/1238) r2 ETC 00:24                                               \n02:06 tcl(961/1238) r2 ETC 00:23                                               \n02:08 tcl(978/1238) r2 ETC 00:22                                               \n02:10 tcl(997/1238) r2 ETC 00:21                                               \n02:12 tcl(1006/1238) r2 ETC 00:21                                              \n02:14 tcl(1022/1238) r2 ETC 00:14                                              \n02:16 tcl(1054/1238) r2 ETC 00:12                                              \n02:18 tcl(1084/1238) r2 ETC 00:11                                              \n02:20 tcl(1115/1238) r2 ETC 00:09                                              \n02:22 tcl(1144/1238) r2 ETC 00:08                                              \n02:24 tcl(1174/1238) r2 ETC 00:03                                              \n02:26 tcl(1207/1238) r2 ETC 00:01                                              \n02:28 tcl(1235/1238) r2 ETC 00:00                                              \n02:29 tcl(1238/1238) ETC 00:00                                                 \nTest database is /tmp/sqlite-test/testrunner.db\nTest log is /tmp/sqlite-test/testrunner.log\n0 errors out of 329803 tests in 02:29 on 833f8b45-5451-41a2-8d7b-6d08399bca7c Linux 64-bit\nSQLite 2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b3\n{\"errors\": 0, \"failedJobs\": [], \"jobs\": 1238, \"passed\": true, \"status\": 0, \"tests\": 329803}\n",
+  "containerStderr": ""
+ },
+ "evocc": {
+  "compiler": "evocc --target=x86_64-unknown-linux-gnu -pie",
+  "status": {
+   "build-status": "0",
+   "build-seconds": "48",
+   "test-status": "0",
+   "test-seconds": "178"
+  },
+  "seconds": 229,
+  "tools": [
+   "evocc 0.1.0 (ffe04a0d93f9 2026-11-03)",
+   "gcc-14 (Debian 14.2.0-19) 14.2.0",
+   "GNU assembler (GNU Binutils for Debian) 2.44",
+   "GNU ld (GNU Binutils for Debian) 2.44",
+   "Linux x86_64"
+  ],
+  "passed": true,
+  "logSha256": {
+   "build.log": "23dc139322d488cb3499bcbd0b378b53f026bd8eeb046d41a153ff971fa5d990",
+   "test.log": "eab37881c13ffa4f3654a94e07c36070fb2c81562cc649cbb226b65140ff6166"
+  },
+  "suite": {
+   "verdict": {
+    "errors": 0,
+    "failedJobs": [],
+    "jobs": 1238,
+    "passed": true,
+    "status": 0,
+    "tests": 329803
+   }
+  },
+  "buildTail": "k/src/sqlite-src-3530400/ext/misc/cksumvfs.c /work/src/sqlite-src-3530400/ext/misc/closure.c /work/src/sqlite-src-3530400/ext/misc/csv.c /work/src/sqlite-src-3530400/ext/misc/decimal.c /work/src/sqlite-src-3530400/ext/misc/eval.c /work/src/sqlite-src-3530400/ext/misc/explain.c /work/src/sqlite-src-3530400/ext/misc/fileio.c /work/src/sqlite-src-3530400/ext/misc/fuzzer.c /work/src/sqlite-src-3530400/ext/fts5/fts5_tcl.c /work/src/sqlite-src-3530400/ext/fts5/fts5_test_mi.c /work/src/sqlite-src-3530400/ext/fts5/fts5_test_tok.c /work/src/sqlite-src-3530400/ext/misc/ieee754.c /work/src/sqlite-src-3530400/ext/misc/mmapwarm.c /work/src/sqlite-src-3530400/ext/misc/nextchar.c /work/src/sqlite-src-3530400/ext/misc/normalize.c /work/src/sqlite-src-3530400/ext/misc/prefixes.c /work/src/sqlite-src-3530400/ext/misc/qpvtab.c /work/src/sqlite-src-3530400/ext/misc/randomjson.c /work/src/sqlite-src-3530400/ext/misc/regexp.c /work/src/sqlite-src-3530400/ext/misc/remember.c /work/src/sqlite-src-3530400/ext/misc/series.c /work/src/sqlite-src-3530400/ext/misc/spellfix.c /work/src/sqlite-src-3530400/ext/misc/stmtrand.c /work/src/sqlite-src-3530400/ext/misc/totype.c /work/src/sqlite-src-3530400/ext/misc/unionvtab.c /work/src/sqlite-src-3530400/ext/misc/wholenumber.c /work/src/sqlite-src-3530400/ext/misc/zipfile.c /work/src/sqlite-src-3530400/ext/rtree/test_rtreedoc.c tclsqlite-ex.c sqlite3.c \\\n\t$TCL_LIB_SPEC $TCL_INCLUDE_SPEC $TCL_LIBS \\\n\t-Wl,-rpath,/usr/local/lib  -lm  -lz   -L/work/harness/zlib/lib\n",
+  "testTail": "                        \n02:32 tcl(989/1238) r2 ETC 00:27                                               \n02:34 tcl(1002/1238) r2 ETC 00:27                                              \n02:36 tcl(1027/1238) r2 ETC 00:23                                              \n02:38 tcl(1052/1238) r2 ETC 00:22                                              \n02:40 tcl(1068/1238) r2 ETC 00:21                                              \n02:42 tcl(1081/1238) r2 ETC 00:19                                              \n02:44 tcl(1104/1238) r2 ETC 00:18                                              \n02:46 tcl(1110/1238) r2 ETC 00:18                                              \n02:48 tcl(1127/1238) r2 ETC 00:15                                              \n02:50 tcl(1151/1238) r2 ETC 00:11                                              \n02:52 tcl(1182/1238) r2 ETC 00:04                                              \n02:54 tcl(1207/1238) r2 ETC 00:02                                              \n02:56 tcl(1232/1238) r2 ETC 00:00                                              \n02:57 tcl(1238/1238) ETC 00:00                                                 \nTest database is /tmp/sqlite-test/testrunner.db\nTest log is /tmp/sqlite-test/testrunner.log\n0 errors out of 329803 tests in 02:57 on 0306f3a7-5e5b-4736-96a1-3cf2788470fc Linux 64-bit\nSQLite 2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b3\n{\"errors\": 0, \"failedJobs\": [], \"jobs\": 1238, \"passed\": true, \"status\": 0, \"tests\": 329803}\n",
+  "containerStderr": ""
+ },
+ "harness": [
+  {
+   "name": "Tcl 8.6.16",
+   "sha256": "91cb8fa61771c63c262efb553059b7c7ad6757afa5857af6265e4b0bdc2a14a5",
+   "role": "the library of testfixture and the tclsh of the code generation",
+   "builtBy": "reference GCC"
+  },
+  {
+   "name": "zlib 1.3.2",
+   "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+   "role": "the zipfile extension of testfixture",
+   "builtBy": "reference GCC"
+  }
+ ],
+ "notes": [
+  "The public veryquick permutation through upstream testrunner.tcl, run as nobody on a copy of the built tree, as in the AArch64 rung; the verdict reads upstream testrunner.db.",
+  "The default CFLAGS of configure, -g -O2, reach the compiler; Tcl and zlib come from the harness prefix, as for RISC-V64, and are built by the reference GCC."
+ ],
+ "linkMode": "pie",
+ "passed": true,
+ "summaryLine": "sqlite: 86 units by EvoCC in a passing direct build for x86_64-unknown-linux-gnu; 86 objects audited, 0 offenses"
+}
