@@ -198,18 +198,6 @@ fn compile_module_with_guard_control(
             "explicit function sections require the Linux ELF target",
         ));
     }
-    if !admits(ProfileFeature::Tls) && !module.tls.is_empty() {
-        return Err(unsupported(
-            module.functions.iter().find(|f| {
-                f.blocks.iter().any(|b| {
-                    b.insts
-                        .iter()
-                        .any(|i| matches!(i, evocc_evoir::Inst::TlsAddr(_)))
-                })
-            }),
-            "ELF TLS requires the Linux target",
-        ));
-    }
     if !admits(ProfileFeature::PatchableEntry)
         && module
             .functions

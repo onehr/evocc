@@ -185,13 +185,13 @@ pub struct Profile {
 
 impl Profile {
     /// Whether `target` admits `feature` under this profile. RISC-V64 and
-    /// x86-64 Linux have ELF thread-local storage too, and Darwin has thread
-    /// variables.
+    /// x86-64 Linux have ELF thread-local storage too. Darwin has thread
+    /// variables, which are no ELF feature and which the module writer admits
+    /// by itself.
     #[must_use]
     pub fn admits(&self, target: Target, feature: ProfileFeature) -> bool {
         !self.host_only.contains(&feature.spelling())
             || target.abi_facts().name == self.host_abi
-            || (feature == ProfileFeature::Tls
-                && (target.isa() != evocc_types::Isa::Aarch64 || target.is_darwin()))
+            || (feature == ProfileFeature::Tls && target.isa() != evocc_types::Isa::Aarch64)
     }
 }
