@@ -9,8 +9,9 @@ The public entry wrapper closes that boundary only for the empty call stack.
 namespace EvoIR.Core.Symbolic.MachineSelection
 
 def tokenTable (sf : IR.Function) (tf : EvoIR.Machine.Function)
-    (proposal : List (String × Nat)) : Option (List (TokenCutpoint sf tf)) :=
-  proposal.mapM fun (label, id) => tokenCutpoint sf tf label id
+    (proposal : List (String × Nat))
+    (known : Option EvoIR.Machine.WidthFacts.Known := none) : Option (List (TokenCutpoint sf tf)) :=
+  proposal.mapM fun (label, id) => tokenCutpoint sf tf label id known
 
 structure CheckedTokenFunction (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (type : Source.IntType) where
@@ -32,11 +33,14 @@ structure CheckedTokenFunction (source : IR.Program) (target : EvoIR.Machine.Pro
       .ok ⟨targetFunction.name, first.targetBlock.id, 0, bankDenote σ first.bank,
         owner, machineInputs σ (cutpointWords first.widths)⟩
 
-def tokenFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
+/-- One attempt. With `hinted` the parameters take the bounds of the width facts of the MIR;
+an attempt that would give every parameter its own width is refused, because the attempt
+without hints has already run. -/
+def tokenFunctionAttempt (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (type : Source.IntType) (proposal : List (String × Nat))
     (buildBody : (sf : IR.Function) → (tf : EvoIR.Machine.Function) →
       (table : List (TokenCutpoint sf tf)) →
-      Option (CheckedTokenCFG source target sf tf type table)) :
+      Option (CheckedTokenCFG source target sf tf type table)) (hinted : Bool) :
     Option (CheckedTokenFunction source target entry type) := do
   let sf : {f // source.functions.find? (·.name == entry) = some f} ←
     match found : source.functions.find? (·.name == entry) with
@@ -47,6 +51,8 @@ def tokenFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
     | none => none
     | some f => some ⟨f, found⟩
   let table ← tokenTable sf.val tf.val proposal
+    (if hinted then some (EvoIR.Machine.WidthFacts.knownBits tf.val) else none)
+  if hinted && table.all (fun point => point.bounds == point.widths) then none
   let body ← buildBody sf.val tf.val table
   let first : {point // table.find? (fun point =>
       decide (sf.val.blocks.head? = some point.sourceBlock) && point.targetBlock.id == 0) = some point} ←
@@ -57,6 +63,7 @@ def tokenFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
   if signature : sf.val.parameters = tokenInputTypes (cutpointWords first.val.widths) then
     if blockTypes : first.val.sourceBlock.parameters.map IR.Binding.type = sf.val.parameters then
       if slots : first.val.slots = tokenInputSlots (cutpointWords first.val.widths) then
+       if exactBounds : first.val.bounds = first.val.widths then
         have shape : sf.val.blocks.head? = some first.val.sourceBlock ∧ first.val.targetBlock.id = 0 := by
           simpa only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] using List.find?_some first.property
         return {
@@ -75,11 +82,26 @@ def tokenFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
             intro σ owner
             have found : tf.val.blocks.find? (·.id == 0) = some first.val.targetBlock := by
               simpa only [shape.2] using first.val.targetFound
-            simp [EvoIR.Machine.enter, found, first.val.targetBinding σ,
+            have binding := first.val.targetBinding σ
+            rw [exactBounds, cutpoint_register_words_exact] at binding
+            simp [EvoIR.Machine.enter, found, binding,
               Bind.bind, Except.bind, Pure.pure, Except.pure] }
+       else none
       else none
     else none
   else none
+
+/-- The relation of the exact zero extension first, as before. A function that it refuses
+gets a second attempt with the bounds of the width facts. -/
+def tokenFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
+    (entry : String) (type : Source.IntType) (proposal : List (String × Nat))
+    (buildBody : (sf : IR.Function) → (tf : EvoIR.Machine.Function) →
+      (table : List (TokenCutpoint sf tf)) →
+      Option (CheckedTokenCFG source target sf tf type table)) :
+    Option (CheckedTokenFunction source target entry type) :=
+  match tokenFunctionAttempt source target entry type proposal buildBody false with
+  | some function => some function
+  | none => tokenFunctionAttempt source target entry type proposal buildBody true
 
 def tokenFunction (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (type : Source.IntType) (proposal : List (String × Nat)) :

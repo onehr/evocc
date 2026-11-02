@@ -75,15 +75,23 @@ private def functionAccepted (tf : EvoIR.Machine.Function)
     (points : List (String × Nat) := proposal) : Bool :=
   (scalarFunctionPair ⟨[sourceFunction]⟩ ⟨[tf]⟩ "countdown" parameters .uint points).isSome
 
+-- The function pair also tries the bounds of the width facts after it refuses the exact
+-- relation, so a refusal costs two attempts and these checks need a larger reduction budget.
+set_option maxHeartbeats 600000 in
 example : functionAccepted (targetFunction false .sub) = true := by decide
+set_option maxHeartbeats 600000 in
 example : functionAccepted (targetFunction true .sub) = false := by decide
+set_option maxHeartbeats 600000 in
 example : functionAccepted (targetFunction false .add) = false := by decide
 example : functionAccepted (targetFunction false .sub) [] = false := by decide
+set_option maxHeartbeats 600000 in
 example : functionAccepted (targetFunction false .sub)
     [("loop", 1), ("step", 2), ("exit", 3)] = false := by decide
+set_option maxHeartbeats 600000 in
 example : functionAccepted (targetFunction false .sub)
     [("entry", 0), ("loop", 1), ("step", 2)] = false := by decide
 
+set_option maxHeartbeats 600000 in
 /-- The checked cyclic graph gives an entry-level proof for every argument;
 the proposition has neither an iteration cap nor a concrete input sample. -/
 theorem countdown_all_inputs (values : List Source.Value)

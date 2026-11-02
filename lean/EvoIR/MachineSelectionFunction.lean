@@ -8,12 +8,17 @@ entry cannot produce a function certificate, even if its closure is vacuous.
 namespace EvoIR.Core.Symbolic.MachineSelection
 
 def scalarTable (sf : IR.Function) (tf : EvoIR.Machine.Function)
-    (proposal : List (String × Nat)) : Option (List (ScalarCutpoint sf tf)) :=
-  proposal.mapM fun (label, id) => scalarCutpoint sf tf label id
+    (proposal : List (String × Nat))
+    (known : Option EvoIR.Machine.WidthFacts.Known := none) :
+    Option (List (ScalarCutpoint sf tf)) :=
+  proposal.mapM fun (label, id) => scalarCutpoint sf tf label id known
 
-def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
+/-- One attempt. With `hinted` the parameters take the bounds of the width facts of the MIR;
+an attempt that would give every parameter its own width is refused, because the attempt
+without hints has already run. -/
+def scalarFunctionPairWith (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType)
-    (proposal : List (String × Nat)) :
+    (proposal : List (String × Nat)) (hinted : Bool) :
     Option (ScalarSelectionPair source target entry parameters type) := do
   let sf : {f // source.functions.find? (·.name == entry) = some f} ←
     match found : source.functions.find? (·.name == entry) with
@@ -24,6 +29,8 @@ def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
     | none => none
     | some f => some ⟨f, found⟩
   let table ← scalarTable sf.val tf.val proposal
+    (if hinted then some (EvoIR.Machine.WidthFacts.knownBits tf.val) else none)
+  if hinted && table.all (fun point => point.bounds == point.widths) then none
   let body ← scalarCFG source target sf.val tf.val type table
   let first : {point // table.find? (fun point =>
       decide (sf.val.blocks.head? = some point.sourceBlock) && point.targetBlock.id == 0) = some point} ←
@@ -35,6 +42,7 @@ def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
   if signature : sf.val.parameters = args.map (fun word => .bits word.1) then
     if blockTypes : first.val.sourceBlock.parameters.map IR.Binding.type = sf.val.parameters then
       if widths : first.val.widths = args.map Sigma.fst then
+       if exactBounds : first.val.bounds = first.val.widths then
         return ⟨by
           intro values typed
           let σ := inputSubst values
@@ -56,9 +64,11 @@ def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
             simp only [args, machineInputs, List.map_map, Function.comp_def]
             rfl
           have sourceBind := first.val.sourceBinding next
-          rw [widths, cutpoint_words_rebase σ args bounded, sourceInputs] at sourceBind
+          rw [exactBounds, cutpoint_value_words_exact, widths, cutpoint_words_rebase σ args bounded,
+            sourceInputs] at sourceBind
           have targetBind := first.val.targetBinding next
-          rw [widths, cutpoint_machine_rebase σ args bounded, targetInputs] at targetBind
+          rw [exactBounds, cutpoint_register_words_exact, widths,
+            cutpoint_machine_rebase σ args bounded, targetInputs] at targetBind
           have sourceTypes : (values.map sourceValueIR).map IR.Value.type = sf.val.parameters := by
             rw [← sourceInputs, List.map_map, signature]
             rfl
@@ -84,8 +94,19 @@ def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
           · exact body.checked s t
               ⟨first.val, List.mem_of_find?_eq_some first.property, next, 1, 2,
                 values.map EvoIR.Machine.sourceArgument, ⟨1, []⟩, rfl, rfl⟩⟩
+       else none
       else none
     else none
   else none
+
+/-- The relation of the exact zero extension first, as before. A function that it refuses
+gets a second attempt with the bounds of the width facts. -/
+def scalarFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)
+    (entry : String) (parameters : List Source.Parameter) (type : Source.IntType)
+    (proposal : List (String × Nat)) :
+    Option (ScalarSelectionPair source target entry parameters type) :=
+  match scalarFunctionPairWith source target entry parameters type proposal false with
+  | some pair => some pair
+  | none => scalarFunctionPairWith source target entry parameters type proposal true
 
 end EvoIR.Core.Symbolic.MachineSelection
