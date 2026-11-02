@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.2.0** | **Pinned ground truth**
+**Revision 2.2.1** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -319,6 +319,31 @@ lifts the unsigned width changes (`zext`, `trunc`) out of each bitwise operator 
 fails, so every pair that the first comparison accepts stays accepted. It accepts, for example, the
 guard of a signed division, a one-bit OR in EvoIR, against the 32-bit OR of two zero-extended `cset`
 results that the backend emits (Section 10).
+
+The first pass also folds the 32-bit view of a sign extension. `sxtb` and `sxth` extend to 64 bits, and the view cuts
+the result back. So `simplifyCast` turns the truncation of a sign extension into the sign extension to the narrower
+width, when that width holds the original value (`truncate_after_sext`). The second pass also compares the narrow
+values of two extended operands, or of an extended operand and a constant that the extension holds. For example,
+`cmp (zext 32 (trunc 8 x)) (const 32 0)` becomes `cmp (trunc 8 x) (const 8 0)`. A zero extension is not negative, so
+its signed predicates become the unsigned ones. A sign extension keeps `eq`, `ne`, `slt` and `sle` (`liftCompare`,
+`lift_compare_sound`).
+
+The selection leaves the bits above a narrow width as they are. The compiler drops an extension when every register of
+a join holds fewer bits (`integer_width.rs`). So each parameter of a cutpoint has a bound `k` beside its IR width `w`
+(`ScalarCutpoint` and `TokenCutpoint`, `MachineSelectionCutpoint.lean`). The register is `zext 64 (trunc k v)` for a
+fresh 64-bit `v`. The IR value is the low `w` bits of the register. An edge passes the register `M` for the IR value `X`
+when `trunc w M = X` and, for `k < 64`, `M = zext 64 (trunc k M)` (`Carries`, `carriesUnder`). Then `M` is the next `v`
+(`rebaseMachine`).
+
+`k = w` is the zero extension. `k = 64` is the raw register that remains after a narrow addition. `k < w` is a range
+fact. `MachineWidthFacts.lean` copies the width facts of the compiler and gives the bound of each parameter. The bound
+is a guess. The checker tests every edge against it, so a wrong bound gives a refusal, and no theorem depends on how the
+bound was chosen.
+
+A function gets the exact relation (`k = w`) first. Only a refusal gets a second attempt with the bounds
+(`scalarFunctionPair`, `tokenFunctionUsing`), so no accepted function changes. The entry of a function keeps `k = w`,
+and the arguments of a call keep the zero extension. The private cutpoints (`MachinePrivate*.lean`) keep the zero
+extension too, so a raw narrow register in a function with private memory is refused.
 
 ### 4.5 Allocation: `allocation`
 
@@ -678,6 +703,9 @@ the comparisons, gives no known bit, because its proof uses `bv_decide`. These p
   the axiom guard), `Rewrite/Tests.lean`, `Core/SourceTargetCheckTests.lean`,
   `Core/WellFormedTests.lean`, `MachineLoweringTests.lean`, `MachineSelectionDivisionTests.lean`
   (the D06 guard pair, the cast-lifting laws and the changed operators that stay refused),
+  `MachineSelectionNarrowTests.lean` (the sign-extension and compare rules of Section 4.4 and the forms that
+  stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation on hand-made EvoIR and MIR, run by
+  `evoir-sem --selftest`, with the refused changes),
   `Alloc/AcceptanceTests.lean` (with the D06 dead-parameter entry, its refinement theorem and three
   refused changes, and the rename before a class change), `Asm/CheckTests.lean` (with the count
   view), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
@@ -693,6 +721,9 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.2.1 states the two normalizer rules and the relation of a narrow register at a cutpoint (Section 4.4).
+No theorem statement and no record changes.
 
 Revision 2.1.1 states the comparisons of a loop (Section 4.2), the constants and the shift counts of the selection
 check (Section 4.4) and the lowering of the proof path (Section 6).
