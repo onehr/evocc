@@ -16,12 +16,8 @@ pub(crate) fn validate_options(options: &CodegenOptions) -> Result<(), String> {
 }
 
 pub(crate) fn validate(
-    source: Option<&evocc_evoir::Module>,
+    _source: Option<&evocc_evoir::Module>,
     options: &CodegenOptions,
 ) -> Result<(), String> {
-    validate_options(options)?;
-    if source.is_some_and(|module| !module.tls.is_empty()) {
-        return Err("x86-64 emission does not admit thread-local storage".into());
-    }
-    Ok(())
+    validate_options(options)
 }

@@ -2030,7 +2030,7 @@ pub struct CHirUnit<'arena> {
     has_fenv_access: bool,
     gnu_inline: bool,
     automatic_zero: bool,
-    tls_model: evocc_types::TlsModel,
+    tls: evocc_types::TlsOptions,
     stack_protector: bool,
     minimum_function_alignment: u32,
     profile_refusals: Vec<ProfileRefusal>,
@@ -2097,7 +2097,7 @@ impl<'arena> CHirUnit<'arena> {
             has_fenv_access,
             gnu_inline: false,
             automatic_zero: false,
-            tls_model: evocc_types::TlsModel::default(),
+            tls: evocc_types::TlsOptions::default(),
             stack_protector: false,
             minimum_function_alignment: 4,
             profile_refusals: Vec::new(),
@@ -2131,11 +2131,11 @@ impl<'arena> CHirUnit<'arena> {
         self.gnu_inline
     }
 
-    pub fn set_tls_model(&mut self, model: evocc_types::TlsModel) {
-        self.tls_model = model;
+    pub fn set_tls_options(&mut self, options: evocc_types::TlsOptions) {
+        self.tls = options;
     }
-    pub fn tls_model(&self) -> evocc_types::TlsModel {
-        self.tls_model
+    pub fn tls_options(&self) -> evocc_types::TlsOptions {
+        self.tls
     }
 
     pub fn set_profile_refusals(&mut self, refusals: Vec<ProfileRefusal>) {

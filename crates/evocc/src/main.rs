@@ -1183,7 +1183,7 @@ fn run_parsed(options: &DriverOptions, action: ParsedAction) -> ExitCode {
     unit.set_signed_wrapping(options.signed_wrapping);
     unit.set_dynamic_rounding(options.dynamic_rounding);
     unit.set_automatic_zero(options.automatic_zero);
-    unit.set_tls_model(options.tls_model);
+    unit.set_tls_options(options.tls_options());
     unit.set_stack_protector(options.stack_protector);
     unit.set_minimum_function_alignment(options.minimum_function_alignment);
     if parser.had_error() {

@@ -1,5 +1,51 @@
 use super::*;
 
+/// The model of one thread object. The attribute `tls_model` is exact. Without
+/// it, x86-64 chooses as GCC 14 does (`decl_default_tls_model`): in code for an
+/// executable, local-exec if the object binds locally and initial-exec if not;
+/// in code for a shared object, local-dynamic if the unit is optimized and the
+/// object binds locally, else general-dynamic. The option `-ftls-model` is a
+/// minimum there. Every other target takes the option, general-dynamic by
+/// default.
+fn model_of(
+    unit: &CHirUnit<'_>,
+    module: &Module,
+    name: &str,
+    explicit: Option<evocc_types::TlsModel>,
+) -> evocc_types::TlsModel {
+    use evocc_types::TlsModel::{GeneralDynamic, InitialExec, LocalDynamic, LocalExec};
+    if let Some(model) = explicit {
+        return model;
+    }
+    let options = unit.tls_options();
+    let option = options.model;
+    let Some(placement) = options.placement else {
+        return option;
+    };
+    // A definition binds locally when no other object can interpose it: it is
+    // static, hidden or protected, or the code is for an executable and the
+    // definition is not weak.
+    let local = module
+        .globals
+        .iter()
+        .find(|global| global.symbol == name)
+        .is_some_and(|global| {
+            global.visibility != evocc_evoir::GlobalVisibility::External
+                || (!placement.shared_library && global.linkage != evocc_evoir::Linkage::Weak)
+        });
+    let default = match (placement.shared_library, local) {
+        (false, true) => LocalExec,
+        (false, false) => InitialExec,
+        (true, true) if placement.optimize => LocalDynamic,
+        (true, _) => GeneralDynamic,
+    };
+    if option.rank() > default.rank() {
+        option
+    } else {
+        default
+    }
+}
+
 /// Resolve storage duration once, then thread lazy instance acquisition through
 /// the same effect SSA as other memory operations. No access can use global_addr
 /// for a template, including addresses synthesized for function-static objects.
@@ -26,12 +72,8 @@ pub(super) fn resolve(
         } else {
             format!("__evocc.static.{}", origins[&object.symbol])
         };
-        let model = linkage
-            .tls_models
-            .get(&object.symbol)
-            .copied()
-            .unwrap_or(unit.tls_model());
-        symbols.entry(name).or_insert((model, object.span));
+        let explicit = linkage.tls_models.get(&object.symbol).copied();
+        symbols.entry(name).or_insert((explicit, object.span));
     });
     module.tls = symbols
         .iter()
@@ -40,9 +82,9 @@ pub(super) fn resolve(
                 || module.extern_objects.iter().any(|g| &g.symbol == *name)
                 || module.aliases.iter().any(|g| &g.name == *name)
         })
-        .map(|(name, (model, _))| evocc_evoir::TlsSymbol {
+        .map(|(name, (explicit, _))| evocc_evoir::TlsSymbol {
             symbol: name.clone(),
-            model: *model,
+            model: model_of(unit, module, name, *explicit),
         })
         .collect();
     for function in &mut module.functions {

@@ -77,7 +77,9 @@ int main(void)
     printf("main start %d %d %ld %d %d\n", get_init(), get_zero(), get_long(), get_static(), get_ext());
     set_init(7);
     set_static(8);
-    printf("main counter %d %d\n", counter(), counter());
+    int first = counter();
+    int second = counter();
+    printf("main counter %d %d\n", first, second);
     for (long i = 1; i <= 2; ++i)
         pthread_create(&threads[i - 1], 0, worker, (void *)i);
     for (int i = 0; i < 2; ++i)

@@ -265,3 +265,23 @@ pub(super) fn riscv64_code(
         options.position_independence.relocation(),
     )
 }
+
+impl crate::DriverOptions {
+    /// The choices for the thread objects of the unit: the option
+    /// `-ftls-model`, and on x86-64 the placement that the rule of GCC needs.
+    /// Code for a shared object is the code of `-fpic` and `-fPIC`.
+    pub(crate) fn tls_options(&self) -> evocc_types::TlsOptions {
+        evocc_types::TlsOptions {
+            model: self.tls_model,
+            placement: matches!(self.target, DriverTarget::X86_64UnknownLinuxGnu).then_some(
+                evocc_types::TlsPlacement {
+                    shared_library: matches!(
+                        self.position_independence,
+                        crate::PositionIndependence::Pic(_)
+                    ),
+                    optimize: self.optimization != 0,
+                },
+            ),
+        }
+    }
+}

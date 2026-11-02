@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "tls.rs"]
+mod tls;
+
 pub(super) fn record_symbolic_definition(lowerer: &mut Lowerer, inst: &Inst) {
     let symbolic = match inst {
         Inst::GlobalAddr { result, symbol } | Inst::FuncAddr { result, symbol } => {
@@ -118,6 +121,10 @@ pub(super) fn lower_basic(
                 returns_twice: false,
             });
             lowerer.bind(&a.result, address);
+        }
+        // x86-64 Linux: see `tls.rs`.
+        Inst::TlsAddr(a) if target.isa() == crate::Isa::X86_64 => {
+            tls::lower(target, signatures, lowerer, insts, a)?
         }
         Inst::TlsAddr(a) => {
             if !KERNEL.admits(target, ProfileFeature::Tls) {

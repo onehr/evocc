@@ -29,34 +29,8 @@ pub use target::{
     TargetPlatform, VaListKind,
 };
 
-/// The requested ELF TLS addressing contract. It is independent of C linkage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TlsModel {
-    #[default]
-    GeneralDynamic,
-    LocalDynamic,
-    InitialExec,
-    LocalExec,
-}
-impl TlsModel {
-    pub const fn mnemonic(self) -> &'static str {
-        match self {
-            Self::GeneralDynamic => "global_dynamic",
-            Self::LocalDynamic => "local_dynamic",
-            Self::InitialExec => "initial_exec",
-            Self::LocalExec => "local_exec",
-        }
-    }
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "global_dynamic" | "global-dynamic" => Some(Self::GeneralDynamic),
-            "local_dynamic" | "local-dynamic" => Some(Self::LocalDynamic),
-            "initial_exec" | "initial-exec" => Some(Self::InitialExec),
-            "local_exec" | "local-exec" => Some(Self::LocalExec),
-            _ => None,
-        }
-    }
-}
+mod tls;
+pub use tls::{TlsModel, TlsOptions, TlsPlacement};
 
 // ---------------------------------------------------------------------------
 // C Type system
