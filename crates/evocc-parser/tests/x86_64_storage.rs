@@ -143,6 +143,20 @@ fn nonzero_initializers_and_nested_stores_are_refused() {
 }
 
 #[test]
+fn the_c_testsuite_program_that_needs_x87_values_is_refused_by_name() {
+    // tests/single-exec/00204.c starts with records of this shape. Its first
+    // initializer needs a long double value, so the program is refused with
+    // E2970 and no code is emitted.
+    for source in [
+        "struct hfa31 { long double a; } hfa31 = { 31.1 };",
+        "struct hfa32 { long double a, b; } hfa32 = { 32.1, 32.2 };",
+        "struct hfa34 { long double a, b, c, d; } hfa34 = { 34.1, 34.2, 34.3, 34.4 };",
+    ] {
+        check(source, Some("E2970"));
+    }
+}
+
+#[test]
 fn function_arguments_results_and_varargs_are_refused() {
     for source in [
         "void f(long double x) {}",
