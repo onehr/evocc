@@ -15,8 +15,8 @@ fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
     accept_with(source, extra, false)
 }
 
-/// With `kept_extension`, the program has a sign extension of a block parameter.
-/// The proof path keeps it and the ordinary compiler replaces it with a move.
+/// With `kept_extension`, the program has a sign extension (`sxtb`, `sxth` or `sxtw`) of a block
+/// parameter. The proof path keeps it and the ordinary compiler replaces it with a move.
 fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch, String) {
     let directory = new_directory();
     let output = run_proof(&directory, &lean_checker(), extra, source, &[]);
@@ -31,8 +31,22 @@ fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch,
     let published = String::from_utf8(output.stdout.clone()).unwrap();
     let ordinary = String::from_utf8(ordinary.stdout).unwrap();
     if kept_extension {
-        assert!(published.contains("sxtw") && !ordinary.contains("sxtw"));
-        assert_eq!(published.lines().count(), ordinary.lines().count());
+        let first = |line: &str| line.split_whitespace().next().unwrap_or("").to_owned();
+        let extensions = |text: &str| {
+            text.lines()
+                .filter(|l| matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw"))
+                .count()
+        };
+        // Every other line is the same: the ordinary compiler has a move or nothing in place of
+        // the extension.
+        let rest = |text: &str| {
+            text.lines()
+                .filter(|l| !matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw" | "mov"))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert!(extensions(&published) > extensions(&ordinary));
+        assert_eq!(rest(&published), rest(&ordinary));
     } else {
         assert_eq!(published, ordinary);
     }
@@ -669,6 +683,304 @@ fn a_switch_outside_the_profile_is_refused() {
         assert_refused(&output, &directory, UNSUPPORTED, &message);
         std::fs::remove_file(source).unwrap();
     }
+}
+
+/// A narrow integer type is a type of its own, and a local may have any of the six. Plain
+/// `char` is unsigned on the target. The initializer converts to the type of the local.
+#[test]
+fn each_narrow_type_may_be_a_local() {
+    accept_text(
+        "int l_char(int x) { char v = x; return v; }\nint l_schar(int x) { signed char v = x; return v; }\nint l_uchar(int x) { unsigned char v = x; return v; }\nint l_short(int x) { short v = x; return v; }\nint l_ushort(int x) { unsigned short v = x; return v; }\nint l_bool(int x) { _Bool v = x; return v; }\nint l_const(int x) { const unsigned char k = 200; const short m = -3; return k + m + x; }\nint l_late(int x) { signed char v; v = x; return v; }\n",
+        &["l_char", "l_schar", "l_uchar", "l_short", "l_ushort", "l_bool", "l_const", "l_late"],
+    );
+}
+
+/// A cast to a narrow type converts the value, from each of the twelve types. A cast to
+/// a signed type wraps modulo 2^N, as GCC defines it.
+#[test]
+fn each_narrow_type_may_be_a_cast_target() {
+    accept_text(
+        "int c_char(int x) { return (char)x; }\nint c_schar(int x) { return (signed char)x; }\nint c_uchar(int x) { return (unsigned char)x; }\nint c_short(int x) { return (short)x; }\nint c_ushort(int x) { return (unsigned short)x; }\nint c_bool(int x) { return (_Bool)x; }\nlong c_wide(long x) { return (unsigned char)x + (short)(x >> 3) + (signed char)(x >> 9) + (unsigned short)(x >> 20); }\nint c_unsigned(unsigned x) { return (signed char)x + (unsigned char)x + (short)x; }\nint c_narrow(int x) { return (short)(unsigned char)x + (unsigned char)(signed char)x + (char)(short)x + (signed char)(_Bool)x; }\n",
+        &["c_char", "c_schar", "c_uchar", "c_short", "c_ushort", "c_bool", "c_wide", "c_unsigned", "c_narrow"],
+    );
+}
+
+/// A conversion to `_Bool` is `value != 0` (C11 6.3.1.2), not a truncation: 256 is 1, and the
+/// bits above bit 31 of a `long` count.
+#[test]
+fn a_conversion_to_bool_tests_against_zero() {
+    accept_text(
+        "int b_const(void) { return (_Bool)256; }\nint b_local(void) { _Bool b = 256; return b; }\nint b_int(int x) { _Bool b = x & 256; return b; }\nint b_long(long x) { return (_Bool)x; }\nunsigned b_mul(unsigned x) { return (_Bool)(x * 256u); }\nint b_neg(int x) { _Bool b = -x; return b + (_Bool)(unsigned char)x; }\n",
+        &["b_const", "b_local", "b_int", "b_long", "b_mul", "b_neg"],
+    );
+}
+
+/// A loop carries a narrow local, and the local wraps in its type.
+#[test]
+fn a_narrow_local_may_be_carried_by_a_loop() {
+    accept_text(
+        "int sum8(int n) { unsigned char c = 0; for (int i = 0; i < n; i++) c += 100; return c; }\nint sgn8(int n) { signed char c = 0; int i = 0; while (i < n) { c = c + 100; i++; } return c; }\nint tog(int n) { _Bool b = 0; for (int i = 0; i < n; i++) b = !b; return b; }\nint tri16(int n) { short s = 1; for (int i = 0; i < n; i++) s = s * 3; return s; }\nint wrap16(int n) { unsigned short u = 65535; do { u++; n--; } while (n > 0); return u; }\nint chars(int n) { char c = 250; int k = 0; while (k < n) { c = c + 3; k++; } return c; }\nint two(int n) { unsigned char a = 1; signed char b = -1; for (int i = 0; i < n; i++) { a = a * 2 + b; b = b - a; } return a + b; }\n",
+        &["sum8", "sgn8", "tog", "tri16", "wrap16", "chars", "two"],
+    );
+}
+
+/// The nine compound assignments of a narrow local compute in `int` and convert back. The tenth,
+/// `<<=`, promotes to a signed left shift, which is outside the profile.
+#[test]
+fn a_compound_assignment_converts_back_to_the_narrow_type() {
+    accept_text(
+        "int k_uchar(int x) { unsigned char u = x; u += 200; u -= 3; u *= 5; u /= 3; u %= 100; u &= 243; u |= 4; u ^= 33; u >>= 1; return u; }\nint k_schar(int x) { signed char s = x; s += 100; s -= 3; s *= 5; s /= 3; s %= 100; s &= 123; s |= 4; s ^= 33; s >>= 1; return s; }\nint k_short(int x) { short s = x; s += 30000; s -= 3; s *= 5; s /= 3; s %= 1000; s &= 4095; s |= 4; s ^= 33; s >>= 1; return s; }\nint k_ushort(int x) { unsigned short u = x; u += 60000; u -= 3; u *= 5; u /= 3; u %= 1000; u &= 4095; u |= 4; u ^= 33; u >>= 1; return u; }\nint k_char(int x) { char c = x; c += 100; c -= 3; c *= 5; c /= 3; c %= 100; c &= 123; c |= 4; c ^= 33; c >>= 1; return c; }\nint k_bool(int x) { _Bool b = x; b += 1; b -= 1; b *= 3; b /= 1; b %= 2; b &= 1; b |= x; b ^= 1; b >>= 1; return b; }\nint k_value(int x) { unsigned char u = x; int r = (u += 250); return r + u; }\n",
+        &["k_uchar", "k_schar", "k_short", "k_ushort", "k_char", "k_bool", "k_value"],
+    );
+}
+
+/// `++` and `--` convert back to the narrow type, so `255 + 1` is 0 in `unsigned char` and
+/// `-128 - 1` is 127 in `signed char`. The value of a post-increment is the old value.
+#[test]
+fn an_increment_wraps_in_a_narrow_type() {
+    accept_text(
+        "int inc(int x) { unsigned char u = 255; u++; return u + x; }\nint dec(int x) { signed char s = -128; s--; return s + x; }\nint pre(int x) { unsigned short u = 65535; int r = ++u; return r + x; }\nint post(int x) { signed char s = 127; int r = s++; return r + s + x; }\nint pdec(int x) { unsigned char u = 0; int r = u--; r += --u; return r + u + x; }\nint bool_inc(int x) { _Bool b = 1; b++; _Bool c = 0; c--; return b + c + x; }\n",
+        &["inc", "dec", "pre", "post", "pdec", "bool_inc"],
+    );
+}
+
+/// A narrow value or a `_Bool` is a condition (`value != 0`) of `if`, `while`, `do`, `for`,
+/// `?:`, `!`, `&&` and `||`.
+#[test]
+fn a_bool_may_be_a_condition() {
+    accept_text(
+        "int b_if(int x) { _Bool b = x > 3; if (b) return 1; return 2; }\nint b_while(int x) { _Bool b = x > 0; int n = 0; while (b) { n++; b = n < 5; } return n; }\nint b_ops(int x) { _Bool b = x; return !b + (b && x > 2) + (b || x < -2) + (b ? 10 : 20); }\nint b_do(int x) { unsigned char c = x; int n = 0; do { n++; c >>= 1; } while (c); return n; }\nint b_for(int x) { signed char c = x; int n = 0; for (; c; c--) n++; return n; }\nint b_ne(int x) { unsigned short s = x; return s != 0 ? s : -1; }\n",
+        &["b_if", "b_while", "b_ops", "b_do", "b_for", "b_ne"],
+    );
+}
+
+/// The operand of a unary or binary operator has its integer promotion (C11 6.3.1.1p2, 6.5.3.3,
+/// 6.3.1.8), so the result has type `int` or wider. The count of a shift keeps its type.
+#[test]
+fn narrow_operands_are_promoted_to_int() {
+    accept_text(
+        "int ops(int x, int y)\n{\n    signed char a = x;\n    unsigned char b = y;\n    short s = x;\n    unsigned short t = y;\n    int r = -a + ~b + +s + !t;\n    r += a * b + a / (b | 1) + s % 7 + (a & b) + (s | t) + (a ^ t);\n    r += (a < b) + (s >= t) + (a == s) + (b != t) + (a > s) + (b <= t);\n    unsigned char c = y & 7;\n    r += (x >> c) + (a >> 2) + (t >> (b & 7)) + (1 >> (b & 1)) + (int)(1u << c);\n    return r;\n}\nlong mixed(long x) { unsigned char c = x; signed char s = x; return c + s + (long)(short)x; }\nunsigned long widen(unsigned x) { short s = x; return s; }\nunsigned to_unsigned(int x) { signed char s = x; return s; }\nint pick(int x) { char c = x; short s = x; return x ? c : s; }\nint comma(int x) { unsigned char c = x; return (c, c + 1); }\nunsigned long ul(unsigned long x) { unsigned short u = x; _Bool b = x; return u + b + (unsigned char)(x >> 8); }\n",
+        &["ops", "mixed", "widen", "to_unsigned", "pick", "comma", "ul"],
+    );
+}
+
+/// The selector of a `switch` has its integer promotion, and a `case` constant converts to the
+/// promoted type. A negative constant never matches an unsigned selector, and a constant
+/// above the range of the type never matches.
+#[test]
+fn a_switch_may_select_on_a_char_and_on_a_short() {
+    accept_text(
+        "int sw_char(int x) { char c = x; int y = 0; switch (c) { case 97: y = 1; break; case 200: y = 2; break; case -1: y = 3; break; case 'z': y = 4; break; default: y = 5; } return y; }\nint sw_schar(int x) { signed char c = x; int y = 0; switch (c) { case -128: y = 1; break; case -1: y = 2; break; case 127: y = 3; break; case 255: y = 4; break; default: y = 5; } return y; }\nint sw_short(int x) { short s = x; int y = 0; switch (s) { case -32768: y = 1; break; case -1: y = 2; break; case 300: y = 3; break; case 32767: y = 4; break; case 65535: y = 6; break; default: y = 5; } return y; }\nint sw_ushort(int x) { unsigned short s = x; int y = 0; switch (s) { case 0: y = 1; break; case 65535: y = 2; break; case -1: y = 3; break; default: y = 5; } return y; }\nint sw_bool(int x) { _Bool b = x; int y = 0; switch (b) { case 0: y = 10; break; case 1: y = 20; break; case 2: y = 30; } return y; }\nint sw_range(int x) { signed char c = x; int y = 0; switch (c) { case -2: case -1: case 0: y = 1; break; case 100: case 101: y = 2; } return y; }\nint sw_loop(int n) { unsigned char c = 0; int s = 0; for (int i = 0; i < n; i++) { switch (c) { case 0: s += 1; break; case 250: s += 10; default: s += 100; } c += 125; } return s; }\n",
+        &["sw_char", "sw_schar", "sw_short", "sw_ushort", "sw_bool", "sw_range", "sw_loop"],
+    );
+}
+
+/// The call converts a narrow value to the type of the parameter: with sign extension for a
+/// signed type, with zero extension for an unsigned type. The callee may hold a loop.
+#[test]
+fn a_narrow_value_may_be_passed_to_a_wider_parameter_of_a_callee_with_a_loop() {
+    accept_text(
+        "static int spin(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }\nstatic long lspin(long n) { long s = 0; for (long i = 0; i < n; i++) s += i; return s; }\nint call_u8(int x) { unsigned char c = x; return spin(c); }\nint call_s8(int x) { signed char c = x; return spin(c & 15) + lspin(c); }\nlong call_s16(int x) { short c = x; return lspin(c) + spin(x & 7); }\nint call_bool(int x) { _Bool b = x; return spin(b + 3); }\nint call_loop(int n) { unsigned char c = 0; int s = 0; for (int i = 0; i < n; i++) { s += spin(c & 7); c += 3; } return s; }\n",
+        &["spin", "lspin", "call_u8", "call_s8", "call_s16", "call_bool", "call_loop"],
+    );
+}
+
+/// A character constant has type `int` (C11 6.4.4.4p10). Plain `char` is unsigned, so `'\377'` is 255.
+#[test]
+fn a_character_constant_is_an_int() {
+    accept_text(
+        "int ch_eq(int x) { return x == 'a'; }\nint ch_oct(int x) { return x == '\\377'; }\nint ch_nl(int x) { return x + '\\n'; }\nint ch_local(int x) { char c = 'z'; return c - 'a' + x; }\nint ch_switch(int x) { int y = 0; switch (x) { case 'a': y = 1; break; case '\\0': y = 2; break; case '~': y = 3; } return y; }\n",
+        &["ch_eq", "ch_oct", "ch_nl", "ch_local", "ch_switch"],
+    );
+}
+
+/// A `case` constant converts to the promoted type of the selector (C11 6.8.4.2p5), so its own
+/// type may be below `int`. The exporter writes it as an `int` with the same value.
+#[test]
+fn a_case_constant_may_have_a_narrow_type() {
+    accept_text(
+        "int k_bool(int x) { _Bool b = x; int y = 0; switch (b) { case (_Bool)(0): y = 1; break; case (_Bool)(1): y = 2; } return y; }\nint k_char(int x) { signed char c = x; int y = 0; switch (c) { case (signed char)(-1): y = 1; break; case (char)(200): y = 2; break; default: y = 3; } return y; }\nint k_short(unsigned x) { int y = 0; switch (x) { case (short)(-1): y = 1; break; case (unsigned short)(7): y = 2; } return y; }\n",
+        &["k_bool", "k_char", "k_short"],
+    );
+}
+
+/// The result of `&&` and `||` is an `int` of 0 or 1. It converts to a narrow type, and a `_Bool`
+/// made from it takes part in unsigned arithmetic.
+#[test]
+fn a_logical_result_may_be_converted_to_a_narrow_type() {
+    accept_text(
+        "int l_schar(int a, int b) { signed char n = (a && b); return n; }\nint l_short(int a, int b) { short n = (a || b); return n + 1; }\nunsigned l_bool(unsigned p) { _Bool n = (p & 127); _Bool m = (p & 1) && n; return p + m; }\nint l_assign(int a, int b) { signed char n = b; n = (a && b); return n; }\n",
+        &["l_schar", "l_short", "l_bool", "l_assign"],
+    );
+}
+
+/// A `_Bool` that a loop carries beside a `short` is a raw register. `tbnz` tests its bit 0.
+#[test]
+fn a_bool_may_be_carried_beside_a_short_in_a_loop() {
+    accept_text(
+        "int bs_and(int p) { _Bool n = p & 3; short c = 0; while (c < 7 && n) { c++; } return n; }\nunsigned bs_or(unsigned p) { _Bool n = p & 3; short c = 0; unsigned acc = p; while (c < (p & 7) && n) { n = ((acc & 1) || n); acc = acc + n; c++; } return acc; }\n",
+        &["bs_and", "bs_or"],
+    );
+}
+
+/// `!` of an unsigned short that a signed char made: the source tests the promoted value at 32 bits,
+/// and EvoIR tests the 16-bit sign extension, which the compare lifts again to the byte. The
+/// conditional of `s4` carries a signed char across a block edge, so the proof output keeps one
+/// sign extension.
+#[test]
+fn the_not_of_a_sign_extended_narrow_value_is_checked() {
+    accept_text_with(
+        "int s1(unsigned p) { signed char a = p; unsigned short n = a; return !n; }\nint s2(unsigned p) { signed char a = p; short n = a; return !n; }\nint s3(unsigned p) { unsigned char a = p; unsigned short n = a; return !n; }\nint s4(unsigned p, unsigned q) { signed char a = (p < p); unsigned short n = ((unsigned short)((a < q) ? a : q)); return n; }\n",
+        &["s1", "s2", "s3", "s4"],
+        true,
+    );
+}
+
+/// A `_Bool` is a word of 0 or 1. The compare that makes it is the branch of `if`, and `&&` tests
+/// the words against zero.
+#[test]
+fn a_bool_word_is_a_condition_and_an_operand() {
+    accept_text(
+        "int w_cmp(int x) { _Bool b = x > 3; if (b) return 1; return 2; }\nint w_val(int x) { _Bool b = x; if (b) return 1; return 2; }\nint w_toggle(int n) { _Bool b = 0; for (int i = 0; i < n; i++) b = !b; return b; }\nint w_and(int x) { _Bool a = x > 1; _Bool b = x < 9; return a && b; }\n",
+        &["w_cmp", "w_val", "w_toggle", "w_and"],
+    );
+}
+
+/// The operand of `!`, `-`, `~` and `+` has its integer promotion (C11 6.5.3.3p1 and p5), so
+/// `!t` of an `unsigned short` tests the promoted `int`.
+#[test]
+fn the_operators_promote_a_narrow_operand_before_they_test_it() {
+    accept_text(
+        "int n_all(int x, int y) { signed char a = x; unsigned char b = y; short s = x; unsigned short t = y; return -a + ~b + +s + !t; }\nint n_short(int x) { unsigned short t = x; return !t; }\nint n_char(int x) { char c = x; return !c + !!c; }\nint n_bool(int x) { _Bool b = x; return !b; }\n",
+        &["n_all", "n_short", "n_char", "n_bool"],
+    );
+}
+
+/// The count of a shift keeps its own type and is not promoted to the type of the left operand
+/// (C11 6.5.7p3), also when the count is narrow.
+#[test]
+fn the_count_of_a_shift_may_be_a_narrow_value() {
+    accept_text(
+        "int s_all(int x, int y) { signed char a = x; unsigned short t = y; unsigned char b = y; unsigned char c = y & 7; return (x >> c) + (a >> 2) + (t >> (b & 7)) + (1 >> (b & 1)); }\nint s_left(int x, int y) { unsigned char c = y & 7; return (int)(1u << c); }\nunsigned s_uint(unsigned x, int y) { unsigned char c = y & 31; return (x >> c) + (1u << c); }\n",
+        &["s_all", "s_left", "s_uint"],
+    );
+}
+
+/// A signed narrow value that crosses a block edge keeps its sign extension in the proof output,
+/// where the ordinary compiler writes a move because the bit-width analysis shows the value small.
+#[test]
+fn a_signed_narrow_value_keeps_its_sign_extension_across_a_block_edge() {
+    accept_text_with(
+        "unsigned s_signed(unsigned x, int y) { signed char c = y & 31; return (x >> c) + (1u << c); }\n",
+        &["s_signed"],
+        true,
+    );
+}
+
+/// A comparison has type `int`. It converts to a narrow type without a loss: 0 and 1 fit.
+#[test]
+fn a_comparison_may_convert_to_a_narrow_type() {
+    accept_text(
+        "int d_uchar(int x) { unsigned char c = (x > 5); if (x > 9) c = 2; return c + 1; }\nint d_schar(int x) { signed char c = (x == 4); return c; }\nint d_ushort(int x, int y) { unsigned short u = (x < y) + (x == y); return u; }\nint d_cast(int x) { return (unsigned char)(x > 5) + (short)(x != 0); }\nint d_bool(int x) { _Bool b = (x > 5) && (x < 9); return b; }\n",
+        &["d_uchar", "d_schar", "d_ushort", "d_cast", "d_bool"],
+    );
+}
+
+/// The dispatch of a `switch` compares the promoted selector with the converted constants
+/// (C11 6.8.4.2p5), so the selector of a narrow type and the constants meet at `int`.
+#[test]
+fn a_narrow_selector_is_promoted_before_the_dispatch() {
+    accept_text(
+        "int d_uchar(int x) { unsigned char c = x; int y = 0; switch (c) { case 1: y = 10; break; case 200: y = 20; break; default: y = 0; } return y; }\nint d_short(int x) { short s = x; int y = 0; switch (s) { case -1: y = 10; break; case 300: y = 20; break; default: y = 0; } return y; }\nint d_schar(int x) { signed char c = x; int y = 0; switch (c) { case -128: y = 1; break; case -1: y = 2; break; case 127: y = 3; break; default: y = 5; } return y; }\nint d_ushort(int x) { unsigned short s = x; int y = 0; switch (s) { case 0: y = 1; break; case 65535: y = 2; break; case 300: case 301: case 302: y = 3; break; default: y = 5; } return y; }\nint d_bool(int x) { _Bool b = x; int y = 0; switch (b) { case 0: y = 10; break; case 1: y = 20; break; } return y; }\n",
+        &["d_uchar", "d_short", "d_schar", "d_ushort", "d_bool"],
+    );
+}
+
+/// A narrow value is tested against zero by `if`, `?:`, `!`, `&&` and `||`.
+#[test]
+fn a_narrow_value_is_tested_against_zero() {
+    accept_text(
+        "int z_if(int x) { unsigned char c = x; if (c) return 1; return 2; }\nint z_cond(int x) { unsigned char c = x; return c ? 10 : 20; }\nint z_ops(int x) { unsigned char c = x; return !c + (c && x) + (c || x); }\nint z_short(int x) { unsigned short t = x; return !t; }\nint z_schar(int x) { signed char c = x; return c ? c : -c; }\n",
+        &["z_if", "z_cond", "z_ops", "z_short", "z_schar"],
+    );
+}
+
+/// A narrow parameter or result stays outside the profile, until the machine levels admit one.
+/// The rule is `NarrowSignature`. A callee in the closure counts.
+#[test]
+fn a_narrow_parameter_or_result_is_refused() {
+    for text in [
+        "int f(char c) { return c; }",
+        "int f(signed char c) { return c; }",
+        "int f(unsigned short c) { return c; }",
+        "int f(short c) { return c; }",
+        "int f(_Bool c) { return c; }",
+        "char f(int x) { return x; }",
+        "_Bool f(int x) { return x; }",
+        "unsigned short f(int x) { return x; }",
+        "static char g(int x) { return x; } int f(int x) { return g(x); }",
+        "static int g(unsigned char x) { return x; } int f(int x) { return g(x); }",
+    ] {
+        let source = source_file(text);
+        let directory = new_directory();
+        let output = run_proof(
+            &directory,
+            &lean_checker(),
+            &["--core-entry=f"],
+            &source,
+            &[],
+        );
+        let message = "entry `f` is outside core-v1: NarrowSignature";
+        assert_refused(&output, &directory, UNSUPPORTED, message);
+        std::fs::remove_file(source).unwrap();
+    }
+}
+
+/// The left operand of `<<` and `<<=` has its integer promotion. A narrow operand promotes to
+/// the signed `int`, and a signed left shift is outside the profile.
+#[test]
+fn a_left_shift_of_a_narrow_operand_is_refused() {
+    for text in [
+        "int f(int x) { unsigned char c = x; return c << 1; }",
+        "int f(int x) { short s = x; return s << 2; }",
+        "int f(int x) { _Bool b = x; return b << 1; }",
+        "int f(int x) { unsigned short u = x; u <<= 1; return u; }",
+        "int f(int x) { char c = x; c <<= 1; return c; }",
+    ] {
+        let source = source_file(text);
+        let directory = new_directory();
+        let output = run_proof(
+            &directory,
+            &lean_checker(),
+            &["--core-entry=f"],
+            &source,
+            &[],
+        );
+        let message = "entry `f` is outside core-v1: SignedLeftShift";
+        assert_refused(&output, &directory, UNSUPPORTED, message);
+        std::fs::remove_file(source).unwrap();
+    }
+}
+
+/// Plain `char` is signed with `-fsigned-char`, which the target of the proof path does not use.
+#[test]
+fn a_signed_plain_char_is_refused() {
+    let source = source_file("int f(int x) { char c = x; return c; }");
+    let directory = new_directory();
+    let output = run_proof(
+        &directory,
+        &lean_checker(),
+        &["--core-entry=f", "-fsigned-char"],
+        &source,
+        &[],
+    );
+    assert_refused(
+        &output,
+        &directory,
+        UNSUPPORTED,
+        "entry `f` is outside core-v1",
+    );
+    std::fs::remove_file(source).unwrap();
 }
 
 #[test]

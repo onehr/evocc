@@ -7,13 +7,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use evocc_common::SourceSpan;
-use evocc_types::{TargetDataLayout, TypeId, TypeKind};
+use evocc_types::{IntRank, TargetDataLayout, TypeId, TypeKind};
 
 use crate::initializer::InitAction;
-use crate::integer::CIntegerType;
+use crate::integer::{CInteger, CIntegerType};
 use crate::{
     AssignmentOp, BinaryOp, CHirBlockItem, CHirDecl, CHirExpr, CHirForInit, CHirStmt, CHirUnit,
-    FunctionDecl, ParameterSyntax, StorageClass, SymbolId, UnaryOp,
+    CharPrefix, FunctionDecl, ParameterSyntax, StorageClass, SymbolId, UnaryOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,10 @@ pub enum CoreRefusal {
     Fallthrough,
     /// EvoIR 3.10: a call that returns twice is outside `core-v1`.
     ReturnsTwice,
+    /// A parameter or a result of an integer type below `int`. A local, a cast and an
+    /// operand may have such a type. The machine levels of the checker take a result and
+    /// an argument of 32 or 64 bits only.
+    NarrowSignature,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -211,12 +215,12 @@ impl Closure<'_, '_> {
                 direct_calls: BTreeSet::new(),
             },
         };
-        body.ty(*return_type, definition.span)?;
+        body.signature_type(*return_type, definition.span)?;
         for parameter in parameters {
             if !parameter.attributes.is_empty() {
                 return Err(error(CoreRefusal::Attributes, parameter.span));
             }
-            body.ty(parameter.ty, parameter.span)?;
+            body.signature_type(parameter.ty, parameter.span)?;
             let symbol = parameter
                 .symbol
                 .ok_or(error(CoreRefusal::Signature, parameter.span))?;
@@ -234,6 +238,11 @@ impl Closure<'_, '_> {
         self.functions.push(body.inventory);
         Ok(())
     }
+}
+
+/// A type below `int` promotes to `int`.
+fn promoted(ty: CIntegerType) -> CIntegerType {
+    CInteger::new(0, ty).promoted().ty()
 }
 
 struct Body<'u, 'a> {
@@ -260,9 +269,22 @@ impl Body<'_, '_> {
         let TypeKind::Int(rank) = canonical.kind else {
             return Err(error(CoreRefusal::Type, span));
         };
-        let integer = crate::integer::integer_type_for_rank(rank);
-        if !matches!(integer.bits(), 32 | 64) {
+        // Plain `char` is unsigned on the target. A signed plain `char` has a rank of its own.
+        if rank == IntRank::SignedPlainChar {
             return Err(error(CoreRefusal::Type, span));
+        }
+        let integer = crate::integer::integer_type_for_rank(rank);
+        if !matches!(integer.bits(), 1 | 8 | 16 | 32 | 64) {
+            return Err(error(CoreRefusal::Type, span));
+        }
+        Ok(integer)
+    }
+
+    /// The type of a parameter or of a result: 32 or 64 bits.
+    fn signature_type(&self, ty: TypeId, span: SourceSpan) -> Result<CIntegerType> {
+        let integer = self.ty(ty, span)?;
+        if integer.bits() < 32 {
+            return Err(error(CoreRefusal::NarrowSignature, span));
         }
         Ok(integer)
     }
@@ -281,6 +303,8 @@ impl Body<'_, '_> {
         let span = expression.span();
         match expression {
             CHirExpr::Lit(..) => {}
+            // A character constant of no prefix has type `int` (C11 6.4.4.4p10).
+            CHirExpr::CharLit(literal, _) if literal.prefix == CharPrefix::None => {}
             CHirExpr::Ident { symbol, facts, .. } => {
                 self.local(*symbol, span, true)?;
                 self.ty(facts.ty(), span)?;
@@ -307,7 +331,7 @@ impl Body<'_, '_> {
                 ) {
                     return Err(error(CoreRefusal::Expression, span));
                 }
-                if *operator == BinaryOp::Shl && self.integer_type(left)?.is_signed() {
+                if *operator == BinaryOp::Shl && self.promoted_type(left)?.is_signed() {
                     return Err(error(CoreRefusal::SignedLeftShift, span));
                 }
                 self.expression(left)?;
@@ -345,7 +369,7 @@ impl Body<'_, '_> {
                 }
                 self.local(*symbol, span, *op != AssignmentOp::Simple)?;
                 let ty = self.ty(place.ty(), span)?;
-                if *op == AssignmentOp::ShiftLeft && ty.is_signed() {
+                if *op == AssignmentOp::ShiftLeft && promoted(ty).is_signed() {
                     return Err(error(CoreRefusal::SignedLeftShift, span));
                 }
                 self.expression(value)?;
@@ -385,8 +409,13 @@ impl Body<'_, '_> {
 
     fn integer_type(&self, expression: &CHirExpr<'_>) -> Result<CIntegerType> {
         crate::constant::integer_expression_type(expression, self.unit.types(), self.unit.symbols())
-            .filter(|ty| matches!(ty.bits(), 32 | 64))
+            .filter(|ty| matches!(ty.bits(), 1 | 8 | 16 | 32 | 64))
             .ok_or(error(CoreRefusal::Type, expression.span()))
+    }
+
+    /// The type of the operand after the integer promotions (C11 6.3.1.1p2).
+    fn promoted_type(&self, expression: &CHirExpr<'_>) -> Result<CIntegerType> {
+        self.integer_type(expression).map(promoted)
     }
 
     fn declaration(&mut self, declaration: &CHirDecl<'_>) -> Result<()> {
@@ -433,7 +462,8 @@ impl Body<'_, '_> {
         Ok(())
     }
 
-    /// The constant of a `case` label has one of the six integer types.
+    /// The constant of a `case` label has an integer type. The exporter gives it the type `int`
+    /// when it is narrower, which keeps its value (C11 6.3.1.1p2).
     fn case_constant(&self, value: &CHirExpr<'_>, span: SourceSpan) -> Result<()> {
         let constant = crate::constant::eval_integer_constant(
             value,
@@ -442,7 +472,7 @@ impl Body<'_, '_> {
             self.target,
         );
         match constant {
-            Some(constant) if matches!(constant.ty().bits(), 32 | 64) => Ok(()),
+            Some(constant) if matches!(constant.ty().bits(), 1 | 8 | 16 | 32 | 64) => Ok(()),
             _ => Err(error(CoreRefusal::Expression, span)),
         }
     }
