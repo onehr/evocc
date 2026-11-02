@@ -50,7 +50,7 @@ PREFIXES = frozenset("lock rep repz repnz repe repne notrack bnd data16 addr32 c
 #: (VEX, BMI, LZCNT, POPCNT, SSE3 and later such as `fisttp`, CMPXCHG16B) is an
 #: offense.
 ALLOWED = frozenset("""
-mov movabs lea push pop pushf popf leave ret call jmp nop nopw nopl xchg cltq cltd cqto cwtl cwtd cbtw
+mov movb movw movl movabs lea push pop pushf popf leave ret call jmp nop nopw nopl xchg cltq cltd cqto cwtl cwtd cbtw
 add adc sub sbb inc dec neg not mul imul div idiv and or xor test cmp shl sal shr sar rol ror rcl rcr shld shrd
 bt bts btr btc bsf bsr bswap xadd cmpxchg cmpxchg8b cmc clc stc cld std lahf sahf
 ud1 ud1l ud2 hlt int3 syscall rdtsc endbr64 lfence mfence sfence pause prefetcht0 prefetcht1 prefetcht2 prefetchnta

@@ -50,7 +50,7 @@ class Allowlist(unittest.TestCase):
     def test_the_x87_forms_of_a_long_double_are_allowed(self) -> None:
         for name in ("fldt", "fstpt", "fstp", "fldz", "flds", "fldl", "fstps", "fstpl", "fildl", "fildll",
                      "fistpl", "fistpll", "fadds", "faddp", "fsubrp", "fmulp", "fdivrp", "fdivp", "fucomip",
-                     "fcomip", "fnstcw", "fldcw", "pextrw", "pinsrw"):
+                     "fcomip", "fnstcw", "fldcw", "pextrw", "pinsrw", "movw", "movl"):
             with self.subTest(name=name):
                 self.assertTrue(audit.allowed(name))
 
