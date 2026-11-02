@@ -137,6 +137,50 @@ fn x87_values_are_checked_and_computed() {
     assert!(output.status.success(), "{:?}", output);
 }
 
+/// GCC 14 and Clang 19 read a volatile `long double` with one `fldt` and write
+/// it with one `fstpt`. A plain access moves the ten bytes through an XMM
+/// register and keeps every bit.
+#[test]
+fn a_volatile_long_double_is_read_and_written_with_one_x87_instruction() {
+    let source = concat!(
+        "volatile long double v;\n",
+        "long double rd(void) { return v; }\n",
+        "void wr(long double x) { v = x; }\n",
+        "long double plain_rd(long double *p) { return *p; }\n",
+        "void plain_wr(long double *p, long double x) { *p = x; }\n",
+    );
+    for level in ["-O0", "-O2"] {
+        let output = run(&["--emit=asm", TARGET, level, "/dev/stdin"], source);
+        assert!(output.status.success(), "{level}: {output:?}");
+        let assembly = String::from_utf8(output.stdout).unwrap();
+        // The text of one function, from its label to its `.size` directive.
+        let function = |name: &str| {
+            let start = assembly.find(&format!("\n{name}:\n")).unwrap() + 1;
+            let end = start + assembly[start..].find(&format!(".size {name},")).unwrap();
+            &assembly[start..end]
+        };
+        let (rd, wr) = (function("rd"), function("wr"));
+        assert_eq!(rd.matches("fldt 0(").count(), 1, "{level}: {rd}");
+        assert!(
+            !rd.contains("pinsrw") && !rd.contains("movq 0("),
+            "{level}: {rd}"
+        );
+        assert_eq!(wr.matches("fstpt 0(").count(), 1, "{level}: {wr}");
+        assert!(
+            !wr.contains("pextrw") && !wr.contains("movw"),
+            "{level}: {wr}"
+        );
+        let (plain_rd, plain_wr) = (function("plain_rd"), function("plain_wr"));
+        assert!(!plain_rd.contains("fldt 0("), "{level}: {plain_rd}");
+        assert!(plain_rd.contains("pinsrw $4, 8("), "{level}: {plain_rd}");
+        assert!(!plain_wr.contains("fstpt 0("), "{level}: {plain_wr}");
+        assert!(
+            plain_wr.contains("pextrw $4,") && plain_wr.contains("movw %r10w, 8("),
+            "{level}: {plain_wr}"
+        );
+    }
+}
+
 #[test]
 fn the_double_limits_of_float_h_are_constants_of_type_double() {
     // GCC defines each as ((double)...L); the cast gives the double that the
