@@ -283,6 +283,13 @@ Decision: **storage only in the first slice; refuse every value operation.**
   Lua 5.5.1 uses `long double` only as an alignment member (`luaconf.h:734`,
   `LUAI_MAXALIGN`); zlib 1.3.2 and cJSON 1.7.19 use none. The c-testsuite
   count is measured at M4 start.
+- **Measured (M4):** one program of c-testsuite needs a `long double` value
+  (`00204`, E2970); the other 219 run as the suite expects. cJSON names no
+  `long double`, but `<float.h>` of GCC 14 defines `DBL_EPSILON`, `DBL_MAX`,
+  `DBL_MIN` and `DBL_TRUE_MIN` as `((double)2.22e-16L)`. The refusal met that
+  literal in three units of cJSON. The cast of an x87 literal to `float` or
+  `double` is now a literal of the target type, rounded first to the x87
+  format and then to the target. Every other use of an x87 value stays E2970.
 
 ### 3.5 Predefined macros and feature queries
 
@@ -417,6 +424,14 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
 - glibc 2.41 x86-64 headers contain no inline-assembly statements that common
   programs include; their `__asm` uses are symbol labels (`__REDIRECT`), which
   the front end already handles (measured with `grep` in the image).
+- **Measured (M4):** the pinned SQLite lane compiles no `asm` with operands.
+  `vdbe.c` includes `hwtime.h` under `VDBE_PROFILE`,
+  `SQLITE_PERFORMANCE_TRACE` or `SQLITE_ENABLE_STMT_SCANSTATUS`, and the
+  `./configure` build of `testfixture` defines none of them: the flag list at
+  `main.mk:968` belongs to another target. All five corpora compile with the
+  refusal of M1 in place and meet it zero times (86 units of SQLite). The
+  subset above is not built. It stays later work, about 600 lines, for a
+  program that reads the time stamp counter or `cpuid` with `asm`.
 
 ### 3.12 Traps
 
@@ -881,6 +896,23 @@ as BSR and BSF on an older CPU, so the audit is the primary check.
   veryquick` with zero errors).
 - The pass rules, sources and digests stay those of the AArch64 lanes. Do not
   change a configuration to avoid a refusal; record the refusal.
+- **Measured (M4):** the x86-64 rungs run as the RISC-V64 rungs do, not as the
+  AArch64 rungs (`tools/ladder/riscv64_direct.py` holds both lanes). The
+  subject's own configure and make run with `CC="evocc
+  --target=x86_64-unknown-linux-gnu"` in one container of
+  `evo-nexlab-amd64:sealed`. EvoCC is the static Linux ARM64 build
+  (`aarch64-unknown-linux-musl`): the kernel of the container is the ARM64
+  kernel of the VM, so that executable runs in an amd64 container, and
+  Rosetta runs what the build starts. The GCC 14 of the image assembles and
+  links (`EVOCC_AS`, `EVOCC_CC`), and it builds the same subject in the same
+  container as the reference. Four facts of the environment shape the lanes:
+  Rosetta has no `clone3`, so glibc leaves `errno` at `ENOSYS` after `system`
+  and `popen` and `files.lua` of Lua fails with GCC 14 as well (the lane
+  preloads the errno shim of the RISC-V64 lane); the image has `libreadline.so.8`
+  only, and the REPL test of Lua opens `libreadline.so`; zlib's `configure` does
+  not take `evocc` for GCC, tests the shared library with the `cc` of the
+  image and so builds `libz.so`, which `-static` cannot link; Tcl and zlib,
+  the harness of SQLite's suite, come from the reference GCC.
 
 ### 5.8 Commands
 
@@ -901,12 +933,13 @@ container run --rm --platform linux/amd64 --network none -v "$PWD:/work" -w /wor
 container run --rm --platform linux/arm64 --network none -v "$PWD:/work" -w /work \
   evo-qemu-x86:sealed qemu-x86_64 -cpu qemu64 ./prog-static
 
-# Corpora (new --target option).
-python3 tools/ladder/e0.py --suite ctest --target x86_64-unknown-linux-gnu
+# Corpora (--target option; --link-mode static or pie where the build allows it).
+python3 tools/ladder/e0.py --suite ctest --target x86_64-unknown-linux-gnu --link-mode static --allow-named-refusals
 python3 tools/ladder/cjson.py --target x86_64-unknown-linux-gnu
 python3 tools/ladder/zlib.py --target x86_64-unknown-linux-gnu
 python3 tools/ladder/lua.py --target x86_64-unknown-linux-gnu
 python3 tools/ladder/sqlite.py --target x86_64-unknown-linux-gnu
+python3 tools/ladder/csmith.py --target x86_64-unknown-linux-gnu --evocc-opt O2
 
 # Gate.
 tools/gate-changed.sh --full-workspace --offline
