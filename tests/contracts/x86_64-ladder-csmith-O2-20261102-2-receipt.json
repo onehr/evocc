@@ -1,0 +1,130 @@
+{
+ "schemaVersion": 1,
+ "rung": "E0c",
+ "authority": "docs/archive/roadmap.md, milestone ladder",
+ "latest": {
+  "run": "20261102T183223Z",
+  "subject": "e6834e2b",
+  "driverSha256": "aa1df80edb758161589dfbd97c3b40f7ffb8abb9075f5cae7c9c78cc59f24bed",
+  "csmith": {
+   "repo": "https://github.com/csmith-project/csmith.git",
+   "commit": "0cdc710315cfee9035e22ef4363ca479270d1934",
+   "shortCommit": "0cdc710315cf",
+   "sha256": "c7be8e3a58db0659ee6928add02da160b9226e32c62ebc02a2e19aee72d900fd",
+   "builtOn": "host"
+  },
+  "target": "x86_64-unknown-linux-gnu",
+  "evoccFlags": [
+   "-O2"
+  ],
+  "campaigns": {
+   "base": {
+    "options": [
+     "--no-float",
+     "--no-packed-struct",
+     "--no-bitfields",
+     "--no-volatiles",
+     "--no-volatile-pointers",
+     "--max-funcs",
+     "10",
+     "--math-notmp",
+     "--max-expr-complexity",
+     "3",
+     "--max-block-size",
+     "3",
+     "--max-array-dim",
+     "2",
+     "--max-pointer-depth",
+     "1"
+    ],
+    "defines": [
+     "-DCSMITH_MINIMAL",
+     "-DUSE_MATH_MACROS_NOTMP",
+     "-DINT_MAX=2147483647"
+    ],
+    "programs": 400,
+    "agreeing": 371,
+    "outcomes": {
+     "agree": 371,
+     "oracle-unusable": 29
+    },
+    "refusalsByCode": {},
+    "refusalsByMessage": {},
+    "miscompiles": [],
+    "trapExit132Programs": [],
+    "work": "target/ladder/x86_64-unknown-linux-gnu/run-csmith-base-O2",
+    "runtime": {
+     "change": "subtraction-sign-masks-and-defined-signed-shifts",
+     "header": "safe_math_macros_notmp.h",
+     "originalSha256": "d5157b023d2ee18744d6313216e3a7a19c45e96d977f0bb20c78e63ff56b443d",
+     "repairedSha256": "a32f42ae14479abc268df2f53b2512140e9ee5b6701dd3394a5d658c9c4bd3ef",
+     "sharedBy": [
+      "evocc",
+      "gcc",
+      "clang-19"
+     ]
+    }
+   },
+   "bitfields": {
+    "options": [
+     "--no-float",
+     "--no-packed-struct",
+     "--no-volatiles",
+     "--no-volatile-pointers",
+     "--max-funcs",
+     "10",
+     "--math-notmp",
+     "--max-expr-complexity",
+     "3",
+     "--max-block-size",
+     "3",
+     "--max-array-dim",
+     "2",
+     "--max-pointer-depth",
+     "1",
+     "--bitfields"
+    ],
+    "defines": [
+     "-DCSMITH_MINIMAL",
+     "-DUSE_MATH_MACROS_NOTMP",
+     "-DINT_MAX=2147483647"
+    ],
+    "programs": 400,
+    "agreeing": 368,
+    "outcomes": {
+     "agree": 368,
+     "oracle-unusable": 32
+    },
+    "refusalsByCode": {},
+    "refusalsByMessage": {},
+    "miscompiles": [],
+    "trapExit132Programs": [],
+    "work": "target/ladder/x86_64-unknown-linux-gnu/run-csmith-bitfields-O2",
+    "runtime": {
+     "change": "subtraction-sign-masks-and-defined-signed-shifts",
+     "header": "safe_math_macros_notmp.h",
+     "originalSha256": "d5157b023d2ee18744d6313216e3a7a19c45e96d977f0bb20c78e63ff56b443d",
+     "repairedSha256": "a32f42ae14479abc268df2f53b2512140e9ee5b6701dd3394a5d658c9c4bd3ef",
+     "sharedBy": [
+      "evocc",
+      "gcc",
+      "clang-19"
+     ]
+    }
+   }
+  },
+  "workers": 4,
+  "programs": 800,
+  "agreeing": 739,
+  "refusalsByCode": {},
+  "miscompiles": 0,
+  "trapExit132Programs": 0,
+  "trapClassification": "Exit 132 alone does not establish undefined behavior; each cause needs a reduced diagnostic or sanitizer reproduction.",
+  "reductions": [
+   "tests/fixtures/csmith-reductions/seed-92-reduced.c",
+   "tests/fixtures/csmith-reductions/signed-shift-trap-control.c",
+   "tests/fixtures/csmith-reductions/signed-shift-trap.c"
+  ]
+ },
+ "evidence": "target/ladder/x86_64-unknown-linux-gnu/csmith-evidence/20261102T183223Z-O2"
+}
