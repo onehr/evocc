@@ -527,7 +527,7 @@ fn scan_function(
                 E4002,
                 entry_block,
                 0,
-                format!("a parameter of type {ty:?} is no AAPCS64 short vector"),
+                tiny_floating_vector_refusal("a parameter", ty),
             );
         }
     }
@@ -553,7 +553,7 @@ fn scan_function(
                 E4002,
                 entry_block,
                 0,
-                format!("a result of type {ty:?} is no AAPCS64 short vector"),
+                tiny_floating_vector_refusal("a result", ty),
             );
         }
     }
@@ -699,7 +699,7 @@ fn scan_inst(
             E4002,
             block,
             index,
-            format!("a call boundary of type {ty:?} is no AAPCS64 short vector"),
+            tiny_floating_vector_refusal("a call boundary", ty),
         );
     }
 

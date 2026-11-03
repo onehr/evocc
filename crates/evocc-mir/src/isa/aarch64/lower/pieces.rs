@@ -7,6 +7,12 @@ pub(crate) fn tiny_floating_vector(ty: &EvoIRType) -> bool {
     evocc_evoir::floating_vector_shape(ty).is_some() && vector_bytes(ty).is_some_and(|b| b < 8)
 }
 
+/// The text of the refusal of a tiny floating vector at a call boundary. The
+/// reason holds on every Linux target, so the text names no ABI.
+pub(crate) fn tiny_floating_vector_refusal(what: &str, ty: &EvoIRType) -> String {
+    format!("{what} of type {ty:?} is a 4-byte floating vector, which GCC 14 and Clang 19 pass differently")
+}
+
 pub(crate) fn short_vector_bytes(ty: &EvoIRType) -> Option<u64> {
     vector_bytes(ty).filter(|bytes| matches!(bytes, 8 | 16))
 }
