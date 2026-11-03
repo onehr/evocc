@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.10.0** | **Pinned ground truth**",
     "spec_sha256": "28efaff49fa916bd4dcdc98644702fc77604b0f9c367dd4d165d430a2c844c1a",
-    "lean_commit": "02517128bcaeb0a736ab2821bc6abf1d834674bf",
+    "lean_commit": "32a010d260502d53b58cd8c3b79fb8b4ea359bb1",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -8013,12 +8013,12 @@
     {
       "name": "EvoIR.Core.Source.ValidatorMachineInvariant",
       "type": "EvoIR.Core.Source.Program → EvoIR.Core.Source.IntType → EvoIR.Core.Source.State → Prop",
-      "sha256": "5f53642b75657409b9354e5e0a303a2b1f3ba9e4becebbd8318138d1bc7095e5"
+      "sha256": "d4526b796561b7d1512283c19e5f667eb08032cad5a6bfa4983b5f3591758ada"
     },
     {
       "name": "EvoIR.Core.Source.ValidatorEnvironment.Models",
       "type": "EvoIR.Core.Source.ValidatorEnvironment → EvoIR.Core.Source.Locals → Prop",
-      "sha256": "f59ca6aadb6c98208d437199f12ccc84153d3ef3daddd54db7a37f80a614e881"
+      "sha256": "cd28aabff27874fee2ad43154ed4f306388b21c2ac9c190bfa361a5ff933805f"
     },
     {
       "name": "EvoIR.Core.Source.ResultSafe",
@@ -8098,7 +8098,7 @@
     {
       "name": "EvoIR.Core.Transition.CheckpointSimulation",
       "type": "{S : Type u_1} → {T : Type u_2} → {O : Type u_3} → (S → Option S) → (T → Option T) → (S → Option O) → (T → Option O) → (S → T → Prop) → Prop",
-      "sha256": "0b934c57c62529605ae4834084fc7ec6c63f512da757ceeee94168acb31d203b"
+      "sha256": "822d07844d0b4a895da8823e59dd65c1034163eb96fc3986a7d8bfbbe171ee87"
     },
     {
       "name": "EvoIR.Core.Symbolic.SourceCutRuns",
@@ -8183,12 +8183,12 @@
     {
       "name": "EvoIR.Core.Symbolic.CutExitAgreement",
       "type": "{Γ : EvoIR.Var → Nat} → List (EvoIR.Core.Symbolic.JointPoint Γ) → Nat → EvoIR.Core.IR.Function → Bool → EvoIR.Core.Source.IntType → EvoIR.Core.Symbolic.SourceCursor Γ → EvoIR.Core.Symbolic.TargetExit Γ → Prop",
-      "sha256": "abef96dc183c1240bc90ec76cfc3baafb9f421331d443a6d7a6270a6a443f563"
+      "sha256": "a047ed683bbae557e5f89fa3b849d5401b56c296f720b2692397b304ff759292"
     },
     {
       "name": "EvoIR.Core.Symbolic.CheckedSpan",
       "type": "{Γ : EvoIR.Var → Nat} → EvoIR.Core.Source.Program → EvoIR.Core.IR.Program → List (EvoIR.Core.Symbolic.JointPoint Γ) → Nat → EvoIR.Core.IR.Function → Bool → EvoIR.Core.Source.IntType → EvoIR.Core.Symbolic.JointPoint Γ → Type",
-      "sha256": "fc2e5ff938b14b94752c9bed75692996f486413b0e25e73cf45310f08945347f"
+      "sha256": "de323fdfbe05476cbac436771943fe5d97f41262a91ee4a16ab0ddd98aa13520"
     },
     {
       "name": "EvoIR.Core.Symbolic.canonicalStore",
@@ -8233,7 +8233,7 @@
     {
       "name": "EvoIR.Core.Source.Steps",
       "type": "EvoIR.Core.Source.Program → EvoIR.Core.Source.State → EvoIR.Core.Source.State → Prop",
-      "sha256": "52ccfae9a10b8293ae95db8a76ae661c9b26ab8fde0044fe52a88e6565bfc4d1"
+      "sha256": "d28f57ff852c88966f9b71f128c0a5b1a33a35e80b6333cfe0618bfb8789d0cc"
     },
     {
       "name": "EvoIR.Core.Source.Diverges",
@@ -8283,7 +8283,7 @@
     {
       "name": "EvoIR.Core.IR.Steps",
       "type": "EvoIR.Core.IR.Program → EvoIR.Core.IR.State → EvoIR.Core.IR.State → Prop",
-      "sha256": "d222182344c1c30535188403e70a18c3b16d75b6dd445bab24dce60f575d5c53"
+      "sha256": "d6cb1ef9d360606acdd11b77106ac6845a02975f238386e1bc20634c768cf264"
     },
     {
       "name": "EvoIR.Core.IR.Diverges",
@@ -8308,12 +8308,12 @@
     {
       "name": "EvoIR.Core.IR.Poison.BanksRelated",
       "type": "List Nat → EvoIR.Core.IR.Bindings → EvoIR.Core.IR.Bindings → Prop",
-      "sha256": "2cd81d5a7a83f3b659f73387b77fda41d5b5e6e0df90cd7c3e1c8fce462ce824"
+      "sha256": "451bfc9cb7f64e13802147a1017857fae86fb4edb3e3c32d262bd8f3f350fb9d"
     },
     {
       "name": "EvoIR.Core.IR.Poison.StatesRelated",
       "type": "EvoIR.Core.IR.Poison.DemandPlan → EvoIR.Core.IR.State → EvoIR.Core.IR.State → Prop",
-      "sha256": "d54078b1084b9e3466ae6eccb2cac1bede8678f5438d454333e6380276cd48f9"
+      "sha256": "cf6c5fbb433d4acfa6b6f7a0147b5545dbc68f51110bef2328c4eeb4c625e1d5"
     },
     {
       "name": "EvoIR.Core.IR.Poison.programValid",
@@ -8353,7 +8353,7 @@
     {
       "name": "EvoIR.Core.Transition.Reaches",
       "type": "{α : Type u_1} → (α → Option α) → α → α → Prop",
-      "sha256": "f12cb26bbcfe924aba94d7c1bc24695a33fdd0e9685ad05650a014ac100a4144"
+      "sha256": "04be18d8348dc8ae9f25ad7e595555c013709e8b85113245d8af92a4f23ba5db"
     },
     {
       "name": "EvoIR.Core.Transition.Infinite",
@@ -8363,7 +8363,7 @@
     {
       "name": "EvoIR.Core.Transition.Refines",
       "type": "{S : Type u_1} → {T : Type u_2} → {O : Type u_3} → (S → Option S) → (T → Option T) → (S → Option O) → (T → Option O) → S → T → Prop",
-      "sha256": "d9bb9bab4561404d7cfaac4cc2d67040500ad8134738d79b0936bd7b94470cd6"
+      "sha256": "dfc8502d7009ee8ebb768a39c8b7bb17d608c8f3d119a25cb77b7f256352e1c5"
     },
     {
       "name": "EvoIR.Core.Transition.Predecessor",
@@ -8373,7 +8373,7 @@
     {
       "name": "EvoIR.Core.Transition.RankedSimulation",
       "type": "{S : Type u_1} → {T : Type u_2} → {O : Type u_3} → (S → Option S) → (T → Option T) → (S → Option O) → (T → Option O) → (S → T → Prop) → (S → T → Nat) → Prop",
-      "sha256": "99818c3161970107358f598fa8e6eb46c33526cf6ede6e276e7d417e9ed014f2"
+      "sha256": "da007b1940cfc46fa8aecad204627c7b0822f8114ade9ae073a573a8cbe9eff4"
     },
     {
       "name": "EvoIR.Core.checkedDiagnostic",
@@ -8568,7 +8568,7 @@
     {
       "name": "EvoIR.Machine.CheckedLowering",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "3d4201a19d1c2e14b63e8cd875cc9ff52a9c7e2b15737ee46a82c4154c9a1d6b"
+      "sha256": "100bdc9c812999127a5a33022224097d48cb326b21fe4a261c5e17120f77e83c"
     },
     {
       "name": "EvoIR.Machine.checkLoweringWithPlan",
@@ -8583,12 +8583,12 @@
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.ScalarSelectionPair",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "1b3d219ef3f0134beaa8e0223239987ac98cbe116e99a9ce29eb8492641b631f"
+      "sha256": "07b241cb3fb3abfd7c82978e97fa7233ef21461c6cf4d88a35deaee10af796b2"
     },
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "1b3d219ef3f0134beaa8e0223239987ac98cbe116e99a9ce29eb8492641b631f"
+      "sha256": "62be75f26960127c43b73f55245d1a7383eacce9621a5c0e74bd814b293518cf"
     },
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.sourceSpan",
@@ -8648,7 +8648,7 @@
     {
       "name": "EvoIR.Machine.Demand.StateRelated",
       "type": "EvoIR.Machine.Demand.Plan → EvoIR.Machine.State → EvoIR.Machine.State → Prop",
-      "sha256": "b0c6aba50cbd3dda6dab7f7688e2390be8c507c9a04bfadde1402746942f82a3"
+      "sha256": "225a12108a50d68aec1c8f0f1240fd543c66379eb2a3dd6b2c1455de9bf458fc"
     },
     {
       "name": "EvoIR.Machine.Demand.StateRelated.control",
@@ -8688,7 +8688,7 @@
     {
       "name": "EvoIR.Machine.Transport.StateRelated",
       "type": "EvoIR.Machine.Program → EvoIR.Machine.Program → EvoIR.Core.Source.IntType → EvoIR.Machine.State → EvoIR.Machine.State → EvoIR.Machine.State → Prop",
-      "sha256": "ae551febc4efb00b29ae8744b4588a4f4e0bc00724ceac53b8992407ba40a4a1"
+      "sha256": "f0bea3280e7de52e942116752728af6a575e758435037d1f58a5c9b5ff32cd85"
     },
     {
       "name": "EvoIR.denoteOp",
@@ -8784,6 +8784,491 @@
       "name": "EvoIR.capAmount",
       "type": "Nat → {m : Nat} → BitVec m → BitVec m",
       "sha256": "4e1d7422cfc3699cbce06e3869f470f7419f34d88da2acff694e261905d88d92"
+    },
+    {
+      "name": "EvoIR.Machine.Width",
+      "type": "Type",
+      "sha256": "29ee5b67a69dfc00cae367dd08970909fdf5644d5b79f4604e32b42387564f74"
+    },
+    {
+      "name": "EvoIR.Machine.Width.bits",
+      "type": "EvoIR.Machine.Width → Nat",
+      "sha256": "905dcc1eba69e5cbce0c06b8da3cbca473a84cc98601c1b518fd64f0b874cda8"
+    },
+    {
+      "name": "EvoIR.Machine.BinOp",
+      "type": "Type",
+      "sha256": "04213fd7ed8cb34e3939c6b8cad2a0fbcc268a95f1a9dd6e9e19e55a228f5011"
+    },
+    {
+      "name": "EvoIR.Machine.FlagOp",
+      "type": "Type",
+      "sha256": "644a10930d5f24c1d162036d8331cf301c5bb79fe4e3b59e4162d28bbef11c37"
+    },
+    {
+      "name": "EvoIR.Machine.WideMul",
+      "type": "Type",
+      "sha256": "808a388b1ddc42642d5f91b63251954e1ebfec24aa6972a618ed8b8adf3a0e2b"
+    },
+    {
+      "name": "EvoIR.Machine.ExtOp",
+      "type": "Type",
+      "sha256": "21dcb703f1de755c861d12a3bae863e9ed66583e13c31ff415567ce2ce2d109e"
+    },
+    {
+      "name": "EvoIR.Machine.ExtOp.bits",
+      "type": "EvoIR.Machine.ExtOp → Nat",
+      "sha256": "f607eb7a5a35294099d4b9042e214931380218939abd2ec7e5aba9ff3cdd6fd4"
+    },
+    {
+      "name": "EvoIR.Machine.ExtOp.signed",
+      "type": "EvoIR.Machine.ExtOp → Bool",
+      "sha256": "16181781df54901822cb76c20427f70d58d91c3faa78b80426b0d33030f2b399"
+    },
+    {
+      "name": "EvoIR.Machine.Cond",
+      "type": "Type",
+      "sha256": "301e2b20caf5a66880325218052a250d108d43e54c9de4b6b457aa7cb15ab693"
+    },
+    {
+      "name": "EvoIR.Core.Observation",
+      "type": "Type",
+      "sha256": "d0748bb790347daf1599f7dba241c267012a814fff2fd22ebae1c6ba99889c45"
+    },
+    {
+      "name": "EvoIR.Core.Source.Fault",
+      "type": "Type",
+      "sha256": "c8f9be7f0fab8e7ed7eaea39bfd95c5048d121e7e8634c11732831f438eff906"
+    },
+    {
+      "name": "EvoIR.Core.Source.IntType.width",
+      "type": "EvoIR.Core.Source.IntType → Nat",
+      "sha256": "7483eae6c6073982fa165cb711efff8c91be089dfefaea96ed23c631d8eb278c"
+    },
+    {
+      "name": "EvoIR.Asm.GReg",
+      "type": "Type",
+      "sha256": "f76ae857fa1b6754c57221d301e714f9359677ab640626d1c03f9abc5da17e98"
+    },
+    {
+      "name": "EvoIR.Asm.Base",
+      "type": "Type",
+      "sha256": "19bcba8fbf4e2fc75614148a41da34e2aa5a049eee45fe8a43abfaacd3970425"
+    },
+    {
+      "name": "EvoIR.Asm.Inst",
+      "type": "Type",
+      "sha256": "d2ed3098f6c26393960dde3d0346f984437d4aee79458a3b4ccbd479d4408675"
+    },
+    {
+      "name": "EvoIR.Asm.Line",
+      "type": "Type",
+      "sha256": "1675d8fb6adc981d553c9ad09a623aabed8a8371b172566825e6a57eeffe2433"
+    },
+    {
+      "name": "EvoIR.Asm.Function",
+      "type": "Type",
+      "sha256": "ca81f5608eb279df2a535dccc9330667e324372402c4cab75f7c44dc49e5b462"
+    },
+    {
+      "name": "EvoIR.Asm.File",
+      "type": "Type",
+      "sha256": "c3a5da6fa6fcd22a2bc54ec8a132fd8f8cafd44f78d32acab5c1f46a91733faf"
+    },
+    {
+      "name": "EvoIR.Asm.FrameHint",
+      "type": "Type",
+      "sha256": "159a2c24509d4c15ce6a00c0e902620f75b420810f0928c23135cde6b8979568"
+    },
+    {
+      "name": "EvoIR.Asm.Flags",
+      "type": "Type",
+      "sha256": "22d812860b0f1fa96a5205174c411a6477ce5f0c5dcc3d1465c5d35cdf378f63"
+    },
+    {
+      "name": "EvoIR.Asm.Flags.holds",
+      "type": "EvoIR.Asm.Flags → EvoIR.Machine.Cond → Bool",
+      "sha256": "fb0033966d66eaf69a2ddc23c92d0c6e43b4f0b4dcb2f5ee468db9bf84648400"
+    },
+    {
+      "name": "EvoIR.Asm.codeBase",
+      "type": "Nat",
+      "sha256": "e5ba61e30ed5fab026bf3f755b51da592da363bba4b8d0e5767a0c25f6a787e4"
+    },
+    {
+      "name": "EvoIR.Asm.functionSpan",
+      "type": "Nat",
+      "sha256": "b3ae996cf0e1166aadd87f4439cb1b3f9a58ca1eb446eef81c074680ccbd0988"
+    },
+    {
+      "name": "EvoIR.Asm.codeAddress",
+      "type": "Nat → Nat → BitVec 64",
+      "sha256": "724d5155033436af3518f6b9936c84a3348b8b670c6825b5ad4db7ac649fee32"
+    },
+    {
+      "name": "EvoIR.Asm.decodeAddress",
+      "type": "BitVec 64 → Option (Nat × Nat)",
+      "sha256": "a8b057fd5a8db7f45bd79d9038c109d007e19a2a7635deff15e7d8afe9cbb8ed"
+    },
+    {
+      "name": "EvoIR.Asm.Control",
+      "type": "Type",
+      "sha256": "f332d242599b1e34cdf5a020098d7cd8774650fe67cefb26c24c90c8f6de4e8c"
+    },
+    {
+      "name": "EvoIR.Asm.State",
+      "type": "Type",
+      "sha256": "cd80249d101366382a11a275e8823aa7d7b6901ae1693a2d53e08382ca807973"
+    },
+    {
+      "name": "EvoIR.Asm.update",
+      "type": "{α : Sort u_1} → (Nat → α) → Nat → α → Nat → α",
+      "sha256": "cec5287c43a6677ae861c1f3d38a27c8efd188d95ecf2cc4e676a3126f82f3af"
+    },
+    {
+      "name": "EvoIR.Asm.view",
+      "type": "EvoIR.Machine.Width → BitVec 64 → BitVec 64",
+      "sha256": "0aa4bcde047078ace9e9d80e442b90e89876f149d7d9c2611dc6921825d32e86"
+    },
+    {
+      "name": "EvoIR.Asm.State.reg",
+      "type": "EvoIR.Asm.State → EvoIR.Asm.GReg → BitVec 64",
+      "sha256": "f025ccab2db4949a2518c4f0b40794e9f53aa1c0d543f5358c04c005a609c43e"
+    },
+    {
+      "name": "EvoIR.Asm.State.get",
+      "type": "EvoIR.Asm.State → EvoIR.Machine.Width → EvoIR.Asm.GReg → BitVec 64",
+      "sha256": "809fedebb71f5c32af3968984a8803dd711bd8bb8589bb79157e2ac866e4d089"
+    },
+    {
+      "name": "EvoIR.Asm.State.set",
+      "type": "EvoIR.Asm.State → EvoIR.Machine.Width → EvoIR.Asm.GReg → BitVec 64 → EvoIR.Asm.State",
+      "sha256": "ec188c4c6186b7332ba72d9aa449180ef907abf02292e782517e5f58c48923d6"
+    },
+    {
+      "name": "EvoIR.Asm.loadBytes",
+      "type": "(Nat → BitVec 8) → Nat → Nat → Nat",
+      "sha256": "72a45c02440e09f22ccadea70e602fd5c65e78b8ffc4b8f59d7dbe985f985702"
+    },
+    {
+      "name": "EvoIR.Asm.storeBytes",
+      "type": "(Nat → BitVec 8) → Nat → Nat → Nat → Nat → BitVec 8",
+      "sha256": "05da4ce54c9b208959f4c9f7a8daf3a4014b8b3592cb48a4d6b935bdaf75e251"
+    },
+    {
+      "name": "EvoIR.Asm.widthBytes",
+      "type": "EvoIR.Machine.Width → Nat",
+      "sha256": "9949f627236f38b51532753b9c6d93bb27bcdcc6587daf95bfadd3ea220056b8"
+    },
+    {
+      "name": "EvoIR.Asm.State.inStack",
+      "type": "EvoIR.Asm.State → Nat → Nat → Bool",
+      "sha256": "1744bf402b1abcac10fa012a52ac59999b79be8d7a0871e55f23e450d08f4019"
+    },
+    {
+      "name": "EvoIR.Asm.State.baseValue",
+      "type": "EvoIR.Asm.State → EvoIR.Asm.Base → Except EvoIR.Core.Source.Fault (BitVec 64)",
+      "sha256": "57d8d108884609fa52eaf26f2c65ba76102c7b8b21e507722bb5e9060e206965"
+    },
+    {
+      "name": "EvoIR.Asm.State.load",
+      "type": "EvoIR.Asm.State → BitVec 64 → Nat → Except EvoIR.Core.Source.Fault (BitVec 64)",
+      "sha256": "0fb8219dbe8ff6c51aa4caab53d14b49f2866367f173219901536166f166fbbf"
+    },
+    {
+      "name": "EvoIR.Asm.State.store",
+      "type": "EvoIR.Asm.State → BitVec 64 → Nat → BitVec 64 → Except EvoIR.Core.Source.Fault EvoIR.Asm.State",
+      "sha256": "8d5e4a6d3999454b5673fe7b8539497e84a9b3970372be33dd632638aee0b57f"
+    },
+    {
+      "name": "EvoIR.Asm.alu",
+      "type": "EvoIR.Machine.BinOp → EvoIR.Machine.Width → BitVec 64 → BitVec 64 → BitVec 64",
+      "sha256": "9ef7988003104662adfc23c0964b08bf12c80b4a34d7ffc35fb9fab45b010738"
+    },
+    {
+      "name": "EvoIR.Asm.addWithCarry",
+      "type": "EvoIR.Machine.Width → BitVec 64 → BitVec 64 → Bool → BitVec 64 × EvoIR.Asm.Flags",
+      "sha256": "d05159a1d8ed49627a96b666a4cde05c2b37172f78744fbe08a3c1541a1ccf02"
+    },
+    {
+      "name": "EvoIR.Asm.flagAlu",
+      "type": "EvoIR.Machine.FlagOp → EvoIR.Machine.Width → BitVec 64 → BitVec 64 → BitVec 64 × EvoIR.Asm.Flags",
+      "sha256": "5611aa9461a136849a25baa54ca072ffc19364df7c8f6966715ef5142d91bf87"
+    },
+    {
+      "name": "EvoIR.Asm.logicalFlags",
+      "type": "EvoIR.Machine.Width → BitVec 64 → BitVec 64 → EvoIR.Asm.Flags",
+      "sha256": "16fbb78ddfe94a25e7b4ccd0b386fbff384739193710164fbd3fab04d5250497"
+    },
+    {
+      "name": "EvoIR.Asm.wideMul",
+      "type": "EvoIR.Machine.WideMul → BitVec 64 → BitVec 64 → BitVec 64",
+      "sha256": "23d561e5583e485935b792f1d68208cf58fdc95ccc23cb412ef75ef80ebb8092"
+    },
+    {
+      "name": "EvoIR.Asm.extend",
+      "type": "EvoIR.Machine.ExtOp → BitVec 64 → BitVec 64",
+      "sha256": "50bfbb51bbba82e4fcbc7e821d8140ce735df71f22d2a6aa191f2287e2ea0ad8"
+    },
+    {
+      "name": "EvoIR.Asm.bitfield",
+      "type": "Bool → EvoIR.Machine.Width → BitVec 64 → Nat → Nat → BitVec 64",
+      "sha256": "f6b38f04b873f0ce45081223d30c09019385b64208a4c2ea25f2ebb6fa523909"
+    },
+    {
+      "name": "EvoIR.Asm.insertHalf",
+      "type": "BitVec 64 → Nat → Nat → BitVec 64",
+      "sha256": "52d20a89aa101bd351c2c74ee4a76c82e669cdc1ecf4d7e95ec2da843860dabb"
+    },
+    {
+      "name": "EvoIR.Asm.labelIndex",
+      "type": "List EvoIR.Asm.Line → Nat → Option Nat",
+      "sha256": "1f67960aa39561681bee4e4f49cb30711ddc346fa775cbc91ad9ff92b8689895"
+    },
+    {
+      "name": "EvoIR.Asm.functionIndex",
+      "type": "EvoIR.Asm.File → String → Option Nat",
+      "sha256": "8df9a9156b82b1341dbdeddadcd035f417219b5466744289880fe519a5408930"
+    },
+    {
+      "name": "EvoIR.Asm.returnControl",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → EvoIR.Asm.Control",
+      "sha256": "941485ef7ae6baa4cf655d3dbcd2fcfcabef1fe41ef37a5b09f6627d875c34fb"
+    },
+    {
+      "name": "EvoIR.Asm.State.next",
+      "type": "EvoIR.Asm.State → Nat → Nat → EvoIR.Asm.State",
+      "sha256": "2209ac88c0ea1067c8d85c69906afb454349d0713efedbf5774a94991e698dc8"
+    },
+    {
+      "name": "EvoIR.Asm.jump",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → Nat → Nat → Except EvoIR.Core.Source.Fault EvoIR.Asm.State",
+      "sha256": "ebfb5b8916fecf9108781b0b71e6aac6fe5050fbca14212a740a2190fd795b3d"
+    },
+    {
+      "name": "EvoIR.Asm.execute",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → Nat → Nat → EvoIR.Asm.Inst → Except EvoIR.Core.Source.Fault EvoIR.Asm.State",
+      "sha256": "d26c576b4d16120688ba6096f288acd6e91904c097eee0cffedaf83a74ce168f"
+    },
+    {
+      "name": "EvoIR.Asm.run",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → Nat → Nat → Except EvoIR.Core.Source.Fault EvoIR.Asm.State",
+      "sha256": "e1ffecefe2715d8ae7d2f035703d946b5bb9f8fee20ceb5cdda69e793e99331d"
+    },
+    {
+      "name": "EvoIR.Asm.step",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → Option EvoIR.Asm.State",
+      "sha256": "e3a99000bdab7abffc8a3e88490921570cbb5d0f127ec8c263853d36df669a93"
+    },
+    {
+      "name": "EvoIR.Asm.observe",
+      "type": "EvoIR.Core.Source.IntType → EvoIR.Asm.State → Option EvoIR.Core.Observation",
+      "sha256": "49b8acfc21e7e03c34467dcd18098859c424a0d27b1b6f182412ce4771894507"
+    },
+    {
+      "name": "EvoIR.Asm.File.print",
+      "type": "EvoIR.Asm.File → String",
+      "sha256": "5357811cf3b459128e326d68c31309a55d2ac73a7d43ea9d6f4637e76a778c99"
+    },
+    {
+      "name": "EvoIR.Asm.Function.print",
+      "type": "EvoIR.Asm.Function → String",
+      "sha256": "6db1b328968af2c7fde15805b5e81fa25648e2719e37f1396f1f2496d6b965bb"
+    },
+    {
+      "name": "EvoIR.Asm.Line.print",
+      "type": "String → EvoIR.Asm.Line → String",
+      "sha256": "36c43428bfbbe9520a2983409bbcfd597968d3f1b8bf04d54971f33455e8c1cb"
+    },
+    {
+      "name": "EvoIR.Asm.Inst.print",
+      "type": "String → EvoIR.Asm.Inst → String",
+      "sha256": "78b994e591fdb62f6c8b3594204f2f70319650df7cd3b1eccba30da83fba753b"
+    },
+    {
+      "name": "EvoIR.Asm.GReg.print",
+      "type": "EvoIR.Machine.Width → EvoIR.Asm.GReg → String",
+      "sha256": "8ebfd1913ebfafb7da1d2e3673b7ab4e0803148779ea48b65b0efc25c1fac194"
+    },
+    {
+      "name": "EvoIR.Asm.Base.print",
+      "type": "EvoIR.Asm.Base → String",
+      "sha256": "a3cc87076bf110dfb7c9e047cfd73dc33884f07a71182520a33b2369a9edba5c"
+    },
+    {
+      "name": "EvoIR.Asm.binOpName",
+      "type": "EvoIR.Machine.BinOp → String",
+      "sha256": "e80b745160fc16d0abc7be94d0c3127c9f53adc48842d244fc5fe1dfdb861aac"
+    },
+    {
+      "name": "EvoIR.Asm.condName",
+      "type": "EvoIR.Machine.Cond → String",
+      "sha256": "e687fbcf1539f40f3a696e8c3a810323d0f9c50af2f6f1c0edf1b4ee3e6cf5e0"
+    },
+    {
+      "name": "EvoIR.Asm.extOpName",
+      "type": "EvoIR.Machine.ExtOp → String",
+      "sha256": "2908515b62a54f6f16d99792255b64d4d487a76ffae1b0e20ad04813b540176b"
+    },
+    {
+      "name": "EvoIR.Asm.flagOpName",
+      "type": "EvoIR.Machine.FlagOp → String",
+      "sha256": "677c2dce7ff1cbcb74cb09977b540ac70dc8560f7595e399fda2bf738dd5f18a"
+    },
+    {
+      "name": "EvoIR.Asm.wideMulName",
+      "type": "EvoIR.Machine.WideMul → String",
+      "sha256": "e091940ccf6fc74c218803497d044b9416647c152a1586cc44c27c83d420c3d8"
+    },
+    {
+      "name": "EvoIR.Asm.blockLabel",
+      "type": "String → Nat → String",
+      "sha256": "8a3dcb93a120057ef06e041dc6d9c126d55a706fc7baeefea551d32fdb3cfb0e"
+    },
+    {
+      "name": "EvoIR.Asm.profileComment",
+      "type": "String",
+      "sha256": "12fcd8acea1169ae90cebf8450f092dbe01e9950548829f237b9462d6f0f0f02"
+    },
+    {
+      "name": "EvoIR.Asm.imm",
+      "type": "Nat → String",
+      "sha256": "df55aa0db1118b1b042636a75fff6bbb3152d1c95869c174179a642478f19bca"
+    },
+    {
+      "name": "EvoIR.Asm.offset",
+      "type": "Int → String",
+      "sha256": "3b447b8a21ec787a431b7200bb53df5e2764a7c768de79f1cf42f97915844578"
+    },
+    {
+      "name": "EvoIR.Asm.address",
+      "type": "EvoIR.Asm.Base → Int → String",
+      "sha256": "076e34f64030fa8f08a6e7344f4fd3b021c2b170ab02b51b36eb0f8055118f05"
+    },
+    {
+      "name": "EvoIR.Alloc.Program",
+      "type": "Type",
+      "sha256": "6af83992d85f6140901228e183097573a1ac27085ecadd837a7b1214b73240ec"
+    },
+    {
+      "name": "EvoIR.Alloc.Function",
+      "type": "Type",
+      "sha256": "e405b9525023669c1aeab1842d0357a088ffeaa1a9eb16d4a92059dc33573769"
+    },
+    {
+      "name": "EvoIR.Alloc.Block",
+      "type": "Type",
+      "sha256": "b7302e3c119a49291dffc8609ae5905231d9cd0725fdc6d5a0e996ffd00a6086"
+    },
+    {
+      "name": "EvoIR.Alloc.Instruction",
+      "type": "Type",
+      "sha256": "d4501d49701bda5f71987e404d598daf41660995504386d9806b602b47e1129e"
+    },
+    {
+      "name": "EvoIR.Alloc.Terminator",
+      "type": "Type",
+      "sha256": "7a30b41cb2479ff80a42f100b2f3262f2e40afb59bb80edb1329f77f63492cbf"
+    },
+    {
+      "name": "EvoIR.Alloc.Loc",
+      "type": "Type",
+      "sha256": "beee7572007ea3bdf855537587ffe4afb277d28b2413c31009b82673361f9ebe"
+    },
+    {
+      "name": "EvoIR.Alloc.Place",
+      "type": "Type",
+      "sha256": "7b536e48d9ca78538cc708fd73a12a0cefa7403ccde0ab851b1f1f65f764a1b1"
+    },
+    {
+      "name": "EvoIR.Asm.Check.needOf",
+      "type": "EvoIR.Alloc.Program → List EvoIR.Asm.FrameHint → String → Nat",
+      "sha256": "380cd12afa671c168a4ea4767d52c71c4dfc252f5ea4c9dc41ad17d87001aea1"
+    },
+    {
+      "name": "EvoIR.Asm.Check.stackNeed",
+      "type": "EvoIR.Alloc.Program → List EvoIR.Asm.FrameHint → Nat → String → Nat",
+      "sha256": "06cc0f1eda8a6e9876d78696a8d053b18346432509c4c45fd27b3546e67cfa58"
+    },
+    {
+      "name": "EvoIR.Asm.Check.callees",
+      "type": "EvoIR.Alloc.Function → List String",
+      "sha256": "9b9b95598802949de3b139e57a83a51d34dcd09e21eadf9dd947167cb2bb134d"
+    },
+    {
+      "name": "EvoIR.Asm.Check.instructionsOf",
+      "type": "EvoIR.Alloc.Function → List EvoIR.Alloc.Instruction",
+      "sha256": "aa838b4a0046f615cf109769f840441587e38786a622fa7e5ac7b4e9cfd28152"
+    },
+    {
+      "name": "EvoIR.Asm.Check.frameBytes",
+      "type": "EvoIR.Asm.FrameHint → Nat",
+      "sha256": "ce9cefc9c7d731972baac7f9b197353c79ffa66ecdf39a21054b67bc552cdfec"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.Ctx",
+      "type": "Type",
+      "sha256": "030501bb9769509d3fcc9f5f03b1895cb2afd8b1d1b3abccc450a52402dbe0eb"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.load64",
+      "type": "(Nat → BitVec 8) → Nat → BitVec 64",
+      "sha256": "03874f4153718fce132bf5753dba8d1f5ce5557e669a28cfa2912358506f6288"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.AbiEntry",
+      "type": "EvoIR.Asm.Proof.Ctx → String → List EvoIR.Machine.Value → EvoIR.Asm.State → Nat → Prop",
+      "sha256": "bb497bc02b00ec64f9ca53e01db75b259bd82533145192389a7f6555a0c09c32"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.AbiSourceEntry",
+      "type": "EvoIR.Asm.Proof.Ctx → String → List EvoIR.Core.Source.Value → EvoIR.Asm.State → Nat → Prop",
+      "sha256": "66c2a76a04db714bed276ef5d5533ba05be51d08a0994f6d4ef7e7c949f53f2a"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.ResultView",
+      "type": "EvoIR.Alloc.Program → String → EvoIR.Core.Source.IntType → Prop",
+      "sha256": "a7a599a9144e1a10b02b69af8e36ede74e2b47cd837811449c2159588cc224f4"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.SourceToAsmRefines",
+      "type": "EvoIR.Core.Source.Program → EvoIR.Asm.File → EvoIR.Core.Source.IntType → EvoIR.Core.Source.State → EvoIR.Asm.State → Prop",
+      "sha256": "45211b037ef5a6ac4c90bc772d673321754822e8f64294fa4623ed9ec48c3912"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.AbiContract",
+      "type": "EvoIR.Asm.State → Nat → EvoIR.Asm.State → Prop",
+      "sha256": "85efcd3439524f7c0e595d77e3073724cff7ffe56155c4258d6333029145a66f"
+    },
+    {
+      "name": "EvoIR.Asm.Proof.ReturnsAbi",
+      "type": "EvoIR.Asm.File → EvoIR.Asm.State → Nat → Prop",
+      "sha256": "e57b2038e1e15e522cf9ede8aedd6ad3d8c65f6e5bb4cc52ad948f75c9636270"
+    },
+    {
+      "name": "EvoIR.Pipeline.Input",
+      "type": "Type",
+      "sha256": "da93baa78e6b0d726fd6eed0e554b53e00c6dddb91cd00062b97a9b56de0c548"
+    },
+    {
+      "name": "EvoIR.Pipeline.RewriteStep",
+      "type": "Type",
+      "sha256": "027c1ddafa5082f90b19c0c65b6f55a6d7661a43da0ccd3721404cc32393faa9"
+    },
+    {
+      "name": "EvoIR.Pipeline.selectEntry",
+      "type": "EvoIR.Core.Source.Program → Option EvoIR.Core.Source.Function",
+      "sha256": "e325d552aa6fa1bc46c398395096131fcecc469a69053e58b57c66cc49a10200"
+    },
+    {
+      "name": "EvoIR.Pipeline.checkPipeline",
+      "type": "EvoIR.Pipeline.Input → Bool",
+      "sha256": "cc2c1d90e5bd3cfca00700b666a3352a88b8bb6ff804c229e8210c311963f27f"
+    },
+    {
+      "name": "EvoIR.Pipeline.refusal",
+      "type": "EvoIR.Pipeline.Input → Option (String × String)",
+      "sha256": "efbee8e0ec65c8ff65b022ea7725c4cc6a3885c1404461eaafe16f2ec3104a31"
     }
   ],
   "segments": {
@@ -19019,6 +19504,28 @@
           "propext"
         ],
         "native_axioms": []
+      },
+      {
+        "theorem": "EvoIR.Pipeline.checkPipeline_sound",
+        "proposition": "∀ {input : EvoIR.Pipeline.Input}, EvoIR.Pipeline.checkPipeline input = true → input.asm.print = input.text ∧ ∃ f, EvoIR.Pipeline.selectEntry input.source = some f ∧ ∀ (args : List EvoIR.Core.Source.Value), List.map EvoIR.Core.Source.Value.type args = List.map (fun x => x.type.type) f.parameters → ∀ (asmEntry : EvoIR.Asm.State) (E : Nat), EvoIR.Asm.Proof.AbiSourceEntry { p := input.allocated, asm := input.asm, hints := input.frameHints } f.name args asmEntry E → ∃ sourceEntry, EvoIR.Core.Source.initial input.source f.symbol args = Except.ok sourceEntry ∧ EvoIR.Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry asmEntry ∧ EvoIR.Asm.Proof.ReturnsAbi input.asm asmEntry E",
+        "proof_kind": "kernel-only",
+        "core_axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "native_axioms": []
+      },
+      {
+        "theorem": "EvoIR.Asm.Proof.source_asm_refines",
+        "proposition": "∀ {source : EvoIR.Core.Source.Program} {ir : EvoIR.Core.IR.Program} {ssa lowered : EvoIR.Machine.Program} {allocated : EvoIR.Alloc.Program} {allocHints : EvoIR.Alloc.Hints} {asm : EvoIR.Asm.File} {frameHints : List EvoIR.Asm.FrameHint} {type : EvoIR.Core.Source.IntType} {sourceEntry : EvoIR.Core.Source.State} {irEntry : EvoIR.Core.IR.State} {ssaEntry loweredEntry : EvoIR.Machine.State} {name : String} {args : List EvoIR.Machine.Value}, EvoIR.Core.LoweringRefines source ir type sourceEntry irEntry → EvoIR.Machine.SelectionRefines ir ssa type irEntry ssaEntry → EvoIR.Machine.TransportRefines ssa lowered type ssaEntry loweredEntry → EvoIR.Machine.initial lowered name args = Except.ok loweredEntry → EvoIR.Alloc.checkAllocation lowered allocated allocHints = true → EvoIR.Asm.Check.checkAsm allocated asm frameHints = true → ∀ (asmEntry : EvoIR.Asm.State) (E : Nat), EvoIR.Asm.Proof.AbiEntry { p := allocated, asm := asm, hints := frameHints } name args asmEntry E → EvoIR.Asm.Proof.ResultView allocated name type → EvoIR.Asm.Proof.SourceToAsmRefines source asm type sourceEntry asmEntry",
+        "proof_kind": "kernel-only",
+        "core_axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "native_axioms": []
       }
     ]
   },
@@ -19029,6 +19536,7 @@
     "The registry decoder of tools/lean/registry_to_lean.py and the Lean semantic definitions themselves; the round trip and Rule.render check that the two conversions agree, not that either is faithful.",
     "Sections 8.5 eligibility, the seed-fact fixed point, the checker's replay and the Section 9 parser, none of which this layer touches.",
     "The correspondence between the Rust implementation and these Lean definitions, for which only differential evidence exists.",
+    "The AArch64 semantics (EvoIR.Asm), the printer, the ABI entry assumption (AbiSourceEntry) and the ABI contract (AbiContract) are definitions. The receipt pins their text by digest. It does not show that they describe the hardware, the assembler or the caller.",
     "Executing the compiled source/IR and IR/MIR pair checkers trusts the Lean compiler, runtime and host toolchain. The general soundness theorem is kernel-checked; an executable acceptance is not a separately kernel-replayed proof term.",
     "Faithful typed-source and actual MIR snapshot exports and source/IR/MIR decoding remain input boundaries. The accepted actual EvoIR/SSA/postSSA pair theorem does not prove allocation, physical framing, assembly emission or hardware execution."
   ],
