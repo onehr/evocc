@@ -113,8 +113,10 @@ class RegisterFileTest(unittest.TestCase):
             with self.assertRaisesRegex(gen.TargetDescriptionError, "missing register role"):
                 gen.validate(gen.parse_description(source, "riscv64"))
 
-    def test_no_assembly_binding_means_no_evoir_register_primitives(self):
-        self.assertFalse((ROOT / "crates/evocc-evoir/src/assembly_riscv64_registers.rs").exists())
+    def test_the_assembly_bindings_give_the_evoir_register_primitives(self):
+        primitives = (ROOT / "crates/evocc-evoir/src/assembly_riscv64_registers.rs").read_text()
+        self.assertIn("Source: targets/riscv64/regfile", primitives)
+        self.assertIn("GPR_BINDINGS", primitives)
 
 
 class AbiTest(unittest.TestCase):
@@ -285,7 +287,8 @@ class GenerationTest(unittest.TestCase):
             for name in produced:
                 self.assertEqual((root / "crates/evocc-mir/src/isa/riscv64" / name).read_bytes(),
                                  (GENERATED / name).read_bytes())
-            self.assertFalse((root / "crates/evocc-evoir/src/assembly_riscv64_registers.rs").exists())
+            primitives = "crates/evocc-evoir/src/assembly_riscv64_registers.rs"
+            self.assertEqual((root / primitives).read_bytes(), (ROOT / primitives).read_bytes())
             self.assertEqual(self.run_generator(root, "--check").returncode, 0)
             stale = root / "crates/evocc-mir/src/isa/riscv64/expansions.rs"
             stale.write_bytes(stale.read_bytes() + b"\n")
