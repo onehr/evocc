@@ -17,8 +17,8 @@
       "registry_rules": 51,
       "relation": "byte prefix of p0.scalar.v4: the first 51 rules and their exact bytes are the same, so a certificate naming p0.scalar.v3 fires only rules this receipt covers"
     },
-    "spec_revision": "**Revision 3.12.0** | **Pinned ground truth**",
-    "spec_sha256": "9aa4a2193fcb55591f788d1e0515c6deb0b7bd58705322d3596bcbde9a80ebaa",
+    "spec_revision": "**Revision 3.12.1** | **Pinned ground truth**",
+    "spec_sha256": "3337b3028aa2315c36dd2ededd05bf639449ec4bed5ca1b53b04a7872434a2f3",
     "lean_commit": "a87acaa197290588c546cf54a97182cbb06b4c01",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
