@@ -59,15 +59,29 @@ impl Lp64dPieces {
         std::iter::once(self.first).chain(self.second)
     }
 
-    /// Whether the pieces lie in order inside a record of `size` bytes.
-    pub(crate) fn valid(self, size: u64) -> bool {
+    /// Whether the pieces lie in order inside a record of `size` bytes. An
+    /// integer piece may run past the end: GCC 14 takes a bit-field of a
+    /// packed record as a scalar of its declared type at the byte where it
+    /// starts, so `{ double; int m : 22; }` of 11 bytes has an `i32` at 8.
+    /// The bytes beyond the record are neither read nor written.
+    #[must_use]
+    pub fn valid(self, size: u64) -> bool {
         let mut end = 0;
         self.iter().any(|piece| piece.float)
             && self.iter().all(|piece| {
-                let fits = piece.valid() && u64::from(piece.offset) >= end;
-                end = u64::from(piece.offset) + piece.bytes();
-                fits && end <= size
+                let start = u64::from(piece.offset);
+                let fits = piece.valid() && start >= end && start < size;
+                end = start + piece.bytes();
+                fits && (!piece.float || end <= size)
             })
+    }
+
+    /// The bytes of `piece` that lie inside a record of `size` bytes.
+    #[must_use]
+    pub fn inside(piece: Lp64dPiece, size: u64) -> u64 {
+        piece
+            .bytes()
+            .min(size.saturating_sub(u64::from(piece.offset)))
     }
 }
 

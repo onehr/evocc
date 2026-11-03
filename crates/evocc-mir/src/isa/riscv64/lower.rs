@@ -211,7 +211,7 @@ impl Entry {
             };
             let offset = u64::from(piece.offset);
             let align = u64::from(align);
-            let bytes = piece.bytes();
+            let bytes = Lp64dPieces::inside(piece, shape.size);
             store_chunk(
                 lowerer,
                 &mut self.prologue,
@@ -413,7 +413,14 @@ pub(crate) fn return_pieces(
     let mut values = Vec::new();
     for piece in pieces.iter() {
         let offset = u64::from(piece.offset);
-        let bits = load_chunk(lowerer, insts, base, align, offset, piece.bytes());
+        let bits = load_chunk(
+            lowerer,
+            insts,
+            base,
+            align,
+            offset,
+            Lp64dPieces::inside(piece, shape.size),
+        );
         values.push(if piece.float {
             let value = lowerer.fresh(piece_class(piece));
             float_from_bits(lowerer, insts, bits, value);
@@ -452,7 +459,7 @@ fn piece_results(
             destination,
             align,
             offset,
-            piece.bytes(),
+            Lp64dPieces::inside(piece, shape.size),
         );
     }
     after
@@ -653,7 +660,8 @@ fn pass_arguments(
                 if let Some(pieces) = pieces_of(shape, &positions).filter(|_| !anonymous) {
                     for piece in pieces.iter() {
                         let (align, offset) = (u64::from(shape.align), u64::from(piece.offset));
-                        let bits = load_chunk(lowerer, insts, base, align, offset, piece.bytes());
+                        let bytes = Lp64dPieces::inside(piece, shape.size);
+                        let bits = load_chunk(lowerer, insts, base, align, offset, bytes);
                         if piece.float {
                             let float = lowerer.fresh(piece_class(piece));
                             float_from_bits(lowerer, insts, bits, float);

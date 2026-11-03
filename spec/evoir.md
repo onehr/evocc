@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.13.0** | **Pinned ground truth**
+**Revision 3.13.1** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -5006,7 +5006,12 @@ pointer, a `__int128`, a `long double` or a third scalar stops the flattening;
 the record then carries no key and travels in integer registers. A piece is
 `f32`, `f64`, `i8`, `i16`, `i32` or `i64`, then `@` and its byte offset in the
 record. At least one piece is a float, the pieces do not overlap, and they lie
-in member order inside the record. An anonymous argument carries no key,
+in member order inside the record, except that an integer piece may run past
+its end: GCC 14 takes a bit-field of a packed record as a scalar of its
+declared type at the byte where it starts, so `{ double; int m : 22; }`, which
+has 11 bytes, carries `f64@0+i32@8`. A call reads and writes only the bytes
+inside the record. Pieces that overlap, or that start outside the record, make
+the shape `E3049`. An anonymous argument carries no key,
 because anonymous operands use the integer convention. `E3049` reports a
 record with a zero-length array (GCC 14 and Clang 19 differ) or a binary16
 member (RV64GC has no register for it).
@@ -9248,6 +9253,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.13.1, 2026-11-03.** An integer piece of the `lp64d=` mark may run past the end of its record (9.3, 10.1.3), because GCC 14 flattens a bit-field of a packed record into a scalar of its declared type; a call transfers only the bytes inside the record. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.13.0, 2026-11-03.** Register names in inline assembly (3.11): the ABI names of RISC-V64 in bindings and clobbers, the register variable on RISC-V64 and on x86-64, and the templates of a file-scope register variable on both targets (10.1.18). No registry, row of the Section 6.3 table or proved Core domain changes.
 

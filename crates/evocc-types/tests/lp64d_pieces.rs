@@ -63,8 +63,18 @@ fn pieces_must_hold_a_float_and_lie_in_order_inside_the_record() {
     assert!(!shape(16, 8, &[float(8, 64), float(0, 64)]).valid());
     assert!(!shape(16, 8, &[float(0, 64), float(4, 32)]).valid());
     assert!(shape(12, 4, &[float(0, 64), integer(8, 32)]).valid());
-    assert!(!shape(11, 1, &[float(0, 64), integer(8, 32)]).valid());
     assert!(!shape(4, 4, &[float(1, 32)]).valid());
+    assert!(!shape(11, 1, &[float(0, 64), float(8, 32)]).valid());
+}
+
+#[test]
+fn an_integer_piece_may_run_past_the_end_of_a_packed_record() {
+    // { double d; int m : 22; } packed: GCC 14 takes an `i32` at byte 8 of 11.
+    assert!(shape(11, 1, &[float(0, 64), integer(8, 32)]).valid());
+    assert!(!shape(8, 1, &[float(0, 64), integer(8, 32)]).valid());
+    assert_eq!(Lp64dPieces::inside(integer(8, 32), 11), 3);
+    assert_eq!(Lp64dPieces::inside(integer(8, 32), 12), 4);
+    assert_eq!(Lp64dPieces::inside(float(0, 64), 16), 8);
 }
 
 #[test]

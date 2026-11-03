@@ -912,6 +912,15 @@ bfloat16, which GCC 14 does not have without Zfbfmin:
   cannot be clobbered, and a binding takes `ra`, `s1` to `s11`, `a0` to `a7`
   and `t4` to `t6` (`riscv64_asm_registers.rs`, EvoIR 3.11).
 
+A packed record with a bit-field can have a last integer piece that leaves the
+record: GCC 14 takes `{ double d; int m : 22; }` (11 bytes) as a `double` at 0
+and an `int` at 8, passes them in `fa0` and a general register, and reads and
+writes the bytes inside the record only. The mark admits the piece
+(`f64@0+i32@8`) and the lowering clips each transfer to the record
+(`riscv64_record_pieces.rs`). The random record differential found it with seed
+20261108; Clang 19 passes these records differently, and a program built only
+by Clang 19 at -O0 crashes on them.
+
 `__alignof__` of a function is 2, as in GCC 14. A function that has an object
 of `_Alignas(32)` or more and a variable-length array forms the address of
 each fixed slot as `(s0 - total) & -A` in the register that the access can

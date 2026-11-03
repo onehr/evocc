@@ -102,7 +102,14 @@ pub(super) fn classify(types: &TypeInterner, target: &TargetDataLayout, ty: Type
         Err(Stop::Unsupported) => Class::Unsupported,
         Err(Stop::Integer) => Class::Integer,
         Ok(()) if walk.pieces.iter().any(|piece| piece.float) => {
-            Lp64dPieces::new(&walk.pieces).map_or(Class::Integer, Class::Pieces)
+            // Pieces that overlap, or that start outside the record, are no
+            // mark; a shape that GCC 14 passes so is not measured.
+            let size = target.layout_of(types, ty).map(|layout| layout.size_bytes);
+            match (Lp64dPieces::new(&walk.pieces), size) {
+                (Some(pieces), Ok(size)) if pieces.valid(size) => Class::Pieces(pieces),
+                (Some(_), _) => Class::Unsupported,
+                (None, _) => Class::Integer,
+            }
         }
         Ok(()) => Class::Integer,
     }
