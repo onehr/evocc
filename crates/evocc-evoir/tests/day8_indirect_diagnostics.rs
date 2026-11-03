@@ -137,6 +137,7 @@ fn null_module() -> Module {
     let memory_out = mem(5);
     let world_out = world(6);
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -178,6 +179,7 @@ fn static_signature_mismatch_module() -> Module {
     let memory_out = mem(5);
     let world_out = world(6);
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -324,6 +326,7 @@ fn roundtrip_module(stored: StoredProvenance) -> Module {
         call_world,
     );
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

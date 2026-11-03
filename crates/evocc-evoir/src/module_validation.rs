@@ -14,6 +14,16 @@ pub fn validate_module(module: &Module) -> Result<(), String> {
     {
         return Err("an external declaration cannot have internal linkage".into());
     }
+    let mut reserved = HashSet::new();
+    for register in &module.reserved_registers {
+        let general = crate::assembly_register_binding(&format!("r@{register}"))
+            .is_ok_and(|(_, number)| number.is_some());
+        if !general || !reserved.insert(register.as_str()) {
+            return Err(format!(
+                "a reserved register '{register}' is not one general register, or repeats"
+            ));
+        }
+    }
     let mut functions = HashMap::new();
     let mut symbols = HashSet::new();
     for name in module

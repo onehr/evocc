@@ -55,6 +55,7 @@ fn pointer_poison_validates_and_round_trips_in_both_pointer_namespaces() {
     validate_ssa(&function).expect("pointer poison must be an ordinary typed definition");
 
     let module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

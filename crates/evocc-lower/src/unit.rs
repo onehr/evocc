@@ -447,6 +447,7 @@ pub(super) fn lower_resolved_unit(
         }
     }
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: lifecycle
             .into_iter()

@@ -51,6 +51,7 @@ fn token_function(name: &str, insts: Vec<Inst>, returned: Vec<Value>) -> Functio
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -108,6 +109,7 @@ fn dynamic_stack_size_is_a_typed_ssa_operand_and_preserves_object_lifetime() {
         },
     );
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: vec![],
@@ -216,6 +218,7 @@ fn automatic_store_load_roundtrip_executes_real_memory() {
         vec![loaded, mem3, world3],
     );
     let module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -326,6 +329,7 @@ fn initialized_global_and_volatile_trace_are_observable() {
         vec![loaded, mem1, world1],
     );
     let module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

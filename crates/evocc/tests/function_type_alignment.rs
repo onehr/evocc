@@ -45,11 +45,6 @@ int main(void)
 
 #[test]
 fn the_alignment_of_a_function_and_of_a_function_type_follows_the_reference_compiler() {
-    let outcomes = run(
-        "function-alignment",
-        &Target::ALL,
-        &["-O0", "-O2"],
-        &source,
-    );
+    let outcomes = run("function-alignment", &Target::ALL, &["-O0", "-O2"], &source);
     expect_agreement(&outcomes);
 }

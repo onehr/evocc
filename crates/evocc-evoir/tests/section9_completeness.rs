@@ -143,6 +143,7 @@ fn sentinel_module() -> Module {
         abi_align: None,
     });
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: vec![evocc_evoir::TlsSymbol {
             symbol: "sentinel_file".into(),
             model: evocc_evoir::TlsModel::InitialExec,
@@ -886,14 +887,15 @@ fn structural_schema(module: &Module) -> BTreeSet<&'static str> {
         lifecycle,
         aliases,
         assembly,
+        reserved_registers,
         globals,
         extern_objects,
         declares,
         functions,
     } = module;
-    let _ = assembly;
+    let _ = (assembly, reserved_registers);
     let mut keys = BTreeSet::from([
-        "Module(assembly,globals,extern_objects,declares,aliases,functions,tls,lifecycle)",
+        "Module(assembly,reserved_registers,globals,extern_objects,declares,aliases,functions,tls,lifecycle)",
     ]);
     for evocc_evoir::ExternalObject {
         visibility,

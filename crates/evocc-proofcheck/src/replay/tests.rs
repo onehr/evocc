@@ -45,6 +45,7 @@ fn bit(id: u32) -> Value {
 
 fn module(insts: Vec<Inst>, root: Value, with_input: bool) -> Module {
     Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

@@ -30,6 +30,7 @@ mod producer {
 
     pub fn write(paths: [&std::path::Path; 3]) {
         let before = Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),

@@ -315,6 +315,7 @@ impl ModuleParser<'_> {
             }
             if self.lines.get(self.position).is_some_and(|line| {
                 line.starts_with("asm ")
+                    || line.starts_with("reserve ")
                     || line.starts_with("init @")
                     || line.starts_with("fini @")
                     || line.starts_with("tls @")
@@ -331,6 +332,20 @@ impl ModuleParser<'_> {
             let mut cursor = Cursor::new(line);
             cursor.expect("asm ")?;
             assembly.push(cursor.quoted()?);
+            cursor.finish()?;
+            self.position += 1;
+        }
+        if self.lines.get(self.position) == Some(&"") {
+            self.position += 1;
+        }
+        let mut reserved_registers = Vec::new();
+        while let Some(line) = self.lines.get(self.position) {
+            if !line.starts_with("reserve ") {
+                break;
+            }
+            let mut cursor = Cursor::new(line);
+            cursor.expect("reserve ")?;
+            reserved_registers.push(cursor.quoted()?);
             cursor.finish()?;
             self.position += 1;
         }
@@ -382,6 +397,7 @@ impl ModuleParser<'_> {
             lifecycle,
             aliases,
             assembly,
+            reserved_registers,
             globals,
             extern_objects,
             declares,

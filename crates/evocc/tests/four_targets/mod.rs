@@ -150,7 +150,11 @@ pub fn run_with(
             let name = format!("evo{index}");
             let status = evocc_assembly(&work, target, level, &source, &name);
             if let Err(error) = &status {
-                std::fs::write(work.join(format!("{name}.out")), format!("refused: {error}")).unwrap();
+                std::fs::write(
+                    work.join(format!("{name}.out")),
+                    format!("refused: {error}"),
+                )
+                .unwrap();
             }
             built.push((index, status.is_ok()));
         }
@@ -205,9 +209,12 @@ fn execute(work: &Path, target: Target, built: &[(usize, bool)]) {
             container("linux/arm64", PROBE_IMAGE, work, &script);
         }
         Target::X86_64 => {
-            let mut build = String::from("set +e\ngcc -O0 -w -static src.c -o oracle.bin 2> oracle.err\n");
+            let mut build =
+                String::from("set +e\ngcc -O0 -w -static src.c -o oracle.bin 2> oracle.err\n");
             for index in &ok {
-                build.push_str(&format!("gcc -static evo{index}.s -o evo{index}.bin 2> evo{index}.err\n"));
+                build.push_str(&format!(
+                    "gcc -static evo{index}.s -o evo{index}.bin 2> evo{index}.err\n"
+                ));
             }
             build.push_str("true\n");
             container("linux/amd64", AMD64_IMAGE, work, &build);
@@ -229,7 +236,11 @@ fn execute(work: &Path, target: Target, built: &[(usize, bool)]) {
                     .output()
                     .unwrap()
             };
-            shell(&run_each("", "clang -arch arm64", "clang -arch arm64 -O0 -w"));
+            shell(&run_each(
+                "",
+                "clang -arch arm64",
+                "clang -arch arm64 -O0 -w",
+            ));
         }
     }
 }

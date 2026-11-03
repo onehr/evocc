@@ -250,6 +250,12 @@ pub fn render_module(module: &Module) -> String {
     for template in &module.assembly {
         rendered.push_str(&format!("asm {}\n", quoted_string(template)));
     }
+    if !module.reserved_registers.is_empty() && !rendered.is_empty() {
+        rendered.push('\n');
+    }
+    for register in &module.reserved_registers {
+        rendered.push_str(&format!("reserve {}\n", quoted_string(register)));
+    }
     if !module.tls.is_empty() && !rendered.is_empty() {
         rendered.push('\n');
     }

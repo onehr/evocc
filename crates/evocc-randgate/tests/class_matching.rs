@@ -100,6 +100,7 @@ fn probe(insts: Vec<Inst>, root: Value) -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

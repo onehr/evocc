@@ -119,6 +119,7 @@ fn chain() -> Module {
     };
 
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

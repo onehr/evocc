@@ -689,6 +689,10 @@ pub struct Module {
     pub aliases: Vec<SymbolAlias>,
     /// File-scope assembler text, retained in source order and not interpreted.
     pub assembly: Vec<String>,
+    /// The registers that file-scope register variables name (Section 3.11).
+    /// Allocation assigns none of them in any function of the module. Each
+    /// is spelled as an `asm` binding spells it, and none repeats.
+    pub reserved_registers: Vec<String>,
     pub globals: Vec<GlobalObject>,
     pub extern_objects: Vec<ExternalObject>,
     pub declares: Vec<FunctionDeclaration>,

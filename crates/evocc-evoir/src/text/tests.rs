@@ -18,6 +18,7 @@ fn first_block_is_entry_and_trap_uses_section_9_mnemonic() {
         lifecycle: Vec::new(),
         aliases: Vec::new(),
         assembly: Vec::new(),
+        reserved_registers: Vec::new(),
         extern_objects: Vec::new(),
         declares: Vec::new(),
         globals: vec![],
@@ -62,6 +63,7 @@ fn first_block_is_entry_and_trap_uses_section_9_mnemonic() {
 #[test]
 fn module_global_has_exact_section_9_text() {
     let module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -476,5 +478,40 @@ fn every_type_and_instruction_variant_has_exact_section_9_text() {
     ];
     for (inst, expected) in cases {
         assert_eq!(renderer.instruction(&inst), expected);
+    }
+}
+
+/// The reservation table prints after the module assembly and reads back, and
+/// a name that is no general register, or a repeat, makes the module invalid.
+#[test]
+fn the_reservation_table_prints_after_the_module_assembly_and_parses_back() {
+    let module = Module {
+        assembly: vec!["nop".to_owned()],
+        reserved_registers: vec!["x28".to_owned(), "x19".to_owned()],
+        ..Module::default()
+    };
+    let text = render_module(&module);
+    assert_eq!(text, "asm \"nop\"\n\nreserve \"x28\"\nreserve \"x19\"\n");
+    assert_eq!(crate::parse_section9_module(text.as_bytes()).unwrap(), module);
+    for registers in [
+        vec!["xmm1".to_owned()],
+        vec!["nonsense".to_owned()],
+        vec!["x28".to_owned(), "x28".to_owned()],
+    ] {
+        let invalid = Module {
+            reserved_registers: registers.clone(),
+            ..Module::default()
+        };
+        assert!(
+            crate::validate_module(&invalid).is_err(),
+            "{registers:?} is invalid"
+        );
+    }
+    for registers in [vec!["x28"], vec!["r15"], vec!["s11"]] {
+        let valid = Module {
+            reserved_registers: registers.iter().map(|name| (*name).to_owned()).collect(),
+            ..Module::default()
+        };
+        assert!(crate::validate_module(&valid).is_ok(), "{registers:?}");
     }
 }

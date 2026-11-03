@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.13.1** | **Pinned ground truth**
+**Revision 3.14.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -237,7 +237,8 @@ return values from calls. A `tuple<>` (empty tuple) is equivalent to `void`.
 
 An EvoIR module contains an ordered global-object table, an ordered
 **external-object table**, an ordered **external-function table** and an
-ordered function table, followed by an ordered **module assembly table**: each
+ordered function table, followed by an ordered **module assembly table** and an
+ordered **reservation table** (10.1.18): each assembly
 entry is one file-scope `asm("template")` of the unit, its template text
 kept verbatim in the escaping of Section 9. Module assembly defines
 nothing EvoIR can see: the interpreters skip it, and a symbol it defines
@@ -4064,7 +4065,7 @@ target_line     := "target " triple newline
 triple          := (letter | digit | "_" | "-")+
 body            := ε | segment (newline segment)*
                    -- at most one of each, in this order:
-                   -- global_seq, extern_seq, declare_seq, alias_seq, function_seq, module_asm_seq, tls_seq, lifecycle_seq
+                   -- global_seq, extern_seq, declare_seq, alias_seq, function_seq, module_asm_seq, reserve_seq, tls_seq, lifecycle_seq
 global_seq      := global+
 extern_seq      := extern_object+
 extern_object   := "extern " symbol " size=" (integer | "unknown")
@@ -4078,6 +4079,8 @@ alias           := "alias " symbol " = " symbol [visibility_mark]
 function_seq    := function (newline function)*
 module_asm_seq  := module_asm+
 module_asm      := "asm " quoted_string newline
+reserve_seq     := reserve+
+reserve         := "reserve " quoted_string newline
 tls_seq         := tls_symbol+
 tls_symbol      := "tls " symbol " model=" tls_model newline
 tls_model       := "global_dynamic" | "local_dynamic" | "initial_exec" | "local_exec"
@@ -7430,6 +7433,22 @@ reach it, as for any assembly. A block-scope
 binding matters only when it is an `asm` operand, where `E3021`
 applies; its value behaves as any automatic object's.
 
+**Reservation table.** GCC 14 keeps the register of a global register variable
+out of every function of the unit. The module lists those registers in its
+reservation table, one entry for each distinct register, in the order of the
+first declaration; the text is `reserve "x28"`. An entry names a general
+register, spelled as an `asm` binding spells it for the target (`x28` on
+AArch64, `r15` on x86-64, `s11` on RISC-V64). The table is a fact of the
+module, so every consumer of the text reserves the registers, the machine
+lane of `evo-ir-asm` included. The interpreters ignore it. The machine lane
+assigns no listed register in any function, so no function saves, restores or
+uses one for a value, and a read or a write of the variable meets the value
+that the program left. A register that allocation never assigns (`x16`,
+`x17`, `x18`, `x29`, `x30` and `sp` on AArch64) needs no entry and has none. A
+register that carries an argument or a result is `E4009` (EvoMIR Section 7).
+A binding of a listed register by an `asm` operand of a function is `E3021`.
+A table entry that is no general register, or repeats, is invalid.
+
 **Lowering diagnostics name their class.** A lowering failure carries a code
 of its own, as a front-end diagnostic does; `E3101`
 (`evoir-lowering-failed`) is the wrapper for a failure that has no code of
@@ -9253,6 +9272,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.13.1, 2026-11-03.** An integer piece of the `lp64d=` mark may run past the end of its record (9.3, 10.1.3), because GCC 14 flattens a bit-field of a packed record into a scalar of its declared type; a call transfers only the bytes inside the record. No registry, row of the Section 6.3 table or proved Core domain changes.
 

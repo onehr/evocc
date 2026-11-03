@@ -652,6 +652,7 @@ mod tests {
     #[test]
     fn derives_witness_and_seed_order_without_producer_help() {
         let module = Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),
@@ -769,6 +770,7 @@ mod tests {
     #[test]
     fn poison_is_not_laundered_through_a_block_argument() {
         let module = Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),
@@ -818,6 +820,7 @@ mod tests {
         };
         let quotient = bits(2);
         let module = Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),

@@ -229,6 +229,7 @@ fn direct_call_module() -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -314,6 +315,7 @@ fn indirect_call_module(null: bool) -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -443,6 +445,7 @@ fn recursive_countdown_module() -> Module {
     };
     *callee = "countdown".to_owned();
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

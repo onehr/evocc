@@ -556,6 +556,7 @@ fn scalar_fallthrough_traps_only_on_the_executed_path() {
 
     let module_error = interpret_module(
         &Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),

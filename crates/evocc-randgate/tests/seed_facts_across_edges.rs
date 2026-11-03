@@ -192,6 +192,7 @@ fn counted_loop(remask: bool) -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -539,6 +540,7 @@ fn a_xor_of_two_fully_known_arguments_folds_on_its_fact() {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -665,6 +667,7 @@ fn a_comparison_the_sweep_folded_is_stated_as_the_rule_the_region_can_prove() {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -787,6 +790,7 @@ fn double_negation(derived: bool) -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

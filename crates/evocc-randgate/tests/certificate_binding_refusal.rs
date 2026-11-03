@@ -113,6 +113,7 @@ fn module() -> Module {
     };
 
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -215,6 +216,7 @@ fn sparsely_numbered_module() -> Module {
     };
 
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -341,6 +343,7 @@ fn aliasing_module() -> Module {
     };
 
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -468,6 +471,7 @@ fn nested_negation_module() -> Module {
     };
 
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

@@ -254,6 +254,7 @@ fn build(shape: &Shape) -> Option<Module> {
     }
 
     Some(Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

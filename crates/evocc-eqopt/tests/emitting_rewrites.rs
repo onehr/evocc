@@ -87,6 +87,7 @@ fn module_of(insts: Vec<Inst>, result: Value) -> Module {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
@@ -367,6 +368,7 @@ fn width_min_excludes_a_one_bit_value() {
         param_marks: Vec::new(),
     };
     let mut module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),

@@ -155,6 +155,7 @@ fn uninitialized_propagates_across_block_arguments_without_being_read() {
 
     let module_outcome = interpret_module(
         &Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),
@@ -186,6 +187,7 @@ fn uninitialized_propagates_across_block_arguments_without_being_read() {
     assert_eq!(
         interpret_module(
             &Module {
+                reserved_registers: Vec::new(),
                 tls: Vec::new(),
                 lifecycle: Vec::new(),
                 aliases: Vec::new(),
@@ -284,6 +286,7 @@ fn loop_carried_uninitialized_value_can_be_definitely_assigned_before_read() {
 
     let module_outcome = interpret_module(
         &Module {
+            reserved_registers: Vec::new(),
             tls: Vec::new(),
             lifecycle: Vec::new(),
             aliases: Vec::new(),
@@ -347,6 +350,7 @@ fn uninitialized_return_traps_with_e3001_in_function_and_module_interpreters() {
     assert_eq!(function_error.message(), "read-of-uninitialized-object");
 
     let module = Module {
+        reserved_registers: Vec::new(),
         tls: Vec::new(),
         lifecycle: Vec::new(),
         aliases: Vec::new(),
