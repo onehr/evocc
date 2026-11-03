@@ -177,6 +177,8 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **V10d — `switch` on the proof path, and the exact joins of the proof path as a field of `CodegenOptions`** — `DONE`, P1. `8dcba247`, `4af4ce37`, `12f35ffb`.
 - [x] **V10e — Narrow values at the machine level of the proof path: the reader widths, two normalizer rules and a bounded cutpoint relation in the scalar and token families** — `DONE`, P1. `1fa63274`, `763b15f5`, `24978cf0`, `d42e535f`.
 - [x] **V10f — The narrow integer types at the source level of the proof path: a local, a cast, an operand, a condition and a `switch` selector** — `DONE`, P1. `601fe7a3`, `1401cb73`, `8b5f6351`, `66fc977f`, `ddb4ffa9`, `7850593b`.
+- [x] **V10g1 — A narrow value whose truncation cuts no bit: the cause of three refusals at `lowering`** — `DONE`, P1. `02517128`.
+- [x] **V10g2 — The proof path without the option `exact_joins`** — `DONE`, P1. `18538165`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
   - A `switch` counts as able to fall through, so a function that ends in a `switch` needs a `return` after it, and a local that a `switch` first sets is not initialized after it.
   - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).

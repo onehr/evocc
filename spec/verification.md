@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.3.0** | **Pinned ground truth**
+**Revision 2.3.1** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -347,7 +347,11 @@ fails, so every pair that the first comparison accepts stays accepted. It accept
 guard of a signed division, a one-bit OR in EvoIR, against the 32-bit OR of two zero-extended `cset`
 results that the backend emits (Section 10). A third pass folds the closed subterms first
 (`Term.foldClosed`), lifts the casts, and lifts each compare as far as it goes (`Term.liftCompares`).
-It runs only after the two earlier passes fail.
+It runs only after the two earlier passes fail. A fourth pass drops a truncation that cuts no bit
+(`dropTrips`, `drop_trips_sound`). `termBits` bounds the significant bits of a term, and `trunc k x`
+is `x` when `x` has at most `k` bits. The compiler keeps `2 & n` in a 32-bit register and EvoIR
+truncates it to the 8 bits of a `char`. The pass also drops the truncation in an unsigned compare of
+a truncation with a constant (`dropCompare`). It runs only after the three earlier passes fail.
 
 The first pass also folds the 32-bit view of a sign extension. `sxtb` and `sxth` extend to 64 bits, and the view cuts
 the result back. So `simplifyCast` turns the truncation of a sign extension into the sign extension to the narrower
@@ -568,12 +572,9 @@ The driver writes these files to `NEW_DIR/inputs/`; `ENTRY` is an entry, `NNN` a
 The SSA and post-SSA programs must come from the ordinary backend
 (`evocc_mir::asm_ast::lower_module_for_proof`, checked UB profile, then
 `evocc_mir::regalloc::checked_out_of_ssa`, which validates its SSA input and runs the E4021
-transport check on the result). The proof path keeps the sign extension of a block parameter, which
-the ordinary backend replaces with a move when the bit-width analysis shows that the parameter is
-small (`CodegenOptions::exact_joins`, set by `--proof-required` and by
-`evocc_mir::asm_ast::proof_options`). The checker has no range fact for a block parameter.
-The SSA, the assembly AST and the published text all come from this lowering, so the text of such a
-program differs from the ordinary output in that instruction.
+transport check on the result). The SSA, the assembly AST and the published text all come from this
+lowering (`evocc_mir::asm_ast::proof_options`). The proof path adds no backend option, so the published
+text of an accepted program is its ordinary text.
 Snapshots, hints and proposals are untrusted. The readers are trusted (section 8): they decode,
 refuse unknown forms, and do not repair. They do not refuse every noncanonical spelling. The JSON
 readers parse with Lean's `Json.parse`, which skips spaces, tabs, carriage returns and line feeds
@@ -757,6 +758,10 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.3.1 adds the fourth pass of the selection check (Section 4.4) and removes the option
+`CodegenOptions::exact_joins`: the proof path no longer keeps the sign extension of a block parameter (Section 6).
+The statements of the theorems and the record do not change.
 
 Revision 2.3.0 adds the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for objects, casts
 and operands (Section 2.2), the passes of `Term.normalizeCasts` (Section 4.2) and the bit test of a branch (Section 4.4).
