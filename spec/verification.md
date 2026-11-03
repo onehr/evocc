@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 3.0.0** | **Pinned ground truth**
+**Revision 3.1.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -60,7 +60,7 @@ The Lean column names `Core.Source`.
 
 | Row | Admitted | Lean |
 |---|---|---|
-| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; for a block-scope object, a cast and an operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`; `const` is kept | `IntType`, `QualifiedType` |
+| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; for a block-scope object, a cast, an operand and a result also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`; `const` is kept | `IntType`, `QualifiedType` |
 | Leaves | Integer literal of its exact type, `int` or wider, with width-sized hexadecimal bits; a character constant is an `int` literal; identifier of a parameter or an initialized block-scope object | `Expr.literal`, `Expr.ident` |
 | Unary | `+`, `-`, `~`, `!` | `Expr.unary` |
 | Binary | `+ - * / %`, six comparisons, `&&`, `\|\|`, `& \| ^`, `<<` with an unsigned left operand after the promotion, `>>`, `,` | `Expr.binary` |
@@ -100,7 +100,7 @@ missing `break` falls through. `break` leaves the `switch`, and `continue` goes 
 it. The frames of the machine are `switchSelect` and `switchEnd`.
 
 Each other constructor is outside `core-v1`, also when unreachable and also when the ordinary
-compiler supports it: floating point, 128-bit integers, vectors; a parameter or a result of a type
+compiler supports it: floating point, 128-bit integers, vectors; a parameter of a type
 below `int` (`NarrowSignature`); a signed plain `char`; `sizeof`; a string literal; a pointer, an
 array or an aggregate of a narrow type;
 `volatile`, `_Atomic`, explicit alignment; pointers, arrays, aggregates, address-of, dereference;
@@ -190,7 +190,21 @@ contract of section 5.2 does not model them.
 `Core.observeSource` gives `.returned v.type v.bits.toNat` for a source halt with value `v`;
 `Core.observeTarget type` gives `.returned type bits.toNat` for an EvoIR halt with `[.bits n bits]`,
 with optional tokens, if `n = type.width`. `Machine.observe`, `Alloc.observe` and `Asm.observe` give
-the low bits of the result type. Other states, malformed halts included, have none.
+`.returned type (bits.setWidth type.resultBits).toNat` for a halt with the register `bits`
+(`Core/Source.lean`):
+
+```lean
+def IntType.resultBits : IntType → Nat
+  | .bool => 8
+  | t => t.width
+```
+
+AAPCS64 leaves the bits above the width of a narrow result open, so the observation of a result of `s` bytes
+is the low `8 * s` bits of `x0`: 8 bits for `char`, `signed char`, `unsigned char` and `_Bool`, 16 bits for
+`short` and `unsigned short`. A caller compiled by GCC 14 reads bit 0 of a `_Bool` in a condition and the
+whole byte in arithmetic, so the byte of a `_Bool` is the observed value. A target with a byte other than 0 or
+1 for a `_Bool` has another observation than the source and is refused. Other states, malformed halts
+included, have none.
 
 ### 3.3 Refinement
 
@@ -383,6 +397,15 @@ A function gets the exact relation (`k = w`) first. Only a refusal gets a second
 (`scalarFunctionPair`, `tokenFunctionUsing`), so no accepted function changes. The entry of a function keeps `k = w`,
 and the arguments of a call keep the zero extension. The private cutpoints (`MachinePrivate*.lean`) keep the zero
 extension too, so a raw narrow register in a function with private memory is refused.
+
+The register of a narrow result has the same freedom. `ReturnedRaw type bits raw` (`MachineSelectionReturn.lean`)
+says that `raw` holds the IR value in its low `type.resultBits` bits; for a result of 32 or 64 bits it says that
+`raw` is the zero extension, as before. The return leaves (`scalarReturnUnder`, `tokenReturnOpen`) decide it with
+`returnedRawUnder`: the exact zero extension first, the low bits second. At a call, the register that the callee
+returns is a fresh 64-bit variable. The IR result is its low bits (`resultWord`), and the bank word of the result
+register is the variable (`freshWord`). A caller that reads the bits above the width must extend them first, as
+the compiler does with `sxtb`, `uxtb` or `and w, w, #1`. A caller that does not is refused. The private families
+(`MachinePrivate*.lean`) keep the exact relation and take a result of 32 or 64 bits only.
 
 ### 4.5 Allocation: `allocation`
 
@@ -579,7 +602,7 @@ and writes `tests/contracts/lean-p0-receipt.json` with the Lean commit, the tool
 digests and the revision line and SHA-256 of `spec/evoir.md`.
 The receipt also records the text of each trusted definition with a digest, and the statement of each
 main theorem. The definitions include the AArch64 semantics (`Asm`: syntax, state, `step`, `execute`,
-the memory access and `observe`), the printer, the allocated program syntax and the stack bound that
+the memory access and `observe`), `IntType.width` and `IntType.resultBits`, the signature rule `IR.tokenized`, the printer, the allocated program syntax and the stack bound that
 `AbiSourceEntry` names, `AbiSourceEntry`, `SourceToAsmRefines`, `AbiContract`, `ReturnsAbi`,
 `Pipeline.checkPipeline` and `Pipeline.refusal`. The statements include `Pipeline.checkPipeline_sound`,
 `Asm.Proof.source_asm_refines` and `Core.Symbolic.check_source_target_refines`. The digest of an
@@ -776,14 +799,14 @@ the comparisons, gives no known bit, because its proof uses `bv_decide`. These p
   `Core/WellFormedTests.lean`, `MachineLoweringTests.lean`, `MachineSelectionDivisionTests.lean`
   (the D06 guard pair, the cast-lifting laws and the changed operators that stay refused),
   `MachineSelectionNarrowTests.lean` (the sign-extension and compare rules of Section 4.4 and the forms that
-  stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation on hand-made EvoIR and MIR, run by
+  stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation and the narrow results on hand-made EvoIR and MIR, run by
   `evoir-sem --selftest`, with the refused changes),
   `Core/NarrowTests.lean` (the rules of C11 for the narrow types of Section 2.2, run by `evoir-sem --selftest`:
   runs of the source, validator cases, reader cases, pairs of source and EvoIR that the checker accepts, and the
   mutated targets that it refuses),
   `Alloc/AcceptanceTests.lean` (with the D06 dead-parameter entry, its refinement theorem and three
   refused changes, and the rename before a class change), `Asm/CheckTests.lean` (with the count
-  view), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
+  view and the observation of a narrow result), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
   with two rows) and `Core/CallShortRightTests.lean` (the path controls).
 - `crates/evocc/tests/proof_required.rs` also checks the unchanged D06 program of
   `tests/fixtures/d06-guarded-division/` to final assembly text, and its seven changed inputs exit 3.
@@ -796,6 +819,11 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 3.1.0 admits a result of the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`
+(Sections 2.2, 3.2 and 4.4). `Machine.observe`, `Alloc.observe` and `Asm.observe` give the low bits of the result register, and
+`IR.checkProgram` takes a result of 1, 8 or 16 bits. The call frontier of `source-to-evoir` (`Core/TargetCallSpan.lean`) types such a result as `bool`, `uchar` or `ushort`. A parameter below 32 bits stays outside (Section 5.3). The statements of the
+theorems and the record do not change.
 
 Revision 3.0.0 adds the ABI contract of a returning function to the conclusion of `checkPipeline_sound`
 and `checkPipelineTexts_sound` (Section 5.2), `checkAsm_abi` (Section 4.6) and the pins of the Lean

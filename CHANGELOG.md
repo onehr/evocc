@@ -21,11 +21,13 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - `evo prove` passes a structured `switch`: a compound body with each `case` and `default` label directly in it, fall through, `break`, `continue` to the loop around it, a loop or a `switch` in a case, a selector with a side effect and a `switch` in a loop or a callee. A call argument that is a widened comparison passes when the callee has a loop.
 
-- `evo prove` passes the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for a local, a cast, an operand, a condition and the selector of a `switch`, also in a loop and in a call. The source semantics is C11: the integer promotions, the usual arithmetic conversions, a conversion to a signed narrow type that wraps as GCC 14 does, and `value != 0` for `_Bool`. Plain `char` is unsigned, as on the target. A parameter or a result of a narrow type gives exit status 6 (`NarrowSignature`).
+- `evo prove` passes the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for a local, a cast, an operand, a condition and the selector of a `switch`, also in a loop and in a call. The source semantics is C11: the integer promotions, the usual arithmetic conversions, a conversion to a signed narrow type that wraps as GCC 14 does, and `value != 0` for `_Bool`. Plain `char` is unsigned, as on the target. A parameter of a narrow type gives exit status 6 (`NarrowSignature`).
 
 - `evo prove` passes a loop or a branch whose narrow value the machine keeps in a 32-bit register while EvoIR truncates it: `2 & n` of a `char`, `(p0 < k) & ~n` of an `unsigned char` and the test of `x & 128` as a `short`. The checker drops a truncation that cuts no bit. The text of the proof path is the ordinary text for every program: the option `CodegenOptions::exact_joins` is gone.
 
 - The theorem of `evo prove` states what a returning function leaves to its caller: the stack pointer, `x29`, `x30`, `x19` to `x28` and the memory from the entry stack pointer upward have their entry values (`Asm.Proof.AbiContract`). The Lean receipt pins the AArch64 semantics, the entry assumption, the contract and the statement of `checkPipeline_sound`. No compilation output changes.
+
+- `evo prove` passes a function whose result has the type `_Bool`, `char`, `signed char`, `unsigned char`, `short` or `unsigned short`, also in a loop and as a callee. The checker compares the low bits of the result register with the result, and the byte of a `_Bool`, which must be 0 or 1. A checked caller must extend the result before it reads the bits above the width. The proof text still equals the ordinary text.
 
 ## [0.1.0] - 2026-10-30
 

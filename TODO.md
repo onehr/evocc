@@ -180,20 +180,20 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **V10g1 — A narrow value whose truncation cuts no bit: the cause of three refusals at `lowering`** — `DONE`, P1. `02517128`.
 - [x] **V10g2 — The proof path without the option `exact_joins`** — `DONE`, P1. `18538165`.
 - [x] **V10h — The ABI contract in the pipeline theorem, and the trusted target semantics in the Lean receipt** — `DONE`, P1. `465133b5`, `f25700cd`, `4f697e80`, `32a010d2`.
+- [x] **V10g3 — V10g-a: a result below `int` on the proof path** — `DONE`, P1. `2165dcf1`, `c0c53cd6`, `4feb3d18`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
   - A `switch` counts as able to fall through, so a function that ends in a `switch` needs a `return` after it, and a local that a `switch` first sets is not initialized after it.
   - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).
   - A loop that the lowering removes, under `if (0)` or after `for (;;)`, has no block and no row (25 and 27 of 300 programs in two reach seeds).
   - A signed left shift is outside `core-v1` (exit status 6).
 - [ ] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `LATER`, P1.
-  - The machine, allocation and assembly levels observe only a result of 32 or 64 bits (`observe` in `Machine`, `Alloc` and `Asm`, and the
-    `supported` test of the return boundary in 9 more modules; `CheckedTokenFunction.wide` and `CheckedPrivateFunction.wide` keep it as a
-    premise), and `sourceArgumentClass` maps only `int` and `uint` to a 32-bit register.
+  - `sourceArgumentClass` maps only `int` and `uint` to a 32-bit register, and `CheckedPrivateFunction.wide` keeps the result of a
+    function with private memory at 32 or 64 bits.
   - V10e covers the machine level for the scalar and token cutpoints. V10f covers the source level of a local, a cast, an operand, a
-    condition and a selector. V10g is the narrow parameter and result of an entry (`NarrowSignature`, exit status 6): the entry takes
-    `k = 64` in the relation of Section 4.4 of `spec/verification.md`, and its statement changes. The private cutpoints keep the zero
-    extension, so a raw narrow register in a function with private memory is refused: `PrivateInput.word` needs the register word and its
-    bound (`MachinePrivateBinding.lean`, `Core/PrivateProject.lean`).
+    condition and a selector. V10g-a covers a result. V10g-b is the narrow parameter and the call with a narrow argument
+    (`NarrowSignature`, exit status 6): the entry takes `k = 64` in the relation of Section 4.4 of `spec/verification.md`. The private
+    cutpoints keep the zero extension, so a raw narrow register in a function with private memory is refused: `PrivateInput.word` needs
+    the register word and its bound (`MachinePrivateBinding.lean`, `Core/PrivateProject.lean`).
 - [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1.
 - [ ] **V12 — Recursion on the proof-required path** — `LATER`, P2.
 - [ ] **V13 — EvoIR as a standalone Lean library with a conformance suite** — `LATER`, P1.

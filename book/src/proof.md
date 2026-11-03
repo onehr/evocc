@@ -21,7 +21,7 @@ integer functions:
 - direct calls to other functions in the subset, with no recursion.
 
 Pointers, arrays, structures, global variables, floating point, `goto` and calls to
-outside functions are not in the subset. A parameter or a result of a type below `int` is not in it
+outside functions are not in the subset. A parameter of a type below `int` is not in it
 either. The
 [verification contract, section 2](https://github.com/onehr/evocc/blob/main/spec/verification.md#2-the-checked-subset-core-v1)
 gives the full list.
@@ -326,6 +326,36 @@ $ cat proof-wrap/inputs/proposal-wrap.json
 ```
 
 The row of the loop head gives the variable `c` the type `uchar`.
+
+## Check a narrow result
+
+A function may return a type below `int`. AAPCS64 leaves the bits above the width of the result open,
+so the checker compares the low bits of `w0` with the result. A caller compiled by GCC 14 reads bit 0
+of a `_Bool` in a condition and the whole byte in arithmetic. The checker therefore compares the whole
+byte of a `_Bool`, which must be 0 or 1. Make a file `odd.c`:
+
+```c
+_Bool odd(int n) {
+    _Bool b = 0;
+    for (int i = 0; i < n; i++)
+        b = !b;
+    return b;
+}
+```
+
+```console
+$ evo prove odd.c -o odd.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-15254-1793708108949718000/checked/record.json
+$ grep -B2 -A2 ret odd.s
+    mov w0, w1
+    ldp x29, x30, [sp], #16
+    ret
+.Lodd_block5:
+    brk #3004
+```
+
+Every path sets `w1` with `cset`, so `w0` holds 0 or 1. A checked function that calls `odd` must
+extend the result before it reads more than the low bits.
 
 ## See a refusal
 
