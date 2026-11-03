@@ -140,7 +140,7 @@ was found in the read-only process check at this planning checkpoint.
 | AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
 | RELEASE |  | Target backends are closed. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10, V10b, V11, V12, V13, R07g | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10, V10b, V11, V12, V13 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -164,13 +164,7 @@ through x86-64 and RISC-V, apart from named fixes.
   - [x] **R07d — Floating point and variadic calls** — `DONE`, P1. `fab8f5ed`, `71fb9701`, `3f8b3e36`, `2dd4d284`.
   - [x] **R07e — Run the corpus on RISC-V** — `DONE`, P1. `b330135b`, `5998a0dd`.
   - [x] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `DONE`, P1. `f50db861`, `36f5fd7c`, `e81aa0c5`, `5200e1f6`, `ce650213`, `acc49636`, `140503d1`, `77d7a82c`.
-  - [ ] **R07g — Forms that R07f still refuses on RISC-V** — `LATER`, P2.
-    A binary128 complex product or quotient needs a call with a result in memory. A volatile
-    `long double` access needs a decision, because GCC 14 and Clang 19 order its two halves
-    differently. A binary16 at a function boundary needs a NaN-boxed floating-point register.
-    An `asm` with a register clobber or a register variable needs RISC-V names in the EvoIR
-    vocabulary. The Lua, cJSON, zlib and SQLite lanes have no shared-object form. `__alignof__` of
-    a function gives 4, and GCC 14 gives 2. Exit: a named test for each form that becomes admitted.
+  - [x] **R07g — Forms that R07f still refused on RISC-V** — `DONE`, P2. `7eda7b26`, `966dc8e0`, `d2ed713e`, `891ffa6f`, `f5f94727`, `7fd0a1c3`, `274b913d`, `a80e83b2`, `2ee2ebb5`, `7db87dd5`, `3f529000`, `61b9e916`, `88aff7c4`, `f663dd79`, `887d9d7e`, `8edd0566`, `321e2c27`.
 - [x] **V09 — Propose loop cutpoints automatically** — `DONE`, P1. `e53fb43e`.
 - [x] **V10a — Close the gaps of `core-v1` that the reach run found** — `DONE`, P1. `c41ff134`.
 - [x] **V10c — Close four refusals of V10b: a widened comparison in a loop, a conditional of constants, a constant pair and a shifted product** — `DONE`, P1. `ac09727e`.
@@ -1162,6 +1156,8 @@ Reopening any of them needs a new owner decision after the N03 slices land.
   - [x] **R04f — `long double` values and complex arithmetic on x86-64** — `DONE`, P1; `51cdbdd0`, `12873cdc`, `916ae36e`, `6acce870`, `a219b634`, `0ebbcb24`, `e1cdbbfc`, `c1ba8091`, `c0b5ea00`, `39f679df`, `e6834e2b`, `c891dd20`, `2b5c4cd1`, `5bdb02c5`, `604cb400`, `ffe04a0d`, `9c821ede`, `86ad1ac2`, `1cd684cb`.
 
   - [x] **R04g — Thread-local storage and inline assembly with operands on x86-64 and Darwin** — `DONE`, P1; `75817ea0`, `cf47bca2`, `aedc7b3d`, `1937d53d`, `93b9d3ae`, `d760cce7`, `f8bcf34f`, `33dff6b4`, `582b1c05`, `6b6aa328`, `6bc4053e`, `63ae333a`, `3c71d7a4`, `9f4933c4`, `d3e1487d`.
+
+  - [x] **R04h — Register variables and an over-aligned object next to a VLA on x86-64** — `DONE`, P1; `7eda7b26`, `d2ed713e`, `a80e83b2`, `3f529000`, `88aff7c4`, `f663dd79`.
 
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
