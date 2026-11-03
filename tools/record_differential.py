@@ -13,7 +13,8 @@ run TARGET               Both kinds for one target, against its references.
 
 The records carry bit-fields of every integer type, `_Bool` and enum bit-fields,
 `packed`, `aligned`, `_Alignas`, `#pragma pack`, typedefs with `aligned`, nested
-records and arrays of records.
+records and arrays of records. `--complex` adds members of the three `_Complex`
+types, and `--vector` adds members of GNU vector types of 2 to 64 bytes.
 
 The primary reference decides: Apple clang on Darwin, GCC 14 on Linux. Clang 19
 is listed, and it never decides.
@@ -61,6 +62,48 @@ PRELUDE = [
     "enum e1 { E1A, E1B, E1C };",
     "enum __attribute__((packed)) e2 { E2A, E2B };",
 ]
+
+
+# The GNU vector types of --vector: the name, the lane type, the bytes and the value
+# of a lane. A vector of one `float` is left out, because its call convention differs
+# between GCC 14 and Clang 19 and EvoCC refuses it at a call boundary.
+VECTORS = [
+    ("vc2", "signed char", 2, "5"),
+    ("vs2", "short", 2, "-300"),
+    ("vc4", "signed char", 4, "-3"),
+    ("vs4", "short", 4, "-300"),
+    ("vi4", "int", 4, "70000"),
+    ("vc8", "signed char", 8, "65"),
+    ("vs8", "short", 8, "-301"),
+    ("vi8", "int", 8, "70001"),
+    ("vf8", "float", 8, "1.5f"),
+    ("vl8", "long long", 8, "5000000000LL"),
+    ("vd8", "double", 8, "2.25"),
+    ("vc16", "signed char", 16, "66"),
+    ("vs16", "short", 16, "-302"),
+    ("vi16", "int", 16, "70002"),
+    ("vf16", "float", 16, "2.5f"),
+    ("vl16", "long long", 16, "5000000001LL"),
+    ("vd16", "double", 16, "3.25"),
+    ("vi32", "int", 32, "70003"),
+    ("vd32", "double", 32, "4.25"),
+    ("vc64", "signed char", 64, "67"),
+]
+LANE_BYTES = {"signed char": 1, "short": 2, "int": 4, "long long": 8, "float": 4, "double": 8}
+VECTOR_PRELUDE = [
+    f"typedef {lane} {name} __attribute__((vector_size({size})));" for name, lane, size, _ in VECTORS
+]
+
+
+def vector_member(rng, index):
+    """A vector member: its declaration and the (path, value, type) of each lane to set and check.
+    It draws from its own generator, so that the records of a seed stay the same without --vector."""
+    name, lane, size, value = rng.choice(VECTORS)
+    attribute = rng.choice(["", "", "", "", " __attribute__((aligned(8)))", " __attribute__((aligned(32)))",
+                            " __attribute__((packed))"])
+    member = f"m{index}"
+    lanes = size // LANE_BYTES[lane]
+    return f"{name} {member}{attribute};", [(f"{member}[{j}]", value, lane) for j in range(lanes)]
 
 
 def wrap_pack(rng, declaration):
@@ -176,9 +219,10 @@ def complex_member(rng, index, check=True):
     return f"struct {{ char c; {t} z; }} {name};", [(f"{name}.c", "65", "char"), (f"{name}.z", value, t)]
 
 
-def layout_source(seed, count, complex_types=False):
+def layout_source(seed, count, complex_types=False, vector_types=False):
     rng = random.Random(seed)
     crng = random.Random(f"complex-layout-{seed}")
+    vrng = random.Random(f"vector-layout-{seed}")
     body, main, earlier = [], [], []
     for k in range(count):
         keyword = "union" if rng.random() < 0.25 else "struct"
@@ -189,10 +233,17 @@ def layout_source(seed, count, complex_types=False):
                 (complex_member(crng, i)[0], [f"m{i}"], []) if crng.random() < 0.25 else m
                 for i, m in enumerate(members)
             ]
+        if vector_types:
+            members = [
+                (vector_member(vrng, i)[0], [f"m{i}"], []) if vrng.random() < 0.3 else m
+                for i, m in enumerate(members)
+            ]
         record = f"{keyword}{attr} r{k} {{ {' '.join(m[0] for m in members)} }};"
         body.append(wrap_pack(rng, record))
         earlier.append((keyword, f"r{k}"))
         line = [f'P("r{k}",sizeof({keyword} r{k}),_Alignof({keyword} r{k}));']
+        if vector_types:
+            line.append(f'O("r{k}.gnu_align",__alignof__({keyword} r{k}));')
         for _, plain, _ in members:
             line += [f'O("{p}",__builtin_offsetof({keyword} r{k},{p}));' for p in plain]
         for _, _, bits in members:
@@ -210,6 +261,7 @@ def layout_source(seed, count, complex_types=False):
         "static void D(const char*n,const unsigned char*b,unsigned long c)"
         '{printf(" %s",n);for(unsigned long i=0;i<c;i++)printf(" %02x",b[i]);printf("\\n");}',
         *PRELUDE,
+        *(VECTOR_PRELUDE if vector_types else []),
         *body,
         *main,
         "int main(void){",
@@ -257,11 +309,14 @@ def compare(reference, mine, source=None, show=12):
 
 
 class Options:
-    def __init__(self, int_only=False, no_variadic=False, no_long_double=False, complex_types=False):
+    def __init__(
+        self, int_only=False, no_variadic=False, no_long_double=False, complex_types=False, vector_types=False
+    ):
         self.int_only = int_only
         self.no_variadic = no_variadic
         self.no_long_double = no_long_double
         self.complex_types = complex_types
+        self.vector_types = vector_types
 
 
 def abi_member(rng, index, opts, earlier):
@@ -335,12 +390,17 @@ class Call:
 def abi_records(seed, count, opts):
     rng = random.Random(seed)
     crng = random.Random(f"complex-abi-{seed}")
+    vrng = random.Random(f"vector-abi-{seed}")
     records, earlier = [], []
     for k in range(count):
         members = [abi_member(rng, i, opts, earlier) for i in range(rng.randint(1, 5))]
         if opts.complex_types:
             members = [
                 complex_member(crng, i) if crng.random() < 0.3 else m for i, m in enumerate(members)
+            ]
+        if opts.vector_types:
+            members = [
+                vector_member(vrng, i) if vrng.random() < 0.3 else m for i, m in enumerate(members)
             ]
         if not any(sets for _, sets in members):
             z = ("float z;", [("z", "1.5f", "float")])
@@ -402,6 +462,7 @@ def abi_side(records, me, other, opts):
         f"static int {me}_bad;",
         f"int {other}_bad_get(void);",
         *PRELUDE,
+        *(VECTOR_PRELUDE if opts.vector_types else []),
         *[r.declaration for r in records],
     ]
     for r in records:
@@ -579,8 +640,8 @@ def run_target(args):
     target = args.target
     directory = (Path(args.work) / target).resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex)
-    (directory / "d1.c").write_text(layout_source(args.seed, args.layout_count, args.complex))
+    opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex, args.vector)
+    (directory / "d1.c").write_text(layout_source(args.seed, args.layout_count, args.complex, args.vector))
     abi_sources(args.seed, args.abi_count, directory, opts)
     evocc_assembly(args.evocc, target, "d1.c", directory, [])
     evocc_assembly(args.evocc, target, "a.c", directory, [args.evocc_opt] if args.evocc_opt else [])
@@ -643,12 +704,14 @@ def main():
         parser_.add_argument("--no-variadic", action="store_true")
         parser_.add_argument("--no-long-double", action="store_true")
         parser_.add_argument("--complex", action="store_true", help="members of the three _Complex types")
+    for parser_ in (layout, abi, run):
+        parser_.add_argument("--vector", action="store_true", help="members of GNU vector types")
     layout.add_argument("--complex", action="store_true", help="members of the three _Complex types")
     args = parser.parse_args()
     if args.verb == "layout":
-        sys.stdout.write(layout_source(args.seed, args.count, args.complex))
+        sys.stdout.write(layout_source(args.seed, args.count, args.complex, args.vector))
     elif args.verb == "abi":
-        opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex)
+        opts = Options(args.int_only, args.no_variadic, args.no_long_double, args.complex, args.vector)
         abi_sources(args.seed, args.count, args.directory, opts)
     elif args.verb == "compare":
         return 1 if compare(args.reference, args.mine, args.source, args.show) else 0
