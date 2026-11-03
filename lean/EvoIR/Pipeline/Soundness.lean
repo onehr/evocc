@@ -9,10 +9,13 @@ Soundness of the pipeline check.
 `checkPipeline_sound`: when `checkPipeline input` is true, the printed AST is
 the actual text, and the source selects an entry function `f`. For each
 argument list of the parameter types of `f` and each assembly entry state
-that obeys the ABI (`AbiSourceEntry`), the source has an initial state, and
-the assembly AST refines the source from these two states. In the entry
-state, only the low `w` bits of the register or stack slot of an argument of
-width `w` are equal to the argument. The other bits are arbitrary.
+that obeys the ABI (`AbiSourceEntry`), the source has an initial state, the
+assembly AST refines the source from these two states, and each state that
+returns a value to the environment obeys the ABI contract (`ReturnsAbi`): the
+stack pointer, `x29`, `x30`, `x19` to `x28` and the memory from the entry stack
+pointer upward have their entry values. In the entry state, only the low `w`
+bits of the register or stack slot of an argument of width `w` are equal to the
+argument. The other bits are arbitrary.
 
 The theorem has no hypothesis other than the accepted check, the typed
 argument list and the ABI entry state. The proof composes the stage theorems:
@@ -31,9 +34,10 @@ argument list and the ABI entry state. The proof composes the stage theorems:
   (`EntryAgrees`): a 32-bit parameter has a 32-bit register, and the write
   to this register keeps only the low 32 bits. The progress field of the
   `lowering` refinement discharges the progress hypothesis.
-* `frame-emission`: `checkAsm_sound` with `AbiEntry` for the machine
-  arguments of the assembly entry state. `resultViewOk` gives `ResultView`,
-  and the progress field of the `allocation` refinement gives `Safe`.
+* `frame-emission`: `checkAsm_sound` and `checkAsm_abi` with `AbiEntry` for the
+  machine arguments of the assembly entry state. `resultViewOk` gives
+  `ResultView`, and the progress field of the `allocation` refinement gives
+  `Safe`.
 -/
 namespace EvoIR.Pipeline
 
@@ -206,8 +210,9 @@ theorem entryAgrees_of_ok {p : Machine.Program} {f : Source.Function}
 /-- **Soundness of the pipeline check.** An accepted check gives the print of
 the AST as the actual text and, for the selected entry `f`, every typed
 argument list and every ABI entry state, the refinement of the source by the
-assembly AST. The ABI entry state fixes only the low `w` bits of the
-register or stack slot of each argument of width `w`. -/
+assembly AST and the ABI contract of each return (`ReturnsAbi`). The ABI entry
+state fixes only the low `w` bits of the register or stack slot of each
+argument of width `w`. -/
 theorem checkPipeline_sound {input : Input} (accepted : checkPipeline input = true) :
     input.asm.print = input.text ∧
     ∃ f, selectEntry input.source = some f ∧
@@ -217,7 +222,8 @@ theorem checkPipeline_sound {input : Input} (accepted : checkPipeline input = tr
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry := by
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E := by
   have none_ : refusal input = none := by simpa [checkPipeline] using accepted
   obtain ⟨f, route, pair, last, lowered, hf, hpair, linked, chain, tokens, views, alloc, asm,
     view, print⟩ := refusal_none none_
@@ -246,7 +252,9 @@ theorem checkPipeline_sound {input : Input} (accepted : checkPipeline input = tr
     lowering.progress
   have toAsm := Asm.Proof.checkAsm_sound _ _ _ asm f.returnType.type f.name _ allocEntry
     allocStarted asmEntry E abi.abiEntry (resultView_of_ok view) allocation.progress
-  refine ⟨sourceEntry, by rw [← symbol]; exact started, ?_⟩
+  have contract := Asm.Proof.checkAsm_abi _ _ _ asm f.returnType.type f.name _ allocEntry
+    allocStarted asmEntry E abi.abiEntry (resultView_of_ok view) allocation.progress
+  refine ⟨sourceEntry, by rw [← symbol]; exact started, ?_, contract⟩
   exact Refines.trans (Refines.trans (Refines.trans front lowering) allocation) toAsm
 
 /-- The pipeline check on the texts: an accepted verdict gives the conclusion
@@ -261,7 +269,8 @@ theorem checkPipelineTexts_sound {texts : Texts} {report : String}
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry := by
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E := by
   obtain ⟨input, read, checked⟩ := checkPipelineTexts_accepted accepted
   exact ⟨input, read, checkPipeline_sound checked⟩
 

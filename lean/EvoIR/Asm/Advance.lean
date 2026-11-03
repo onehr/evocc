@@ -30,9 +30,10 @@ theorem no_malformed {p : Alloc.Program} {type : Core.Source.IntType} {s0 s s' :
   · simp [Alloc.step, halted] at h
   · simp [Alloc.observe, halted] at h
 
-theorem chain_top {ctx : Ctx} {low high : Nat} {mem : Nat → BitVec 8} :
+theorem chain_top {ctx : Ctx} {t0 : Asm.State} {E : Nat} {low high : Nat}
+    {mem : Nat → BitVec 8} :
     ∀ {callers : List ReturnFrame} {frs : List Frame} {inner : Frame} {vis : Nat → BitVec 64},
-      Chain ctx low high mem inner vis callers frs → inner.entry ≤ high
+      Chain ctx t0 E low high mem inner vis callers frs → inner.entry ≤ high
   | [], [], _, _, chain => chain.1
   | _ :: _, _ :: _, inner, _, chain => by
     obtain ⟨hsp, _, _, _, _, _, _, _, tail⟩ := chain
@@ -43,7 +44,8 @@ theorem chain_top {ctx : Ctx} {low high : Nat} {mem : Nat → BitVec 8} :
   | _ :: _, [], _, _, chain => by cases chain
 
 /-- The parts of `Running` that a chunk proof uses. -/
-structure Cursor (ctx : Ctx) (entry : String) (s : Alloc.State) (t : Asm.State) where
+structure Cursor (ctx : Ctx) (entry : String) (t0 : Asm.State) (E : Nat) (s : Alloc.State)
+    (t : Asm.State) where
   a : Activation
   cur : Frame
   frs : List Frame
@@ -61,11 +63,12 @@ structure Cursor (ctx : Ctx) (entry : String) (s : Alloc.State) (t : Asm.State) 
   at_ : At cur.hint f g.body b a.pc pos
   local_ : Local cur a.storage t
   need : t.low + needOf ctx.p ctx.hints a.function ≤ cur.entry
-  chain : Chain ctx t.low t.high t.memory cur t.regs s.stack frs
+  chain : Chain ctx t0 E t.low t.high t.memory cur t.regs s.stack frs
 
-theorem cursor_of_running {ctx : Ctx} {entry : String} {s : Alloc.State} {t : Asm.State}
-    (checked : checkAsm ctx.p ctx.asm ctx.hints = true) (rel : Running ctx entry s t) :
-    Nonempty (Cursor ctx entry s t) := by
+theorem cursor_of_running {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    {s : Alloc.State} {t : Asm.State}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true) (rel : Running ctx entry t0 E s t) :
+    Nonempty (Cursor ctx entry t0 E s t) := by
   obtain ⟨a, cur, frs, pos, hs, ht, outer, ⟨f, g, b, fa, name, block, pc, at_⟩, sp, sp16, fp, need,
     high, shape, regs, flags, outgoing, slots, chain⟩ := rel
   obtain ⟨h', g', ok⟩ := funOk_of_check ctx checked cur.index f fa.1
@@ -81,7 +84,8 @@ theorem cursor_of_running {ctx : Ctx} {entry : String} {s : Alloc.State} {t : As
   exact ⟨⟨a, cur, frs, pos, f, g', b, hs, ht, outer, ok, name, block, pc, at_,
     ⟨sp, sp16, fp, high, top, bottom, shape, regs, flags, outgoing, slots⟩, need, chain⟩⟩
 
-theorem running_intro {ctx : Ctx} {entry : String} {s : Alloc.State} {t : Asm.State}
+theorem running_intro {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    {s : Alloc.State} {t : Asm.State}
     (a : Activation) (cur : Frame) (frs : List Frame) (pos : Nat) (f : Alloc.Function)
     (g : Asm.Function) (b : Alloc.Block)
     (hs : s.control = .running a) (ht : t.control = .running cur.index pos)
@@ -89,7 +93,8 @@ theorem running_intro {ctx : Ctx} {entry : String} {s : Alloc.State} {t : Asm.St
     (name : f.name = a.function) (block : f.blocks.find? (·.id == a.block) = some b)
     (pc : a.pc ≤ b.insts.length) (at_ : At cur.hint f g.body b a.pc pos)
     (hl : Local cur a.storage t) (need : t.low + needOf ctx.p ctx.hints a.function ≤ cur.entry)
-    (chain : Chain ctx t.low t.high t.memory cur t.regs s.stack frs) : Running ctx entry s t :=
+    (chain : Chain ctx t0 E t.low t.high t.memory cur t.regs s.stack frs) :
+    Running ctx entry t0 E s t :=
   ⟨a, cur, frs, pos, hs, ht, outer, ⟨f, g, b, fa, name, block, pc, at_⟩, hl.sp, hl.sp16, hl.fp,
     need, hl.high, hl.shape, hl.regs, hl.flags, hl.outgoing, hl.slots, chain⟩
 
@@ -175,13 +180,14 @@ theorem path_positive {step : α → Option α} {n : Nat} {s t : α} (path : Pat
     (pos : 0 < n) : Relation.TransGen (Predecessor step) t s := path.positive pos
 
 /-- The chunk of a non-call instruction. -/
-theorem advance_body {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance_body {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     {s : Alloc.State} {t : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
-    (c : Cursor ctx entry s t) (hi : c.a.pc < c.b.insts.length)
+    (c : Cursor ctx entry t0 E s t) (hi : c.a.pc < c.b.insts.length)
     (notCall : ∀ sym args res, c.b.insts[c.a.pc] ≠ .bl sym args res) :
     ∃ s' t', Relation.TransGen (Predecessor (Alloc.step ctx.p)) s' s ∧
-      Relation.TransGen (Predecessor (Asm.step ctx.asm)) t' t ∧ Running ctx entry s' t' := by
+      Relation.TransGen (Predecessor (Asm.step ctx.asm)) t' t ∧ Running ctx entry t0 E s' t' := by
   obtain ⟨a, cur, frs, pos, f, g, b, hs, ht, outer, ok, name, block, pc, at_, hl, need, chain⟩ := c
   simp only at hi notCall
   have hf : ctx.p.functions.find? (·.name == a.function) = some f := by
@@ -208,9 +214,9 @@ theorem advance_body {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.
     obtain ⟨straight, nonempty⟩ := template_straight cur.hint _ tmpl htmpl notCall
     obtain ⟨path, ctrl⟩ := run_path ctx.asm cur.index g ok.at_.2.2 tmpl pos _ t t' ht hdrop straight hrun
     refine ⟨_, t', .single hstep, path_positive path nonempty, ?_⟩
-    have chain' : Chain ctx t'.low t'.high t'.memory cur t'.regs s.stack frs := by
+    have chain' : Chain ctx t0 E t'.low t'.high t'.memory cur t'.regs s.stack frs := by
       rw [hfp.low, hfp.high]
-      exact chain_congr ctx t.low t.high s.stack frs cur t.memory t'.memory t.regs t'.regs
+      exact chain_congr ctx t0 E t.low t.high s.stack frs cur t.memory t'.memory t.regs t'.regs
         hfp.above hfp.saves (fun r hr hn => hfp.regs r (.inr ⟨hr, hn⟩)) chain
     exact running_intro {a with pc := a.pc+1, storage := st'} cur frs (pos + tmpl.length) f g b
       rfl ctrl outer ok.at_ name block hi at' hl' (by rw [hfp.low]; exact need) chain'

@@ -30,6 +30,10 @@ The explicit hypotheses are:
 * `Safe`: each reachable allocated state steps or has an observation. The
   allocation stage proves this for its target program; the composition in
   `EvoIR.Asm.Baseline` discharges it.
+
+`checkAsm_abi`: under the same hypotheses, each terminal assembly state that
+returns a value obeys the ABI contract (`AbiContract`). The outermost frame of
+the relation carries the facts of the contract (`Origin`).
 -/
 set_option linter.constructorNameAsVariable false
 
@@ -40,11 +44,12 @@ open EvoIR.Asm.Check
 open Core.Transition (Reaches Predecessor Path Refines CheckpointSimulation)
 
 /-- The chunk of `brk`. -/
-theorem advance_brk {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance_brk {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     {s : Alloc.State} {t : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
-    (c : Cursor ctx entry s t) (hpc : c.a.pc = c.b.insts.length) (imm : Nat)
-    (hterm : c.b.term = .brk imm) : Advance ctx entry type s0 s t := by
+    (c : Cursor ctx entry t0 E s t) (hpc : c.a.pc = c.b.insts.length) (imm : Nat)
+    (hterm : c.b.term = .brk imm) : Advance ctx entry t0 E type s0 s t := by
   obtain ⟨a, cur, frs, pos, f, g, b, hs, ht, outer, ok, name, block, pc, at_, hl, need, chain⟩ := c
   simp only at hpc hterm
   have hf : ctx.p.functions.find? (·.name == a.function) = some f := by
@@ -67,17 +72,20 @@ theorem advance_brk {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
     · simp [Alloc.step, sf] at h
     · exact h
   refine .inl ⟨sf, tf, o, .next hstep (.refl _), .next hstep2 (.refl _),
-    by simp [Alloc.step, sf], halted_stuck ctx.asm tf _ rfl, ho, ?_⟩
-  simp only [Alloc.observe, sf] at ho
-  simp only [Asm.observe, tf]
-  exact ho
+    by simp [Alloc.step, sf], halted_stuck ctx.asm tf _ rfl, ho, ?_, ?_⟩
+  · simp only [Alloc.observe, sf] at ho
+    simp only [Asm.observe, tf]
+    exact ho
+  · intro bits halted
+    simp [tf] at halted
 
 /-- Every related pair advances. -/
-theorem advance {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     (rv : ResultView ctx.p entry type) {s : Alloc.State} {t : Asm.State}
-    (reach : Reaches (Alloc.step ctx.p) s0 s) (rel : Running ctx entry s t) :
-    Advance ctx entry type s0 s t := by
+    (reach : Reaches (Alloc.step ctx.p) s0 s) (rel : Running ctx entry t0 E s t) :
+    Advance ctx entry t0 E type s0 s t := by
   obtain ⟨c⟩ := cursor_of_running checked rel
   by_cases hi : c.a.pc < c.b.insts.length
   · by_cases call : ∃ sym args res, c.b.insts[c.a.pc] = .bl sym args res
@@ -228,7 +236,7 @@ theorem entry_running (ctx : Ctx) (checked : checkAsm ctx.p ctx.asm ctx.hints = 
     (entry : String) (args : List Machine.Value) (s0 : Alloc.State)
     (hs0 : Alloc.initial ctx.p entry args = .ok s0) (t0 : Asm.State) (E : Nat)
     (abi : AbiEntry ctx entry args t0 E) :
-    ∃ n t1, Path (Asm.step ctx.asm) n t0 t1 ∧ Running ctx entry s0 t1 := by
+    ∃ n t1, Path (Asm.step ctx.asm) n t0 t1 ∧ Running ctx entry t0 E s0 t1 := by
   obtain ⟨i, f, hf, fname, hc⟩ := abi.function
   obtain ⟨h, g, ok⟩ := funOk_of_check ctx checked i f hf
   have hfind : ctx.p.functions.find? (·.name == entry) = some f := by
@@ -304,12 +312,27 @@ theorem entry_running (ctx : Ctx) (checked : checkAsm ctx.p ctx.asm ctx.hints = 
         refine ⟨by simp only [t2]; rw [hhigh1]; exact bound, ?_⟩
         simp only [SlotRel]
         exact load64_congr _ _ _ (fun j _ => by simp only [t2]; exact hkeep _ (by omega))
-  have chain : Chain ctx t2.low t2.high t2.memory cur t2.regs [] [] := by
-    refine ⟨by rw [entry']; simp only [t2]; rw [hhigh1]; exact top, ?_⟩
-    rw [fp', show E - 16 + 8 = E - 8 by omega]
-    simp only [t2]
-    rw [hrec30]
-    exact abi.returnAddress
+  have chain : Chain ctx t0 E t2.low t2.high t2.memory cur t2.regs [] [] := by
+    refine ⟨by rw [entry']; simp only [t2]; rw [hhigh1]; exact top, ?_, entry', ?_, ?_, ?_, ?_⟩
+    · rw [fp', show E - 16 + 8 = E - 8 by omega]
+      simp only [t2]
+      rw [hrec30]
+      exact abi.returnAddress
+    · -- The prologue changed no byte from the entry stack pointer upward.
+      intro a ha
+      exact hkeep a ha
+    · rw [fp']; exact hrec29
+    · rw [fp', show E - 16 + 8 = E - 8 by omega]; exact hrec30
+    · -- The save slots hold the entry values of the registers that the body may change.
+      intro r hr
+      have r29 : r ≠ 29 := by intro e; rw [e] at hr; simp [isCalleeSaved] at hr
+      unfold restoreView
+      cases ho : lookupOffset cur.hint.saved r with
+      | none => simp only [t2]; rw [hregs1, update_other _ _ _ _ r29]
+      | some off =>
+        have := hsaves (r, off) (lookupOffset_mem _ _ _ ho)
+        simp only [t2, cur] at this ⊢
+        exact this
   exact running_intro ⟨f.name, 0, 0, entryStorage args, 1⟩ cur [] ((prologue h).length + 1) f g b0
     rfl rfl (by simp [outermost, fname]) ok.at_ rfl hfind0 (Nat.zero_le _) at0 hl
     (by rw [entry', fname]; simp only [t2]; rw [hlow1]; exact low) chain
@@ -325,10 +348,46 @@ theorem checkAsm_sound (p : Alloc.Program) (asm : File) (hints : List FrameHint)
   let ctx : Ctx := ⟨p, asm, hints⟩
   obtain ⟨n, t1, path, rel⟩ := entry_running ctx checked entry args s0 hs0 t0 E abi
   have sim : CheckpointSimulation (Alloc.step p) (Asm.step asm) (Alloc.observe type)
-      (Asm.observe type) (fun s t => Reaches (Alloc.step p) s0 s ∧ Running ctx entry s t) := by
+      (Asm.observe type)
+      (fun s t => Reaches (Alloc.step p) s0 s ∧ Running ctx entry t0 E s t) := by
     constructor
     intro s t ⟨reach, rel⟩
-    exact advance (ctx := ctx) checked safe rv reach rel
+    rcases advance (ctx := ctx) checked safe rv reach rel with
+      ⟨sf, tf, o, hs, ht, ss, ts, so, to, _⟩ | next
+    · exact .inl ⟨sf, tf, o, hs, ht, ss, ts, so, to⟩
+    · exact .inr next
   exact Refines.prepend (sim.sound ⟨.refl _, rel⟩) (.refl _) path.reaches
+
+/-- The ABI contract of `checkAsm`: from an ABI entry state, each state that
+returns a value to the environment has the stack pointer `E`, the entry values of
+`x29`, `x30` and `x19` to `x28`, and the entry memory from `E` upward. Each chunk
+of the simulation gives the contract for the state at which it stops. -/
+theorem checkAsm_abi (p : Alloc.Program) (asm : File) (hints : List FrameHint)
+    (checked : checkAsm p asm hints = true) (type : Core.Source.IntType) (entry : String)
+    (args : List Machine.Value) (s0 : Alloc.State) (hs0 : Alloc.initial p entry args = .ok s0)
+    (t0 : Asm.State) (E : Nat) (abi : AbiEntry ⟨p, asm, hints⟩ entry args t0 E)
+    (rv : ResultView p entry type) (safe : Safe p type s0) : ReturnsAbi asm t0 E := by
+  let ctx : Ctx := ⟨p, asm, hints⟩
+  obtain ⟨n, t1, path, rel⟩ := entry_running ctx checked entry args s0 hs0 t0 E abi
+  have key : ∀ (m : Nat) (s : Alloc.State) (t final : Asm.State),
+      Reaches (Alloc.step p) s0 s → Running ctx entry t0 E s t →
+      Path (Asm.step asm) m t final → Asm.step asm final = none →
+      ∀ bits, final.control = .halted (.ok bits) → AbiContract t0 E final := by
+    intro m
+    induction m using Nat.strongRecOn with
+    | ind m ih =>
+      intro s t final reach rel path stop bits halted
+      rcases advance (ctx := ctx) checked safe rv reach rel with
+        ⟨sf, tf, o, _, ht, _, ts, _, _, contract⟩ | ⟨s', t', _, tp, reach', rel'⟩
+      · have same : final = tf := path.reaches.terminal_unique ht stop ts
+        subst same
+        exact contract bits halted
+      · obtain ⟨k, positive, chunk⟩ := Core.Transition.positive_counted tp
+        obtain ⟨length, rest⟩ := chunk.before_terminal path stop
+        exact ih (m - k) (by omega) s' t' final reach' rel' rest stop bits halted
+  intro t bits reach halted
+  have stop : Asm.step asm t = none := halted_stuck asm t _ halted
+  obtain ⟨m, rest⟩ := (path.reaches.finish_from_prefix reach stop).counted
+  exact key m s0 t1 t (.refl _) rel rest stop bits halted
 
 end EvoIR.Asm.Proof

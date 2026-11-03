@@ -37,10 +37,12 @@ theorem step_branch (file : File) (t : Asm.State) (fn q : Nat) (g : Asm.Function
 
 /-- The data of the state is unchanged; the control moves to the code of
 block `bu`. -/
-theorem running_goto {ctx : Ctx} {entry : String} {s : Alloc.State} {t : Asm.State}
-    (c : Cursor ctx entry s t) (bu : Alloc.Block) (find : c.f.blocks.find? (·.id == bu.id) = some bu)
+theorem running_goto {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    {s : Alloc.State} {t : Asm.State}
+    (c : Cursor ctx entry t0 E s t) (bu : Alloc.Block)
+    (find : c.f.blocks.find? (·.id == bu.id) = some bu)
     (q : Nat) (at_ : At c.cur.hint c.f c.g.body bu 0 q) :
-    Running ctx entry {s with control := .running {c.a with block := bu.id, pc := 0}}
+    Running ctx entry t0 E {s with control := .running {c.a with block := bu.id, pc := 0}}
       {t with control := .running c.cur.index q} :=
   running_intro {c.a with block := bu.id, pc := 0} c.cur c.frs q c.f c.g bu rfl rfl c.outer c.ok.at_
     c.name find (Nat.zero_le _) at_ (c.local_.control _) c.need c.chain
@@ -273,20 +275,23 @@ open EvoIR.Asm.Check
 open Core.Transition (Reaches Predecessor Path)
 
 /-- The conclusion of one chunk: both machines stop with the same
-observation, or both make positive progress to related states. -/
-def Advance (ctx : Ctx) (entry : String) (type : Core.Source.IntType) (s0 : Alloc.State)
-    (s : Alloc.State) (t : Asm.State) : Prop :=
+observation, and a stop that returns a value obeys the ABI contract relative to
+the entry state `t0`; or both make positive progress to related states. -/
+def Advance (ctx : Ctx) (entry : String) (t0 : Asm.State) (E : Nat) (type : Core.Source.IntType)
+    (s0 : Alloc.State) (s : Alloc.State) (t : Asm.State) : Prop :=
   (∃ sf tf o, Reaches (Alloc.step ctx.p) s sf ∧ Reaches (Asm.step ctx.asm) t tf ∧
     Alloc.step ctx.p sf = none ∧ Asm.step ctx.asm tf = none ∧
-    Alloc.observe type sf = some o ∧ Asm.observe type tf = some o) ∨
+    Alloc.observe type sf = some o ∧ Asm.observe type tf = some o ∧
+    ∀ bits, tf.control = .halted (.ok bits) → AbiContract t0 E tf) ∨
   (∃ s' t', Relation.TransGen (Predecessor (Alloc.step ctx.p)) s' s ∧
     Relation.TransGen (Predecessor (Asm.step ctx.asm)) t' t ∧
-    (Reaches (Alloc.step ctx.p) s0 s' ∧ Running ctx entry s' t'))
+    (Reaches (Alloc.step ctx.p) s0 s' ∧ Running ctx entry t0 E s' t'))
 
-theorem advance_of_step {ctx : Ctx} {entry : String} {type : Core.Source.IntType}
+theorem advance_of_step {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    {type : Core.Source.IntType}
     {s0 s s' : Alloc.State} {t t' : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
     (hstep : Alloc.step ctx.p s = some s') {n : Nat} (path : Path (Asm.step ctx.asm) n t t')
-    (pos : 0 < n) (rel : Running ctx entry s' t') : Advance ctx entry type s0 s t :=
+    (pos : 0 < n) (rel : Running ctx entry t0 E s' t') : Advance ctx entry t0 E type s0 s t :=
   .inr ⟨s', t', .single hstep, path.positive pos, reach.trans (.next hstep (.refl _)), rel⟩
 
 theorem jump_inv {f : Alloc.Function} {a a' : Activation} {target : Nat}
@@ -334,13 +339,14 @@ theorem width_class (w : Machine.Width) : (Machine.Width.class w).width = some w
   cases w <;> rfl
 
 /-- The chunk of an unconditional or conditional branch. -/
-theorem advance_branch {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance_branch {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     {s : Alloc.State} {t : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
-    (c : Cursor ctx entry s t) (hpc : c.a.pc = c.b.insts.length)
+    (c : Cursor ctx entry t0 E s t) (hpc : c.a.pc = c.b.insts.length)
     (branch : (∃ k, c.b.term = .b k) ∨ (∃ fl cond tk un, c.b.term = .bCond fl cond tk un) ∨
       (∃ nz src tk un, c.b.term = .cb nz src tk un) ∨ (∃ nz src bit tk un, c.b.term = .tb nz src bit tk un)) :
-    Advance ctx entry type s0 s t := by
+    Advance ctx entry t0 E type s0 s t := by
   have hf : ctx.p.functions.find? (·.name == c.a.function) = some c.f := by
     rw [← c.name]; exact names_find ctx checked c.cur.index c.f c.ok.at_.1
   have hexec := execute_term_eq ctx.p s c.a c.f c.b hf c.block hpc
@@ -356,7 +362,7 @@ theorem advance_branch {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ct
       Alloc.execute ctx.p s c.a = .ok {s with control := .running {c.a with block := bt.id, pc := 0}} →
       (∃ n q', 0 < n ∧ Path (Asm.step ctx.asm) n t {t with control := .running c.cur.index q'} ∧
         At c.cur.hint c.f c.g.body bt 0 q') →
-      Advance ctx entry type s0 s t := by
+      Advance ctx entry t0 E type s0 s t := by
     intro bt hfind hok ⟨n, q', hn, path, at_⟩
     exact advance_of_step reach (by simp [Alloc.step, c.hs, hok]) path hn (running_goto c bt hfind q' at_)
   rcases branch with ⟨k, hterm⟩ | ⟨fl, cond, tk, un, hterm⟩ | ⟨nz, src, tk, un, hterm⟩ |
