@@ -10,6 +10,7 @@ mod riscv64_lane;
 use riscv64_lane as lane;
 
 const CALLEE: &str = r#"
+#include <stdarg.h>
 typedef _Float16 h;
 extern h h_back(h, h, h, h, h, h, h, h, h, h);
 h h_id(h x) { return x; }
@@ -35,6 +36,15 @@ h h_stack(double d0, double d1, double d2, double d3, double d4, double d5, doub
 h h_call(h (*f)(h, h), h a, h b) { return f(b, a); }
 h h_calls_back(h a, h b) { return h_back(b, a, a, b, a, b, a, b, a, b); }
 h h_chain(h a) { return h_id(h_add(a, h_id(a))); }
+unsigned h_va(int n, ...)
+{
+    va_list ap;
+    unsigned s = 0;
+    va_start(ap, n);
+    for (int i = 0; i < n; i++) s = s * 31 + ((unsigned)va_arg(ap, int) & 0xffff);
+    va_end(ap);
+    return s;
+}
 "#;
 
 const DRIVER: &str = r#"
@@ -54,6 +64,7 @@ extern h h_stack(double, double, double, double, double, double, double, double,
 extern h h_call(h (*)(h, h), h, h);
 extern h h_calls_back(h, h);
 extern h h_chain(h);
+extern unsigned h_va(int, ...);
 static h from_bits(unsigned b) { unsigned short s = (unsigned short)b; h x; memcpy(&x, &s, 2); return x; }
 static unsigned bits(h x) { unsigned short s; memcpy(&s, &x, 2); return s; }
 static unsigned fbits(float f) { unsigned u; memcpy(&u, &f, 4); return u; }
@@ -65,7 +76,7 @@ h h_back(h a, h b, h c, h d, h e, h f, h g, h q, h i, h j)
 static h sub(h a, h b) { return (h)((float)a - 3 * (float)b); }
 int main(void)
 {
-    enum { N = 13 };
+    enum { N = 14 };
     unsigned long long acc[N];
     for (int k = 0; k < N; k++) acc[k] = 14695981039346656037ULL;
     for (unsigned i = 0; i < 65536; i++) {
@@ -83,8 +94,9 @@ int main(void)
         acc[10] = mix(acc[10], bits(h_call(sub, x, y)));
         acc[11] = mix(acc[11], bits(h_calls_back(x, y)));
         acc[12] = mix(acc[12], bits(h_chain(x)));
+        acc[13] = mix(acc[13], h_va(3, x, y, z));
     }
-    const char *names[N] = { "id", "add", "tof", "fromf", "fromd", "mix", "many", "ints", "floats", "stack", "call", "back", "chain" };
+    const char *names[N] = { "id", "add", "tof", "fromf", "fromd", "mix", "many", "ints", "floats", "stack", "call", "back", "chain", "va" };
     for (int k = 0; k < N; k++) printf("%s %016llx\n", names[k], acc[k]);
     return 0;
 }
@@ -127,7 +139,7 @@ fn a_half_crosses_a_call_as_gcc_14_and_clang_19_pass_it() {
     script.push_str("exit $fail\n");
     lane::expect_success("RISC-V64", &lane::qemu(&directory, &script), &directory);
     let oracle = lane::printed(&directory, "pair.gcc0.gcc0.out");
-    assert_eq!(oracle.lines().count(), 13, "{oracle}");
+    assert_eq!(oracle.lines().count(), 14, "{oracle}");
     for driver in BUILDS {
         for callee in BUILDS {
             assert_eq!(
