@@ -11,7 +11,7 @@
     "crates/evocc-mir/src/emit.rs": 2390,
     "crates/evocc-mir/src/generic/allocation.rs": 1847,
     "crates/evocc-mir/src/interp.rs": 2319,
-    "crates/evocc-mir/src/lower.rs": 4434,
+    "crates/evocc-mir/src/lower.rs": 4189,
     "crates/evocc-mir/src/text_parse.rs": 1562,
     "crates/evocc-randgate/src/generate.rs": 2767,
     "crates/evocc-types/src/lib.rs": 2469,
