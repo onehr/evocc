@@ -478,7 +478,6 @@ fn a_double_complex_product_lowers_to_a_helper_call() {
 
 #[test]
 fn forms_outside_the_scope_are_refused_by_name() {
-    assert_refused(HALF, "E4009", "half-precision floating point");
     assert_refused(
         COMPLEX_QUAD_PRODUCT,
         "E4009",
@@ -497,7 +496,8 @@ fn forms_outside_the_scope_are_refused_by_name() {
 /// by their pieces and a variadic function are inside M3.
 #[test]
 fn floating_point_piece_records_and_varargs_are_admitted() {
-    for text in [FLOATING, BINARY128, LP64D_RECORD, VARIADIC] {
+    // A half at a boundary is inside since M6a.
+    for text in [FLOATING, BINARY128, LP64D_RECORD, VARIADIC, HALF] {
         assert!(lowers(text), "{text}");
         assert_eq!(
             outside_scope(text, &CodegenOptions::default()),

@@ -32,6 +32,10 @@ pub(crate) fn half_to_transport(
     insts: &mut Vec<MInst>,
     value: VReg,
 ) -> VReg {
+    // The RISC-V psABI keeps a half NaN-boxed in the register that carries it.
+    if crate::isa::riscv64::quad::in_general_registers() {
+        return crate::isa::riscv64::half::boxed(lowerer, insts, value);
+    }
     let transport = lowerer.fresh(RegClass::Simd32);
     insts.push(MInst::Floating {
         strict: false,

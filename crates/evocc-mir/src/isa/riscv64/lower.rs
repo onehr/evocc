@@ -251,6 +251,24 @@ impl Entry {
         lowerer.destination = Some((shape, slot));
     }
 
+    /// A half arrives NaN-boxed in the next floating-point register, or in an
+    /// integer position once those are used; the function reads its 16 bits.
+    fn half(&mut self, lowerer: &mut Lowerer, arg: &evocc_evoir::BlockArg) {
+        if self.positions.take_float() {
+            let transport = lowerer.fresh(RegClass::Simd32);
+            self.args.push(transport);
+            let half = half_from_transport(lowerer, &mut self.prologue, transport);
+            lowerer.bind(&arg.value, half);
+        } else {
+            let wide = lowerer.fresh(RegClass::Gpr64);
+            let half = lowerer.fresh(RegClass::Gpr32);
+            self.args.push(wide);
+            self.positions.take(1);
+            self.prologue.push(MInst::Mov { dst: half, src: wide });
+            lowerer.bind(&arg.value, half);
+        }
+    }
+
     fn scalar(
         &mut self,
         lowerer: &mut Lowerer,
@@ -268,6 +286,10 @@ impl Entry {
             lowerer.bind_pair(&arg.value, low, high);
             self.args.extend([low, high]);
             self.positions.take(2);
+            return Ok(());
+        }
+        if entry && evocc_evoir::is_half_type(&arg.value.ty) {
+            self.half(lowerer, arg);
             return Ok(());
         }
         let class = class_of(&arg.value.ty).map_err(|(code, _)| code.to_owned())?;
@@ -665,6 +687,23 @@ fn pass_arguments(
                     continue;
                 }
                 let reg = lowerer.reg(value)?;
+                if evocc_evoir::is_half_type(&value.ty) {
+                    // A half takes the next floating-point register, NaN-boxed.
+                    // Without one, or in an anonymous position, its 16 bits take
+                    // an integer position: sign-extended for an anonymous half
+                    // and zero-extended for a named one, as GCC 14 does.
+                    if !anonymous && positions.take_float() {
+                        registers.push(half_to_transport(lowerer, insts, reg));
+                    } else {
+                        registers.push(if anonymous {
+                            lowerer.sign_extend(insts, reg, 16, Width::X)
+                        } else {
+                            lowerer.zero_extend(insts, reg, 16, Width::X)
+                        });
+                        positions.take(1);
+                    }
+                    continue;
+                }
                 if reg.class.is_simd() {
                     if !anonymous && positions.take_float() {
                         registers.push(reg);
@@ -705,6 +744,13 @@ fn receive_results(
             let (low, high) = lowerer.fresh_pair();
             lowerer.bind_pair(value, low, high);
             outputs.extend([low, high]);
+            continue;
+        }
+        if evocc_evoir::is_half_type(&value.ty) {
+            let transport = lowerer.fresh(RegClass::Simd32);
+            outputs.push(transport);
+            let half = half_from_transport(lowerer, &mut after, transport);
+            lowerer.bind(value, half);
             continue;
         }
         let class = class_of(&value.ty).map_err(|(code, _)| code.to_owned())?;
@@ -780,10 +826,6 @@ fn complex_quad(operation: &evocc_evoir::FloatingInst) -> bool {
         && evocc_evoir::floating_kind(&operation.result.ty) == Some(evocc_types::FloatKind::F128)
 }
 
-const HALF: Form = Form(
-    "half-precision floating point in a parameter, a result or a call",
-    "the RISC-V psABI passes a half NaN-boxed in a floating-point register; a half in memory, a conversion and a block value are inside",
-);
 const BFLOAT: Form = Form(
     "bfloat16 floating point",
     "GCC 14 has no bfloat16 type without Zfbfmin",
@@ -817,7 +859,7 @@ fn result_registers<'a>(types: impl IntoIterator<Item = &'a EvoIRType>) -> (usiz
     types.into_iter().filter(|ty| is_register_type(ty)).fold(
         (0, 0, 0),
         |(values, general, floats), ty| {
-            if class_of(ty).is_ok_and(|class| class.is_simd()) {
+            if evocc_evoir::is_half_type(ty) || class_of(ty).is_ok_and(|class| class.is_simd()) {
                 (values + 1, general, floats + 1)
             } else {
                 (values + 1, general + 1 + usize::from(is_pair(ty)), floats)
@@ -895,15 +937,6 @@ impl Scan<'_> {
         }
     }
 
-    /// A value that crosses a function boundary: a half would travel in a
-    /// floating-point register.
-    fn boundary(&mut self, block: u32, index: usize, ty: &EvoIRType) {
-        if evocc_evoir::floating_kind(ty) == Some(evocc_types::FloatKind::F16) {
-            self.refuse(E4009, block, index, HALF);
-        }
-        self.types(block, index, ty);
-    }
-
     fn types(&mut self, block: u32, index: usize, ty: &EvoIRType) {
         if evocc_evoir::floating_kind(ty) == Some(evocc_types::FloatKind::BF16) {
             self.refuse(E4009, block, index, BFLOAT);
@@ -942,7 +975,7 @@ impl Scan<'_> {
             .map(|param| &param.ty)
             .chain(&function.ret_tys)
         {
-            self.boundary(entry, 0, ty);
+            self.types(entry, 0, ty);
         }
         for block in &function.blocks {
             for arg in &block.args {
@@ -956,16 +989,8 @@ impl Scan<'_> {
     }
 
     fn inst(&mut self, module: &Module, block: u32, index: usize, inst: &Inst) {
-        let call = matches!(
-            inst,
-            Inst::Call { .. } | Inst::IndirectCall { .. } | Inst::VaAccess(_)
-        );
         for value in inst_results(inst).into_iter().chain(inst_uses(inst)) {
-            if call {
-                self.boundary(block, index, &value.ty);
-            } else {
-                self.types(block, index, &value.ty);
-            }
+            self.types(block, index, &value.ty);
         }
         let form = match inst {
             Inst::Floating(operation) if complex_quad(operation) => COMPLEX,

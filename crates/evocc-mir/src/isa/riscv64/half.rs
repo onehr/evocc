@@ -14,7 +14,7 @@ use crate::lower::*;
 
 /// The half in `bits`, as the NaN-boxed floating-point register that a helper
 /// takes.
-fn boxed(l: &mut Lowerer, out: &mut Vec<MInst>, bits: VReg) -> VReg {
+pub(crate) fn boxed(l: &mut Lowerer, out: &mut Vec<MInst>, bits: VReg) -> VReg {
     let low = l.zero_extend(out, bits, 16, Width::W);
     let ones = l.fresh(RegClass::Gpr32);
     out.push(MInst::MovImm {

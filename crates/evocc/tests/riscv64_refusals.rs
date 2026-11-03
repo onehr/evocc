@@ -67,11 +67,6 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "a floating-point or vector register in Asm",
         ),
         (
-            "_Float16 identity(_Float16 x) { return x; }",
-            "E4009",
-            "half-precision floating point in a parameter, a result or a call",
-        ),
-        (
             "char byte(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }",
             "E4009",
             "atomic read-modify-write of fewer than four bytes",
