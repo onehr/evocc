@@ -125,6 +125,19 @@ pub fn run(
     levels: &[&'static str],
     source_for: &dyn Fn(Target) -> String,
 ) -> Vec<Outcome> {
+    run_with(label, targets, levels, source_for, &|_| None)
+}
+
+/// As [`run`], with the printed text that the oracle would give for a target
+/// whose oracle compiler refuses the program (`fixed` returns it, ending in a
+/// newline).
+pub fn run_with(
+    label: &str,
+    targets: &[Target],
+    levels: &[&'static str],
+    source_for: &dyn Fn(Target) -> String,
+    fixed: &dyn Fn(Target) -> Option<String>,
+) -> Vec<Outcome> {
     let directory = directory(label);
     let mut outcomes = Vec::new();
     for &target in targets {
@@ -146,7 +159,8 @@ pub fn run(
             outcomes.push(Outcome {
                 target,
                 level,
-                oracle: read(&work, "oracle.out"),
+                oracle: fixed(target)
+                    .map_or_else(|| read(&work, "oracle.out"), |text| format!("{text}rc=0\n")),
                 evocc: read(&work, &format!("evo{index}.out")),
             });
         }
