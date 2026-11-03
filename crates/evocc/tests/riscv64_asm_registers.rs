@@ -264,3 +264,33 @@ fn a_register_outside_the_subset_is_refused_with_a_code_and_a_reason() {
         assert!(stderr.contains(reason), "{source}: expected the reason {reason:?}, got {stderr}");
     }
 }
+
+/// A file-scope register variable is an implicit `asm` that reads and writes
+/// its register with `mv` (EvoIR 10.1.18). The base wrote the `mov` of AArch64
+/// for it, which no RISC-V64 assembler takes. The text assembles with GNU as
+/// and with the LLVM assembler; a register that EvoCC keeps for itself, a
+/// floating-point register and an unknown name are refused.
+#[test]
+fn a_file_scope_register_variable_reads_and_writes_its_register() {
+    let directory = lane::directory("asm-global");
+    let source = "register long g __asm__(\"s11\");\nlong get(void) { return g; }\nvoid set(long x) { g = x; }\n";
+    let mut script = String::from(lane::TOOLS);
+    for level in ["-O0", "-O2"] {
+        lane::compile(&directory, &format!("global{level}"), &[level], source);
+        let text = lane::printed(&directory, &format!("global{level}.s"));
+        let moves: Vec<&str> = text.lines().map(str::trim).filter(|line| line.starts_with("mv ")).collect();
+        assert!(moves.iter().any(|line| line.ends_with(", s11")), "{level}: no read of s11 in {text}");
+        assert!(moves.iter().any(|line| line.starts_with("mv s11, ")), "{level}: no write of s11 in {text}");
+        assert!(!text.contains("mov "), "{level}: {text}");
+        script.push_str(&format!("$AS global{level}.s -o global{level}.o\n$CLANG -c global{level}.s -o global{level}.llvm.o\n"));
+    }
+    lane::expect_success("RISC-V64", &lane::qemu(&directory, &script), &directory);
+    for (name, reason) in [("t0", "t0"), ("sp", "sp"), ("fa0", "fa0"), ("bogus", "bogus")] {
+        let source = format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
+        let output = lane::evocc(&[lane::TARGET, "--emit=asm", "/dev/stdin"], &source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {stderr}");
+        assert!(stderr.contains("error[E3021]") && stderr.contains(reason), "{name}: {stderr}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

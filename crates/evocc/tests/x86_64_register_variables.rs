@@ -198,3 +198,33 @@ fn a_register_variable_outside_the_subset_is_refused_with_a_code_and_a_reason() 
         assert!(stderr.contains(reason), "{source}: expected the reason {reason:?}, got {stderr}");
     }
 }
+
+/// A file-scope register variable is an implicit `asm` that reads and writes
+/// its register with `movq` (EvoIR 10.1.18), at the width of a `long` and of
+/// an `int`. The base wrote the `mov` of AArch64 for it, which no assembler of
+/// x86-64 takes. A register that allocation never assigns and a vector
+/// register are refused.
+#[test]
+fn a_file_scope_register_variable_reads_and_writes_its_register() {
+    let directory = directory("register-global");
+    let source = "register long g __asm__(\"r12\");\nregister int h __asm__(\"ebx\");\n\
+                  long get(void) { return g; }\nvoid set(long x) { g = x; }\n\
+                  int geth(void) { return h; }\nvoid seth(int x) { h = x; }\n";
+    for level in ["-O0", "-O2"] {
+        // compile() assembles the text with the LLVM assembler.
+        compile(&directory, &format!("global{level}"), &[level], source);
+        let text = printed(&directory, &format!("global{level}.s"));
+        for wanted in ["movq %r12, %", ", %r12", "movq %rbx, %", ", %rbx"] {
+            assert!(text.contains(wanted), "{level}: {wanted:?} missing in {text}");
+        }
+        assert!(!text.contains("mov %") && !text.contains(", r12"), "{level}: {text}");
+    }
+    for name in ["rsp", "r10", "xmm1", "bogus"] {
+        let source = format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
+        let output = evocc(&[TARGET, "--emit=asm", "/dev/stdin"], &source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {stderr}");
+        assert!(stderr.contains("error[E3021]") && stderr.contains(name), "{name}: {stderr}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
