@@ -21,9 +21,9 @@ const ABI: &str = include_str!("../../../targets/riscv64/abi-linux");
 const EXPANSIONS: &str = include_str!("../../../targets/riscv64/expansions");
 const ENCODINGS: &str = include_str!("../../../targets/riscv64/encodings");
 
-/// The forms M1 expands: the b cells of design Section 4.8, and the integer
-/// `Load` and `Store` that the M1 scope adds.
-const B_INSTRUCTIONS: [&str; 28] = [
+/// The forms M1 expands: the b cells of design Section 4.8, the integer
+/// `Load` and `Store` that the M1 scope adds, and the `vec.extract` of M6b.
+const B_INSTRUCTIONS: [&str; 29] = [
     "Mov",
     "MovImm",
     "Load",
@@ -52,6 +52,7 @@ const B_INSTRUCTIONS: [&str; 28] = [
     "IncomingArg",
     "OutgoingArg",
     "FrameSlot",
+    "Vector",
 ];
 const B_TERMINATORS: [&str; 6] = ["B", "BCond", "Cb", "Tb", "Ret", "Brk"];
 
@@ -575,14 +576,14 @@ fn m3_admits_exactly_the_forms_of_its_scope() {
         let stack = ["ArgPlacement", "IncomingAddress", "OutgoingCopy"];
         forms.iter().copied().chain(stack).collect()
     };
-    assert_eq!(outside, with_x86_64(&["Aes", "AsmGoto", "Vector"]));
+    assert_eq!(outside, with_x86_64(&["Aes", "AsmGoto"]));
     // What is not yet implemented stays refused by name.
     let refused: BTreeSet<&str> = expansions::INST_EXPANSIONS
         .iter()
         .filter(|row| row.admission == Admission::Refused)
         .map(|row| row.family)
         .collect();
-    assert_eq!(refused, with_x86_64(&["Aes", "IndirectResult", "Vector"]));
+    assert_eq!(refused, with_x86_64(&["Aes", "IndirectResult"]));
     assert_eq!((expansions::MARCH, expansions::MABI), ("rv64gc", "lp64d"));
     assert_eq!(expansions::EMITTED_EXTENSIONS, ["i", "m", "a", "f", "d"]);
 }

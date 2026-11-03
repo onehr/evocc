@@ -116,6 +116,7 @@ pub(super) fn emit_inst(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &
         | MInst::Cset { .. }
         | MInst::Csel { .. } => super::flags::emit_flags(body, inst, regs),
         MInst::Floating { .. } => super::floating::emit(body, inst, regs),
+        MInst::Vector { .. } => super::vector::emit(body, inst, regs),
         // The environment check stands in front of the first instruction
         // that needs it (`floating::guard`).
         MInst::FpEnvCheck { .. } => {}

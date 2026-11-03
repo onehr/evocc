@@ -1,13 +1,13 @@
 version expansions.v1
 target riscv64
-sha256 36bc42f19ccfaec5e662f1193d12a9f5d0842c4cadd7686ee1b5c475f1901b0b
+sha256 7d236c4f7f8446704429dd8603d586963a1fdae5014a4c9e8bc59a765bac91b6
 march rv64gc
 mabi lp64d
 emit i,m,a,f,d
 inst Floating exits=d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK,SIMD_SCRATCH_UNIT flags=none
 inst Aes exits=outside admit=none scratch=- flags=none
 inst AtomicRmw exits=c admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
-inst Vector exits=outside admit=none scratch=- flags=none
+inst Vector exits=b admit=general scratch=SCRATCH_UNIT flags=none
 inst Atomic exits=c admit=general scratch=- flags=none
 inst Mov exits=b,d admit=floating scratch=- flags=none
 inst MovImm exits=b,d admit=floating scratch=- flags=none

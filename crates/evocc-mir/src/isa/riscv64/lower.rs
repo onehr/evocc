@@ -859,7 +859,7 @@ const FLOATING_RECORDS: Form = Form(
     "RISC-V64 marks them by lp64d pieces, not by hfa or hva",
 );
 const MODULE_ASSEMBLY: Form = Form("file-scope assembly", "not implemented");
-const VECTORS: Form = Form("vectors", "outside R07");
+const AES: Form = Form("vector registers", "outside R07");
 const PATCHABLE: Form = Form("a patchable function entry", "");
 const SECTIONS: Form = Form("an explicit section", "");
 const ALIASES: Form = Form("symbol aliases", "");
@@ -961,9 +961,6 @@ impl Scan<'_> {
         if evocc_evoir::floating_kind(ty) == Some(evocc_types::FloatKind::BF16) {
             self.refuse(E4009, block, index, BFLOAT);
         }
-        if matches!(ty, EvoIRType::Vec(..)) {
-            self.refuse(E4002, block, index, VECTORS);
-        }
     }
 
     fn function(&mut self, module: &Module, function: &Function) {
@@ -1014,7 +1011,12 @@ impl Scan<'_> {
         }
         let form = match inst {
             Inst::Floating(_) | Inst::StrictFloating(_) => return,
-            Inst::Vector(_) => return self.refuse(E4002, block, index, VECTORS),
+            // A vector is its bits in general registers; only the AES forms of
+            // Arm need a vector register.
+            Inst::Vector(vector) if matches!(vector.op, evocc_evoir::VectorOp::Aes(_)) => {
+                return self.refuse(E4002, block, index, AES)
+            }
+            Inst::Vector(_) => return,
             // An `asm goto` has no expansion: its edges need the allocator.
             Inst::AsmGoto { .. } => Form("asm goto", "outside R07"),
             Inst::Call {

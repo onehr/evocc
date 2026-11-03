@@ -42,11 +42,6 @@ fn assert_refused(options: &[&str], source: &str, code: &str, subject: &str) {
 fn source_forms_outside_the_scope_are_refused_by_name() {
     let cases = [
         (
-            "typedef int v4 __attribute__((vector_size(16)));\nv4 add(v4 a, v4 b) { return a + b; }",
-            "E4002",
-            "vectors",
-        ),
-        (
             "char byte(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }",
             "E4009",
             "atomic read-modify-write of fewer than four bytes",

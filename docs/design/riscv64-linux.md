@@ -544,7 +544,8 @@ cell is an explicit refusal, never a dropped operation.
 | `Atomic` | Aligned scalar access plus the required ordering sequence. Unsupported width/alignment refuses. | c |
 | `AtomicRmw` | AMO or reviewed LR/SC/helper plan; subword preservation and compare-exchange failures tested. | c |
 | `Asm` | Operand-free barriers in c; reviewed application subset in e; otherwise refuse. | c/e |
-| `Aes`, `Vector` | Refuse. No RVV, vector register class or Arm AES emulation in this slice. | outside |
+| `Aes` | Refuse. No RVV, vector register class or Arm AES emulation. | outside |
+| `Vector` | `vec.extract` only: a check of the index that leaves `3011` in `t0` for `ebreak`, then `srl` by the lane offset and a mask. Lowering joins the lanes of a pack with `sll` and `or` (M6b). | b |
 | `MTerm::Indirect` | `jalr zero` to a validated local target; preserve the complete edge bindings. | c |
 | `MTerm::B` | Range-safe direct or `auipc/jalr zero` transfer. | b |
 | `MTerm::BCond` | Fused comparison or software condition; inverse local branch plus long transfer. | b |
@@ -932,6 +933,24 @@ Clang 19 passes a record of a float, a zero-width bit-field and a second
 float in integer registers, and GCC 14 in floating-point registers. EvoCC
 follows GCC 14, because the psABI ignores a zero-length bit-field while it
 flattens a record.
+
+### R07h: GNU vectors and the last forms (M6b)
+
+A GNU vector is its bits in general registers: 1, 2 or 4 bytes in a `gpr32`, 8
+bytes in a `gpr64` and 16 bytes in two. Its call convention is that of an
+integer of the same size, and a vector of 16 bytes follows the rule of a
+`bits<128>`: two positions without even rounding when named, an even pair when
+anonymous. A vector of 32 bytes or more is a record that travels by reference.
+The lanes of a pack join with `sll` and `or`. `vec.extract` is the form `Vector`:
+a check of the index that leaves `3011` in `t0` for `ebreak`, then `srl` by the
+lane offset and a mask; a vector of 16 bytes first picks the word of the lane. An
+operation on a lane is the scalar code (`vector_forms.rs`, `vector_abi.rs`).
+
+The `f` constraint of an `asm` operand takes a `float` or a `double` in a
+floating-point register, and a register variable can name `fa0` to `fa7`, `ft0`
+to `ft9` or `fs0` to `fs11` (`riscv64_asm_float.rs`). A record with a `_Float16`
+member and at most two scalars travels like a record of floats: the half is
+NaN-boxed in `fa0` or `fa1` (`riscv64_half_records.rs`).
 
 ### Totals and work split
 

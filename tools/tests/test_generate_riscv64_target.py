@@ -39,7 +39,7 @@ M1_INSTRUCTIONS = {
     "Mov", "MovImm", "Load", "Store", "Binary", "BinaryImm", "FlagBinary", "WideMultiply",
     "Msub", "Madd", "CarryBinary", "AddCarryFlags", "SubCarryFlags", "TstImm", "Unary",
     "Extend", "Bfx", "Cmp", "CmpImm", "Cset", "Csel", "Bl", "Blr", "SpillStore",
-    "SpillReload", "IncomingArg", "OutgoingArg", "FrameSlot",
+    "SpillReload", "IncomingArg", "OutgoingArg", "FrameSlot", "Vector",
 }
 M1_TERMINATORS = {"B", "BCond", "Cb", "Tb", "Ret", "Brk"}
 # The c cells that M2 adds for integer code; Asm only as barriers.
@@ -200,7 +200,7 @@ class ExpansionTest(unittest.TestCase):
         # The last three are the x86-64 forms that place a record on the stack.
         self.assertEqual(
             outside,
-            {"Aes", "Vector", "AsmGoto", "IncomingAddress", "OutgoingCopy", "ArgPlacement"},
+            {"Aes", "AsmGoto", "IncomingAddress", "OutgoingCopy", "ArgPlacement"},
         )
 
     def test_scratch_never_names_the_cycle_or_flags_register(self):
