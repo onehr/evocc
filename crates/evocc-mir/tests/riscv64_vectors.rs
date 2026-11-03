@@ -91,3 +91,23 @@ fn the_second_half_of_a_sixteen_byte_vector_is_picked_by_the_index() {
     assert!(text.contains("ebreak"), "{text}");
     assert!(text.matches("srl t0").count() == 1, "{text}");
 }
+
+/// GCC 14 and Clang 19 pass a vector of one `float` lane differently, so a
+/// parameter or a result of it is E4002 on every Linux target. The message
+/// names the vector, not the ABI of another target.
+#[test]
+fn a_four_byte_floating_vector_is_refused_at_the_call_boundary() {
+    let ty = "vec<1, f32>";
+    let source = module(&[ty], "    ret %v0\n", ty, false);
+    let refusals = lower_module_for(RISCV64, &source, &|_| false).unwrap_err();
+    assert!(!refusals.is_empty());
+    for refusal in &refusals {
+        assert_eq!(refusal.code, "E4002", "{}", refusal.message());
+        assert!(
+            refusal.detail.contains("4-byte floating vector"),
+            "{}",
+            refusal.message()
+        );
+        assert!(!refusal.detail.contains("AAPCS64"), "{}", refusal.message());
+    }
+}
