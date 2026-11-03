@@ -33,6 +33,9 @@ fn index(table: &[&str], name: &str) -> Option<u8> {
         .and_then(|at| u8::try_from(at).ok())
 }
 
+/// The number of `rsp`, which no clobber names, as `sp` of AArch64 is none.
+const STACK_POINTER: u8 = 4;
+
 /// The register of a name in any width, including the high byte `ah`.
 pub(super) fn register(name: &str) -> Option<u8> {
     [&GPR64, &GPR32, &GPR16, &GPR8]
@@ -46,6 +49,7 @@ pub(super) fn register(name: &str) -> Option<u8> {
                 .filter(|number| *number < SIMD_COUNT)
                 .map(|number| SIMD_BASE + number)
         })
+        .filter(|number| *number != STACK_POINTER)
 }
 
 /// The register that an operand binds by name: a 64-bit register that

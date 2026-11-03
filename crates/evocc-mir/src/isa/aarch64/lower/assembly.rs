@@ -111,16 +111,12 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
                     "an assembly clobber '{clobber}' of the frame register"
                 ));
             }
-            // The same holds for `rbp`, and `rsp` is the stack register.
+            // The same holds for `rbp`. EvoIR names no clobber of `rsp`.
             AsmClobber::Register(number)
-                if x86
-                    && matches!(
-                        number,
-                        crate::isa::x86_64::regfile::FRAME_POINTER | STACK_POINTER_NUMBER
-                    ) =>
+                if x86 && number == crate::isa::x86_64::regfile::FRAME_POINTER =>
             {
                 return Err(format!(
-                    "an assembly clobber '{clobber}' of the frame register or the stack register"
+                    "an assembly clobber '{clobber}' of the frame register"
                 ));
             }
             _ => {}
@@ -128,9 +124,6 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
     }
     Ok(())
 }
-
-/// The number of `rsp` in the register file of x86-64.
-const STACK_POINTER_NUMBER: u8 = 4;
 
 /// One clobber name, read in the vocabulary of the target.
 pub(crate) fn clobber_of(isa: Isa, name: &str) -> Result<AsmClobber, String> {

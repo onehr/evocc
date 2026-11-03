@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.12.0** | **Pinned ground truth**
+**Revision 3.12.1** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1522,8 +1522,8 @@ other letter or modifier are `E3021` with the letter named. A binding to `rsp`, 
 `r11`, `xmm14` or `xmm15` is `E3021`: allocation never assigns them.
 
 A clobber names a register in any width (`rax`, `eax`, `ax`, `al`, `ah`, `r8d`, `xmm3`) and
-stands for the whole register. A clobber of `rbp` or `rsp` is `E4009` in EvoMIR. `asm goto` is
-`E4009` on x86-64.
+stands for the whole register. A clobber of `rbp` is `E4009` in EvoMIR, as a clobber of `x29` is. No
+clobber names `rsp`: it is `E3021`, as `sp` is on AArch64. `asm goto` is `E4009` on x86-64.
 
 The source modifiers are `b`, `h`, `w`, `k` and `q` (the register at 8 bits, the high byte of
 `a`, `b`, `c` or `d`, 16, 32 and 64 bits) and `c`. EvoMIR keeps only the class `gpr32` or `gpr64`
@@ -9229,6 +9229,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.12.1, 2026-11-03.** No clobber names the stack pointer on x86-64: `rsp`, `esp`, `sp` and `spl` are `E3021` (3.11), as `sp` is on AArch64. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.12.0, 2026-11-03.** Inline assembly with operands on x86-64 (3.11): the constraint letters of GCC, the register names of x86-64 in bindings and clobbers, and the width letters `B H W K Q` of a template. A thread object on x86-64 Linux takes the model of GCC 14 when the source names none (10.1.9). No registry, row of the Section 6.3 table or proved Core domain changes.
 
