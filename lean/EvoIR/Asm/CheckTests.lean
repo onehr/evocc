@@ -123,6 +123,65 @@ def run : IO Unit := do
   expect "32-bit count of a 64-bit shift refused" (count .x .x .x .w) false
   expect "64-bit shifted value of a 32-bit shift refused" (count .w .w .x .w) false
   expect "64-bit destination of a 32-bit shift refused" (count .w .x .w .w) false
+  -- The ABI contract of a returning function (`Asm.Proof.AbiContract`): `sp`, `x29`, `x30`,
+  -- `x19` to `x28` and the memory from the entry stack pointer upward keep their entry values.
+  -- Each test breaks one clause of `wide` (frame of 144 bytes, so the entry `sp` is `sp + 160`).
+  let epilogueSp : Line := .inst (.addSp 144)
+  let restoreRecord : Line := .inst (.ldpPost 29 30 16)
+  let returnLine : Line := .inst .ret
+  let writeLine (n : Nat) : Line := .inst (.mov .x (.r n) (.r 0))
+  expect "contract: x19 written and not restored refused"
+    (Check.checkAsm p (editLines file "wide" (ldr .x 19 .sp 56) [writeLine 19]) hints) false
+  expect "contract: x19 written after its restore refused"
+    (Check.checkAsm p (editLines file "wide" (ldr .x 19 .sp 56) [ldr .x 19 .sp 56, writeLine 19])
+      hints) false
+  expect "contract: x28 saved from x27 refused"
+    (Check.checkAsm p (editLines file "wide" (str .x 28 .sp 128) [str .x 27 .sp 128]) hints) false
+  expect "contract: return with sp 16 bytes low refused"
+    (Check.checkAsm p (editLines file "wide" epilogueSp [.inst (.addSp 128)]) hints) false
+  expect "contract: return with sp 16 bytes high refused"
+    (Check.checkAsm p (editLines file "wide" epilogueSp [.inst (.addSp 160)]) hints) false
+  expect "contract: return without releasing the frame refused"
+    (Check.checkAsm p (editLines file "wide" epilogueSp []) hints) false
+  expect "contract: x29 written after its restore refused"
+    (Check.checkAsm p (editLines file "wide" restoreRecord [restoreRecord, writeLine 29]) hints)
+    false
+  expect "contract: x29 and x30 restored from exchanged slots refused"
+    (Check.checkAsm p (editLines file "wide" restoreRecord [.inst (.ldpPost 30 29 16)]) hints) false
+  expect "contract: store to the caller's first byte refused"
+    (Check.checkAsm p
+      (editLines file "wide" (str .x 28 .sp 128) [str .x 28 .sp 128, str .x 0 .sp 160]) hints) false
+  expect "contract: store to the last byte of the frame record refused"
+    (Check.checkAsm p
+      (editLines file "wide" (str .x 28 .sp 128) [str .x 28 .sp 128, str .x 0 .sp 152]) hints) false
+  expect "contract: x30 written before ret refused"
+    (Check.checkAsm p
+      (editLines file "wide" returnLine [.inst (.mov .x (.r 30) (.r 1)), returnLine]) hints) false
+  expect "contract: ret without the restore of x30 refused"
+    (Check.checkAsm p (editLines file "wide" restoreRecord []) hints) false
+  -- The same breaks with a frame hint that agrees with the text: only the frame check can refuse.
+  -- A spill slot at the entry stack pointer: the first byte of the caller's memory.
+  let callerFile := editLines (editLines file "wide" (str .x 28 .sp 48) [str .x 28 .sp 160])
+    "wide" (ldr .x 1 .sp 48) [ldr .x 1 .sp 160]
+  let callerHints := editHint file hints "wide" fun h =>
+    {h with spills := h.spills.map (fun (k, o) => if o = 48 then (k, 160) else (k, o))}
+  expect "contract: spill slot at the entry sp refused"
+    (Check.checkAsm p callerFile callerHints) false
+  expect "contract: spill slot at the entry sp: template matches, frame check refuses"
+    (parts p callerFile callerHints "wide" == (true, false)) true
+  -- The save slot of x19 on the saved x30 of the frame record.
+  let recordFile := editLines (editLines file "wide" (str .x 19 .sp 56) [str .x 19 .sp 152])
+    "wide" (ldr .x 19 .sp 56) [ldr .x 19 .sp 152]
+  let recordHints := editHint file hints "wide" fun h =>
+    {h with saved := h.saved.map (fun (r, o) => if r = 19 then (r, 152) else (r, o))}
+  expect "contract: save slot on the frame record refused"
+    (Check.checkAsm p recordFile recordHints) false
+  expect "contract: save slot on the frame record: template matches, frame check refuses"
+    (parts p recordFile recordHints "wide" == (true, false)) true
+  -- A frame hint that is smaller than the stores of the text: the body writes above the frame.
+  let smallHints := editHint file hints "wide" fun h => {h with size := 128}
+  expect "contract: frame hint smaller than the text refused"
+    (Check.checkAsm p file smallHints) false
   let (q, privateFile, privateHints, privateText) ← load "machine-private"
   expect "machine-private prints the actual text" (printMatches privateFile privateText) true
   -- Private frame objects are outside the proved forms: the checker refuses them.
