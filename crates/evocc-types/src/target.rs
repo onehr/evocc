@@ -375,8 +375,11 @@ impl TargetDataLayout {
             // A designator query carries its declaration's alignment on the
             // query type, while the canonical function type remains unaligned.
             TypeKind::Function { .. } => {
+                // GCC 14 gives FUNCTION_BOUNDARY / 8. RV64GC has the C
+                // extension, so a function there is 2-byte aligned.
                 let minimum = match self.isa() {
-                    Isa::Aarch64 | Isa::Riscv64 => 4,
+                    Isa::Aarch64 => 4,
+                    Isa::Riscv64 => 2,
                     Isa::X86_64 => 1,
                 };
                 Ok(canonical.qualifiers.aligned.unwrap_or(minimum).max(minimum))
