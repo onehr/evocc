@@ -411,8 +411,49 @@ impl TargetDataLayout {
     /// `__alignof__` gives 32.
     pub fn c11_alignof_type(&self, types: &TypeInterner, ty: TypeId) -> Result<u32, LayoutError> {
         let natural = self.alignof_type(types, ty)?;
-        let capped = self.isa() == Isa::X86_64 && natural > 16 && !declares_alignment(types, ty);
+        let capped =
+            self.isa() == Isa::X86_64 && natural > 16 && !self.declares_alignment(types, ty);
         Ok(if capped { 16 } else { natural })
+    }
+
+    /// Whether an `aligned` attribute asks for the alignment of `ty`, of an
+    /// element of it, or of a member of it. GCC 14 drops the attribute of a
+    /// member when `aligned(N)` is below the alignment of the member's type,
+    /// unless the member is packed or a bit-field.
+    fn declares_alignment(&self, types: &TypeInterner, ty: TypeId) -> bool {
+        let Some(canonical) = types.get(ty) else {
+            return false;
+        };
+        if canonical.qualifiers.aligned.is_some() {
+            return true;
+        }
+        match &canonical.kind {
+            TypeKind::Array { element, .. } => self.declares_alignment(types, *element),
+            TypeKind::Struct(tag) | TypeKind::Union(tag) => {
+                let Some(info) = types.tag(*tag) else {
+                    return false;
+                };
+                let TagState::Complete(
+                    TagDefinition::Struct(fields) | TagDefinition::Union(fields),
+                ) = &info.state
+                else {
+                    return false;
+                };
+                info.layout.aligned.is_some()
+                    || fields.iter().any(|field| {
+                        let raises = field.layout.aligned.is_some_and(|aligned| {
+                            field.bit_field.is_some()
+                                || info.layout.packed
+                                || field.layout.packed
+                                || self
+                                    .alignof_type(types, field.ty)
+                                    .map_or(true, |natural| aligned >= natural)
+                        });
+                        raises || self.declares_alignment(types, field.ty)
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// Compute source-order field placement and padding for a struct or union.
@@ -422,34 +463,6 @@ impl TargetDataLayout {
         tag: TagId,
     ) -> Result<RecordLayout, LayoutError> {
         LayoutContext::new(self, types).layout_record(tag)
-    }
-}
-
-/// Whether an `aligned` attribute raised `ty`, or an element or a member of it.
-fn declares_alignment(types: &TypeInterner, ty: TypeId) -> bool {
-    let Some(canonical) = types.get(ty) else {
-        return false;
-    };
-    if canonical.qualifiers.aligned.is_some() {
-        return true;
-    }
-    match &canonical.kind {
-        TypeKind::Array { element, .. } => declares_alignment(types, *element),
-        TypeKind::Struct(tag) | TypeKind::Union(tag) => {
-            let Some(info) = types.tag(*tag) else {
-                return false;
-            };
-            let TagState::Complete(TagDefinition::Struct(fields) | TagDefinition::Union(fields)) =
-                &info.state
-            else {
-                return false;
-            };
-            info.layout.aligned.is_some()
-                || fields.iter().any(|field| {
-                    field.layout.aligned.is_some() || declares_alignment(types, field.ty)
-                })
-        }
-        _ => false,
     }
 }
 
