@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.2.1** | **Pinned ground truth**
+**Revision 2.3.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -59,31 +59,49 @@ The Lean column names `Core.Source`.
 
 | Row | Admitted | Lean |
 |---|---|---|
-| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; `const` is kept | `IntType`, `QualifiedType` |
-| Leaves | Integer literal of its exact type with width-sized hexadecimal bits; identifier of a parameter or an initialized block-scope object | `Expr.literal`, `Expr.ident` |
+| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; for a block-scope object, a cast and an operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`; `const` is kept | `IntType`, `QualifiedType` |
+| Leaves | Integer literal of its exact type, `int` or wider, with width-sized hexadecimal bits; a character constant is an `int` literal; identifier of a parameter or an initialized block-scope object | `Expr.literal`, `Expr.ident` |
 | Unary | `+`, `-`, `~`, `!` | `Expr.unary` |
-| Binary | `+ - * / %`, six comparisons, `&&`, `\|\|`, `& \| ^`, `<<` with an unsigned left operand, `>>`, `,` | `Expr.binary` |
+| Binary | `+ - * / %`, six comparisons, `&&`, `\|\|`, `& \| ^`, `<<` with an unsigned left operand after the promotion, `>>`, `,` | `Expr.binary` |
 | Choice, conversion | `?:`, cast to an admitted type, comma expression | `Expr.conditional`, `Expr.cast`, `Expr.comma` |
-| Assignment | `=` and the ten compound forms on a named local; `<<=` only on an unsigned local | `Expr.assign` |
+| Assignment | `=` and the ten compound forms on a named local; `<<=` only on a local that is unsigned after the promotion | `Expr.assign` |
 | Update | Prefix and postfix `++` and `--` on a named local | `Expr.update` |
 | Call | Direct call of a prototyped, nonvariadic definition in the selected closure, one argument for each parameter | `Expr.call` |
 | Objects | Block-scope object with no storage class, `auto` or `register`; optional single scalar initializer of the object type | `Object`, `Storage` |
 | Statements | Null, expression, `return` with a value, compound, `if`/`else`, `while`, `do`-`while`, `for` (empty, expression or declaration init), `switch` (below), `break` in a loop or a `switch`, `continue` in a loop | `Stmt`, `Label`, `SwitchLabel` |
-| Functions | One definition with a prototype; integer result and parameters; no attribute, asm label or `inline` on any declaration; the body must not fall off its end | `Function`, `Parameter` |
+| Functions | One definition with a prototype; integer result and parameters of the type `int` or a wider type; no attribute, asm label or `inline` on any declaration; the body must not fall off its end | `Function`, `Parameter` |
+
+The six types below `int` are types of their own in `Core.Source.IntType`: `bool`, `char`, `schar`,
+`uchar`, `short` and `ushort`. Plain `char` is unsigned on `aarch64-unknown-linux-gnu`, with the rank
+and the width of `unsigned char`. A signed plain `char` (`-fsigned-char`, or a target where `char` is
+signed) gives exit 6. The semantics is C11.
+`IntType.promote` (`Core/Source.lean`) takes each type below `int` to `int` (6.3.1.1p2), and
+`usualType` (`Core/WellFormed.lean`) promotes both operands first (6.3.1.8). The operand of `+`, `-`
+and `~` is promoted (6.5.3.3), `!` has type `int`, and the operators of arithmetic, comparison
+and bit work in the converted type (6.5.5 to 6.5.12). A shift promotes each operand, the result has
+the promoted type of the left operand, and the count is not masked (6.5.7). The arms of `?:` meet in
+the usual arithmetic conversions (6.5.15), and a comma expression has the type of its right
+operand (6.5.17). An assignment, a compound assignment, `++` and `--` compute in the converted type
+and convert back to the type of the object (6.5.16, 6.5.2.4, 6.5.3.1). A conversion to `_Bool` is
+`value != 0` (6.3.1.2). A conversion to another integer type is the value modulo 2^N
+(6.3.1.3p2), and a signed destination wraps in the same way, as GCC 14 defines it (6.3.1.3p3)
+(`Value.cast`, `Core/Scalar.lean`). `Core/NarrowTests.lean` has a group of rows for each of these
+rules.
 
 A `switch` has a compound statement as its body, and each `case` and `default` label stands
 directly in that statement. Each `case` constant is an integer constant that the exporter writes as
-a literal of its own type. The semantics is C11 6.8.4.2 (`Core/Execution.lean`). The controlling
-expression is evaluated once and promoted (`IntType.promoted`, the identity on the six types). Each
-`case` constant converts to the promoted type (`Label.matches`). Control goes to the statement after
+a literal of its own type, or of type `int` if its type is below `int`. The semantics is C11 6.8.4.2
+(`Core/Execution.lean`). The controlling expression is evaluated once and promoted
+(`IntType.promote`). Each `case` constant converts to the promoted type (`Label.matches`). Control goes to the statement after
 the first `case` label that equals the value, else after the `default` label, wherever it stands, else
 past the `switch` (`switchStart`). The statements of the body run from there to its end, so a
 missing `break` falls through. `break` leaves the `switch`, and `continue` goes to the loop around
-it. The frames of the machine are `switchSelect` and `switchEnd`. The narrow types will plug in at
-`IntType.promoted`.
+it. The frames of the machine are `switchSelect` and `switchEnd`.
 
 Each other constructor is outside `core-v1`, also when unreachable and also when the ordinary
-compiler supports it: floating point, `_Bool`, `char`, `short`, 128-bit integers, vectors;
+compiler supports it: floating point, 128-bit integers, vectors; a parameter or a result of a type
+below `int` (`NarrowSignature`); a signed plain `char`; `sizeof`; a string literal; a pointer, an
+array or an aggregate of a narrow type;
 `volatile`, `_Atomic`, explicit alignment; pointers, arrays, aggregates, address-of, dereference;
 global, `static`, `extern` and thread-local objects; `return` without a value; `goto`, labels other
 than the `case` and `default` labels of a `switch`; a `switch` whose body is not a compound
@@ -110,7 +128,8 @@ unsupported (exit 4); the checker must not fall back to the finite request.
 with no file, the driver writes `inputs/proposal-NAME.json` if the lowering kept the head of a loop
 in the closure of the entry. The lowering records for each function the entry block and the head of
 each loop, with the key of each block parameter: a source local, the memory token or the world
-token. `crates/evocc/src/core_cutpoints.rs` numbers the sites as `Core.Symbolic.sourceSites` does,
+token. The type of a local that is narrow has the name `bool`, `char`, `schar`, `uchar`, `short` or `ushort`
+in a row (`IntRank` of the front end); the formats are unchanged. `crates/evocc/src/core_cutpoints.rs` numbers the sites as `Core.Symbolic.sourceSites` does,
 over the tree of `source-NAME.json`, and prints one row for the entry and one for each loop head.
 A `case` or `default` label is no site. A loop in a case has one row, also when control reaches it by
 fall through.
@@ -242,7 +261,15 @@ theorem check_source_target_refines {source : Source.Program} {target : IR.Progr
 The check compares terms after `Term.foldCast` (`Core/NumericTerm.lean`): a conversion to the same
 width is dropped, an unsigned conversion is `trunc` or `zext` by its widths, and a sign extension
 of a wider zero extension is one zero extension. So `(long)(a < b)`, which the source builds as a
-sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. The same holds in a loop: `CutTree.normalizeTrace`
+sign extension of an `int`, equals `zext.bits<64>` of the comparison bit. Three more passes follow
+(`Term.normalizeCasts`). A truncation of a zero extension is the width change of the original
+value (`foldWidths`, which runs again after the compare lifting): C converts the `int` of a comparison
+to `unsigned char` by `trunc 8 (zext 32 b)`, and EvoIR has `zext.bits<8> b`. A compare of a zero or sign extension with an extension of the same
+width, or with a constant that fits, is the compare of the narrow values, and a one-bit value is its own
+test against zero (`liftCompares`): C promotes `unsigned short t` before `!t` and a `_Bool` takes
+`x != 0`, while EvoIR compares the narrow value. A closed subterm is its constant (`foldClosed`):
+the source spells `(_Bool)0` as `0 != 0`. Each pass follows `foldCast`, so a pair of terms that it
+made equal stays equal. The machine levels keep `Term.foldCast` alone (`Term.foldValue`). The same holds in a loop: `CutTree.normalizeTrace`
 compares the guards and the branch conditions of a span after `Term.normalizeCasts`, and `checkSuccessor`
 (`Core/CutpointInvariant.lean`) compares the projected scope of the source with the scope of the target
 after `Term.normalizeValue` (`Scope.normalize`). For the closure request,
@@ -318,7 +345,9 @@ lifts the unsigned width changes (`zext`, `trunc`) out of each bitwise operator 
 `lift_casts_sound`) and compares the lifted forms. The pass runs only after the first comparison
 fails, so every pair that the first comparison accepts stays accepted. It accepts, for example, the
 guard of a signed division, a one-bit OR in EvoIR, against the 32-bit OR of two zero-extended `cset`
-results that the backend emits (Section 10).
+results that the backend emits (Section 10). A third pass folds the closed subterms first
+(`Term.foldClosed`), lifts the casts, and lifts each compare as far as it goes (`Term.liftCompares`).
+It runs only after the two earlier passes fail.
 
 The first pass also folds the 32-bit view of a sign extension. `sxtb` and `sxth` extend to 64 bits, and the view cuts
 the result back. So `simplifyCast` turns the truncation of a sign extension into the sign extension to the narrower
@@ -327,6 +356,9 @@ values of two extended operands, or of an extended operand and a constant that t
 `cmp (zext 32 (trunc 8 x)) (const 32 0)` becomes `cmp (trunc 8 x) (const 8 0)`. A zero extension is not negative, so
 its signed predicates become the unsigned ones. A sign extension keeps `eq`, `ne`, `slt` and `sle` (`liftCompare`,
 `lift_compare_sound`).
+
+A `tbz` or `tbnz` of bit 0 tests the condition against bit 0 of the register, so a raw register
+passes (`checkBitUnder`, `MachineSelectionBranch.lean`); the exact zero extension is tried first.
 
 The selection leaves the bits above a narrow width as they are. The compiler drops an extension when every register of
 a join holds fewer bits (`integer_width.rs`). So each parameter of a cutpoint has a bound `k` beside its IR width `w`
@@ -419,8 +451,8 @@ steps; (4) `Pipeline.pairLinked`: the pair has the symbol, name, parameter types
 the selected entry; (5) `Pipeline.rewriteChain`: `checkRewrite` on each step in order, possibly
 none; (6) `checkLowering` on the EvoIR after the last step; (7) the token check: `lowered.tokens`
 must equal `pair.tokens`, so the lowering starts from the EvoIR arguments of the source result; (8)
-`Pipeline.entryViewsOk`: each 32-bit entry parameter has a 32-bit register in block 0 of the
-post-SSA entry; (9) `checkAllocation`; (10) `checkAsm`; (11) `resultViewOk`; (12) `printMatches`.
+`Pipeline.entryViewsOk`: each entry parameter has 32 or 64 bits, and each 32-bit entry parameter has a
+32-bit register in block 0 of the post-SSA entry; (9) `checkAllocation`; (10) `checkAsm`; (11) `resultViewOk`; (12) `printMatches`.
 Each check is a Boolean or option test; no check trusts a producer annotation.
 
 `Pipeline.checkPipelineTexts` (`Pipeline/Text.lean`) reads the texts with `Pipeline.readInput` and
@@ -495,7 +527,8 @@ argument `8 + k` is in the low bits of the 8-byte slot at `E + 8 * k`, in the st
 The caller must obey AAPCS64 for the low bits of each argument and give sufficient stack.
 `AbiSourceEntry.abiEntry` gives `AbiEntry` for the machine arguments (`Asm.Proof.abiArguments`);
 `Pipeline.entryAgrees_of_ok` uses `entryViewsOk` to match them with the zero-extended source
-arguments. By `Pipeline.abiSourceEntry_of_abiEntry`, zero-extended `AbiEntry` implies it.
+arguments. A parameter below 32 bits fails `entryViewsOk`, because the ABI leaves the bits above its
+width open and the compiler does not extend them. By `Pipeline.abiSourceEntry_of_abiEntry`, zero-extended `AbiEntry` implies it.
 
 ### 5.4 Axioms and how to verify
 
@@ -706,6 +739,9 @@ the comparisons, gives no known bit, because its proof uses `bv_decide`. These p
   `MachineSelectionNarrowTests.lean` (the sign-extension and compare rules of Section 4.4 and the forms that
   stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation on hand-made EvoIR and MIR, run by
   `evoir-sem --selftest`, with the refused changes),
+  `Core/NarrowTests.lean` (the rules of C11 for the narrow types of Section 2.2, run by `evoir-sem --selftest`:
+  runs of the source, validator cases, reader cases, pairs of source and EvoIR that the checker accepts, and the
+  mutated targets that it refuses),
   `Alloc/AcceptanceTests.lean` (with the D06 dead-parameter entry, its refinement theorem and three
   refused changes, and the rename before a class change), `Asm/CheckTests.lean` (with the count
   view), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
@@ -721,6 +757,11 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 2.3.0 adds the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for objects, casts
+and operands (Section 2.2), the passes of `Term.normalizeCasts` (Section 4.2) and the bit test of a branch (Section 4.4).
+The check `entryViewsOk` refuses an entry parameter below 32 bits (Section 5.3). The statements of the
+theorems and the record do not change.
 
 Revision 2.2.1 states the two normalizer rules and the relation of a narrow register at a cutpoint (Section 4.4).
 No theorem statement and no record changes.

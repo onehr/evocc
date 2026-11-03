@@ -1024,6 +1024,28 @@ fn evo_prove_checks_the_switch_of_the_book() {
     std::fs::remove_file(source).unwrap();
 }
 
+#[test]
+fn evo_prove_checks_the_narrow_local_of_the_book() {
+    let book = std::fs::read_to_string(repository().join("book/src/proof.md")).unwrap();
+    let start = book.find("int wrap(int n) {").unwrap();
+    let end = start + book[start..].find("\n}\n").unwrap() + 3;
+    let source = source_file(&book[start..end]);
+    let (output, assembly) = evo_prove(&source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let record = stdout.trim().rsplit(": ").next().unwrap();
+    let text = std::fs::read_to_string(record).unwrap();
+    assert!(text.contains("entry=wrap route=loop"), "{text}");
+    assert!(std::fs::metadata(&assembly).unwrap().len() > 0);
+    let root = Path::new(record).parent().unwrap().parent().unwrap();
+    let proposal = std::fs::read_to_string(root.join("checked/inputs/proposal-wrap.json")).unwrap();
+    assert!(proposal.contains("[2,\"uchar\",false,true]"), "{proposal}");
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_file(assembly).unwrap();
+    std::fs::remove_file(source).unwrap();
+}
+
 /// `-Oeq-scalar` with the pinned Rust certificate checker of this build.
 fn rewrite_arguments(policy: Option<&str>) -> Vec<String> {
     let checker = env!("CARGO_BIN_EXE_evocc-checker");
