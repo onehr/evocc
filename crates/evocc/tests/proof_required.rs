@@ -901,21 +901,19 @@ fn a_narrow_truncation_of_a_mask_may_be_compared_with_zero() {
     );
 }
 
-/// A narrow parameter or result stays outside the profile, until the machine levels admit one.
-/// The rule is `NarrowSignature`. A callee in the closure counts.
+/// A narrow parameter stays outside the profile, until the machine levels admit one. The rule is
+/// `NarrowSignature`. A callee in the closure counts.
 #[test]
-fn a_narrow_parameter_or_result_is_refused() {
+fn a_narrow_parameter_is_refused() {
     for text in [
         "int f(char c) { return c; }",
         "int f(signed char c) { return c; }",
         "int f(unsigned short c) { return c; }",
         "int f(short c) { return c; }",
         "int f(_Bool c) { return c; }",
-        "char f(int x) { return x; }",
-        "_Bool f(int x) { return x; }",
-        "unsigned short f(int x) { return x; }",
-        "static char g(int x) { return x; } int f(int x) { return g(x); }",
+        "char f(short c) { return c; }",
         "static int g(unsigned char x) { return x; } int f(int x) { return g(x); }",
+        "static char g(unsigned char x) { return x; } int f(int x) { return g(x); }",
     ] {
         let source = source_file(text);
         let directory = new_directory();
@@ -930,6 +928,44 @@ fn a_narrow_parameter_or_result_is_refused() {
         assert_refused(&output, &directory, UNSUPPORTED, message);
         std::fs::remove_file(source).unwrap();
     }
+}
+
+/// Each of the six narrow types may be a result, with parameters of 32 and 64 bits. The ABI leaves
+/// the bits above the width open, so the caller reads the low bits of the register.
+#[test]
+fn each_narrow_type_may_be_a_result() {
+    accept_text(
+        "char r_char(int x) { return x; }\nsigned char r_schar(int x) { return x; }\nunsigned char r_uchar(int x) { return x; }\nshort r_short(int x) { return x; }\nunsigned short r_ushort(int x) { return x; }\n_Bool r_bool(int x) { return x; }\nunsigned char r_wide(long x) { return x >> 3; }\n",
+        &["r_char", "r_schar", "r_uchar", "r_short", "r_ushort", "r_bool", "r_wide"],
+    );
+}
+
+/// A comparison converts to a `_Bool` result. The byte of the register is 0 or 1.
+#[test]
+fn a_bool_result_may_be_a_comparison() {
+    accept_text(
+        "_Bool lt(int a, int b) { return a < b; }\n_Bool both(int a, unsigned b) { return a && b; }\n_Bool same(long a, long b) { return a == b; }\n",
+        &["lt", "both", "same"],
+    );
+}
+
+/// A loop computes the `_Bool` result, and a second loop carries a narrow value to the result.
+#[test]
+fn a_bool_result_may_come_from_a_loop() {
+    accept_text(
+        "_Bool odd(int n) { _Bool b = 0; for (int i = 0; i < n; i++) b = !b; return b; }\nunsigned char sum8(int n) { unsigned char s = 0; for (int i = 0; i < n; i++) s += i; return s; }\nshort count(unsigned n) { short c = 0; while (n) { c++; n >>= 1; } return c; }\n",
+        &["odd", "sum8", "count"],
+    );
+}
+
+/// The caller widens a narrow result before it reads the upper bits. A callee with external linkage
+/// or with a loop stays a call and is a checked entry too; the compiler inlines the other callees.
+#[test]
+fn a_caller_may_widen_a_narrow_result() {
+    accept_text(
+        "short g(int x) { return x * 3; }\nlong f(int x) { return g(x) + 1L; }\nunsigned char u(int x) { return x; }\nunsigned long w(int x) { return u(x); }\nsigned char s(int x) { return x; }\nlong v(int x) { return s(x); }\n_Bool b(int x) { return x; }\nint z(int x) { return b(x) + 1; }\nstatic unsigned char t(int n) { unsigned char c = 0; for (int i = 0; i < n; i++) c += i; return c; }\nint y(int n) { return t(n) + t(n + 1); }\nstatic signed char r(int n) { signed char c = 0; for (int i = 0; i < n; i++) c -= i; return c; }\nlong q(int n) { return r(n) + r(n + 1); }\n",
+        &["g", "f", "u", "w", "s", "v", "b", "z", "t", "y", "r", "q"],
+    );
 }
 
 /// The left operand of `<<` and `<<=` has its integer promotion. A narrow operand promotes to

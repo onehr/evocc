@@ -34,9 +34,9 @@ pub enum CoreRefusal {
     Fallthrough,
     /// EvoIR 3.10: a call that returns twice is outside `core-v1`.
     ReturnsTwice,
-    /// A parameter or a result of an integer type below `int`. A local, a cast and an
-    /// operand may have such a type. The machine levels of the checker take a result and
-    /// an argument of 32 or 64 bits only.
+    /// A parameter of an integer type below `int`. A local, a cast, an operand and a result
+    /// may have such a type. The machine levels of the checker take an argument of 32 or 64
+    /// bits only.
     NarrowSignature,
 }
 
@@ -215,12 +215,12 @@ impl Closure<'_, '_> {
                 direct_calls: BTreeSet::new(),
             },
         };
-        body.signature_type(*return_type, definition.span)?;
+        body.ty(*return_type, definition.span)?;
         for parameter in parameters {
             if !parameter.attributes.is_empty() {
                 return Err(error(CoreRefusal::Attributes, parameter.span));
             }
-            body.signature_type(parameter.ty, parameter.span)?;
+            body.parameter_type(parameter.ty, parameter.span)?;
             let symbol = parameter
                 .symbol
                 .ok_or(error(CoreRefusal::Signature, parameter.span))?;
@@ -280,8 +280,8 @@ impl Body<'_, '_> {
         Ok(integer)
     }
 
-    /// The type of a parameter or of a result: 32 or 64 bits.
-    fn signature_type(&self, ty: TypeId, span: SourceSpan) -> Result<CIntegerType> {
+    /// The type of a parameter: 32 or 64 bits.
+    fn parameter_type(&self, ty: TypeId, span: SourceSpan) -> Result<CIntegerType> {
         let integer = self.ty(ty, span)?;
         if integer.bits() < 32 {
             return Err(error(CoreRefusal::NarrowSignature, span));
