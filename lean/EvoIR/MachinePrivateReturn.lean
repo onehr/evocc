@@ -148,9 +148,10 @@ theorem private_return_boundary_refines (source : IR.Program) (target : EvoIR.Ma
     (o := Observation.returned value.type value.bits.toNat)
   · simp [observeTarget, cutResume, sourceValueIR]
   · have bounded : value.type.width ≤ 64 := by omega
-    have admitted : (value.type.width == 32 || value.type.width == 64) = true := by
-      rcases supported with width | width <;> simp [width]
-    simp [machineReturnState, EvoIR.Machine.observe, EvoIR.Machine.sourceArgument,
-      admitted, BitVec.setWidth_setWidth_of_le _ bounded]
+    have wide : value.type.resultBits = value.type.width := by
+      generalize value.type = vt at supported
+      cases vt <;> simp_all [Source.IntType.resultBits, Source.IntType.width]
+    simp only [machineReturnState, EvoIR.Machine.observe, EvoIR.Machine.sourceArgument]
+    rw [wide, BitVec.setWidth_setWidth_of_le _ bounded, BitVec.setWidth_eq]
 
 end EvoIR.Core.Symbolic.MachineSelection

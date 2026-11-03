@@ -234,6 +234,23 @@ def run : IO Unit := do
   expect "contract: the run of wide that writes x30 before ret breaks a clause"
     (obeys (editLines file "wide" returnLine [.inst (.mov .x (.r 30) (.r 1)), returnLine]) == some false)
     true
+  -- The observation of a result is the low bits of x0: 8 for `char`, `signed char`, `unsigned char` and
+  -- `_Bool`, 16 for `short` and `unsigned short`, and the width for a wide type. The bits above are open.
+  let stopped (bits : BitVec 64) : Asm.State := {entry with control := .halted (.ok bits)}
+  let seen (type : Core.Source.IntType) (bits : BitVec 64) : Option Core.Observation :=
+    Asm.observe type (stopped bits)
+  expect "observe: char 1 in 0x101" (seen .char 0x101 == some (.returned .char 1)) true
+  expect "observe: signed char 255 in 0xffffffffffffffff"
+    (seen .schar 0xffffffffffffffff == some (.returned .schar 255)) true
+  expect "observe: short in the low 16 bits" (seen .short 0x12345 == some (.returned .short 0x2345)) true
+  expect "observe: a short is not observed by 8 bits" (seen .short 0x12345 != some (.returned .short 0x45)) true
+  expect "observe: unsigned short in the low 16 bits"
+    (seen .ushort 0xffff0001 == some (.returned .ushort 1)) true
+  expect "observe: a _Bool is its low byte" (seen .bool 0x102 == some (.returned .bool 2)) true
+  expect "observe: a _Bool byte of 1" (seen .bool 0x101 == some (.returned .bool 1)) true
+  expect "observe: an int is its low 32 bits" (seen .int 0x100000001 == some (.returned .int 1)) true
+  expect "observe: a long is all 64 bits"
+    (seen .long 0x100000001 == some (.returned .long 0x100000001)) true
   let (q, privateFile, privateHints, privateText) ← load "machine-private"
   expect "machine-private prints the actual text" (printMatches privateFile privateText) true
   -- Private frame objects are outside the proved forms: the checker refuses them.

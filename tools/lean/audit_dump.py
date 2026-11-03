@@ -22,6 +22,7 @@ PIPELINE_DEFINITIONS = [
     "EvoIR.Core.Observation",
     "EvoIR.Core.Source.Fault",
     "EvoIR.Core.Source.IntType.width",
+    "EvoIR.Core.Source.IntType.resultBits",
     "EvoIR.Asm.GReg",
     "EvoIR.Asm.Base",
     "EvoIR.Asm.Inst",
@@ -110,6 +111,9 @@ PIPELINE_DEFINITIONS = [
     "EvoIR.Pipeline.selectEntry",
     "EvoIR.Pipeline.checkPipeline",
     "EvoIR.Pipeline.refusal",
+    # The signature rule of `EvoIR.Core.IR.checkProgram`: a parameter has 32 or 64 bits, and a result
+    # may have 1, 8 or 16 bits too.
+    "EvoIR.Core.IR.tokenized",
 ]
 
 PIPELINE_STATEMENTS = [

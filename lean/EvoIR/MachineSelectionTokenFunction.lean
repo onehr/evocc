@@ -22,9 +22,6 @@ structure CheckedTokenFunction (source : IR.Program) (target : EvoIR.Machine.Pro
   table : List (TokenCutpoint sourceFunction targetFunction)
   first : TokenCutpoint sourceFunction targetFunction
   member : first ∈ table
-  /-- The result of a checked function has 32 or 64 bits. A narrow result stays outside until
-  the machine levels give it a return boundary. -/
-  wide : type.width = 32 ∨ type.width = 64
   body : CheckedTokenCFG source target sourceFunction targetFunction type table
   signature : sourceFunction.parameters = tokenInputTypes (cutpointWords first.widths)
   sourceEntry : ∀ σ memory owner,
@@ -53,8 +50,6 @@ def tokenFunctionAttempt (source : IR.Program) (target : EvoIR.Machine.Program)
     match found : target.functions.find? (·.name == entry) with
     | none => none
     | some f => some ⟨f, found⟩
-  let wide : PLift (type.width = 32 ∨ type.width = 64) ←
-    if h : type.width = 32 ∨ type.width = 64 then some ⟨h⟩ else none
   let table ← tokenTable sf.val tf.val proposal
     (if hinted then some (EvoIR.Machine.WidthFacts.knownBits tf.val) else none)
   if hinted && table.all (fun point => point.bounds == point.widths) then none
@@ -75,7 +70,7 @@ def tokenFunctionAttempt (source : IR.Program) (target : EvoIR.Machine.Program)
           sourceFunction := sf.val, targetFunction := tf.val
           sourceFound := sf.property, targetFound := tf.property
           table, first := first.val, member := List.mem_of_find?_eq_some first.property
-          wide := wide.down, body, signature
+          body, signature
           sourceEntry := by
             intro σ memory owner
             have binding := first.val.sourceBinding σ memory
@@ -115,24 +110,17 @@ def tokenFunction (source : IR.Program) (target : EvoIR.Machine.Program)
     (fun sf tf table => tokenCFG source target sf tf type table)
 
 theorem token_return_boundary_refines (source : IR.Program) (target : EvoIR.Machine.Program)
-    (type : Source.IntType) (owner : Nat) (supported : type.width = 32 ∨ type.width = 64)
+    (type : Source.IntType) (owner : Nat)
     (s : IR.State) (t : EvoIR.Machine.State)
     (boundary : TokenReturnBoundary type owner [] [] s t) :
     EvoIR.Machine.SelectionRefines source target type s t := by
-  obtain ⟨σ, word, memory, nextFrame, typed, rfl, rfl⟩ := boundary
+  obtain ⟨σ, word, memory, nextFrame, raw, typed, related, rfl, rfl⟩ := boundary
   apply Transition.refines_of_terminals (.refl _) (.refl _) rfl rfl
     (o := Observation.returned type (denoteTerm σ word.2).toNat)
   · simp [tokenSourceReturnState, cutResume, observeTarget, Word.denote, typed]
-  · have bound : word.1 ≤ 64 := by omega
-    have retained : (((denoteTerm σ word.2).setWidth 64).setWidth type.width).toNat =
-        (denoteTerm σ word.2).toNat := by
-      rw [← typed, BitVec.setWidth_setWidth_of_le _ bound]
-      simp only [BitVec.setWidth_eq]
-    have admitted : (type.width == 32 || type.width == 64) = true := by
-      rcases supported with h | h <;> simp [h]
-    simp only [machineReturnState, machineInputs, List.map_cons, List.map_nil,
-      EvoIR.Machine.observe, admitted, ↓reduceIte]
-    exact congrArg (fun bits => some (Observation.returned type bits)) retained
+  · simp only [machineReturnState, EvoIR.Machine.observe]
+    exact congrArg (fun n => some (Observation.returned type n))
+      (returned_raw_nat type _ raw typed related)
 
 structure TokenSelectionPair (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType) : Type where
@@ -149,8 +137,7 @@ def tokenFunctionPairUsing (source : IR.Program) (target : EvoIR.Machine.Program
     Option (TokenSelectionPair source target entry parameters type) := do
   let args := (parameterWords parameters).map CWord.word
   if widths : function.first.widths = args.map Sigma.fst then
-    if supported : type.width = 32 ∨ type.width = 64 then
-      return ⟨by
+    return ⟨by
         intro values typed
         let σ := inputSubst values
         let next := rebaseWords σ args
@@ -189,8 +176,7 @@ def tokenFunctionPairUsing (source : IR.Program) (target : EvoIR.Machine.Program
         · apply (function.body.openBody 1 [] [] type s t
             ⟨function.first, function.member, next, 2,
               values.map EvoIR.Machine.sourceArgument, memory, rfl, rfl⟩).finish
-          exact token_return_boundary_refines source target type 1 supported⟩
-    else none
+          exact token_return_boundary_refines source target type 1⟩
   else none
 
 def tokenFunctionPair (source : IR.Program) (target : EvoIR.Machine.Program)

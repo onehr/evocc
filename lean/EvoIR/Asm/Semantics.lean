@@ -317,9 +317,7 @@ def step (file : File) (s : State) : Option State :=
 result type, or the first admitted diagnostic. -/
 def observe (type : Core.Source.IntType) (s : State) : Option Core.Observation :=
   match s.control with
-  | .halted (.ok bits) =>
-    if type.width == 32 || type.width == 64 then
-      some (.returned type (bits.setWidth type.width).toNat) else none
+  | .halted (.ok bits) => some (.returned type (bits.setWidth type.resultBits).toNat)
   | .halted (.error (.diagnostic code)) => Core.checkedDiagnostic code
   | _ => none
 

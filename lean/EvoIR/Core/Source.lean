@@ -29,6 +29,12 @@ def IntType.width : IntType → Nat
   | .int | .uint => 32
   | _ => 64
 
+/-- The bits of the result register that a caller reads. AAPCS64 leaves the bits above the
+width open. A caller of GCC 14 reads the whole byte of a `_Bool`, so a `_Bool` has 8. -/
+def IntType.resultBits : IntType → Nat
+  | .bool => 8
+  | t => t.width
+
 /-- Plain `char` is unsigned on `aarch64-unknown-linux-gnu`. -/
 def IntType.signed : IntType → Bool
   | .schar | .short | .int | .long | .longLong => true

@@ -1,4 +1,5 @@
 import EvoIR.MachineSelectionTokenFunction
+import EvoIR.MachineSelectionCaller
 
 /-! Narrow values in registers at the edges of a cyclic CFG. The selection leaves the bits
 above a narrow width as they are, and it removes an extension when every incoming register
@@ -228,6 +229,58 @@ private def scalarAccepted (source : IR.Function) (target : EvoIR.Machine.Functi
 private def tokenAccepted (target : EvoIR.Machine.Function) : Bool :=
   (tokenFunctionPair tokenLoop ⟨[target]⟩ "bytes" parameters .uint loopPoints).isSome
 
+/-! A narrow result: the register holds the value in its low bits, and the bits above are open
+(AAPCS64). A `_Bool` has the byte 0 or 1. -/
+
+private def constSource (width value : Nat) : IR.Function :=
+  ⟨"konst", [.bits 32], [.bits width], false, effects, [
+    ⟨"entry", [⟨0, .bits 32⟩], [⟨[⟨1, .bits width⟩], .constant width value, []⟩], .return [1]⟩]⟩
+
+private def constTarget (value : Nat) : EvoIR.Machine.Function :=
+  ⟨"konst", [⟨0, [reg 0], [.movImm (reg 1) value], .ret [reg 1]⟩]⟩
+
+/-- The function returns the constant `value` of `type`, and the target returns `register`. -/
+private def constAccepted (type : Source.IntType) (value register : Nat) : Bool :=
+  (scalarFunctionPair ⟨[constSource type.width value]⟩ ⟨[constTarget register]⟩ "konst" parameters type
+    [("entry", 0)]).isSome
+
+/-- The byte loop returns its byte as a result of 8 bits. -/
+private def byteResult : IR.Function := {byteLoopSource [] [12] with returns := [.bits 8]}
+
+private def byteResultAccepted (target : EvoIR.Machine.Function) : Bool :=
+  (scalarFunctionPair ⟨[byteResult]⟩ ⟨[target]⟩ "bytes" parameters .uchar loopPoints).isSome
+
+/-- A callee of 8 or 1 bits and a caller that widens its result. -/
+private def callSource (result : Nat) : IR.Program := ⟨[
+  ⟨"g", [.bits 32, .memory, .world], [.bits result, .memory, .world], true, effects,
+    [⟨"entry", [⟨0, .bits 32⟩, ⟨1, .memory⟩, ⟨2, .world⟩],
+      if result == 8 then [⟨[⟨3, .bits 8⟩], .scalar (.cast .trunc 32 8), [0]⟩]
+      else [⟨[⟨4, .bits 32⟩], .constant 32 0, []⟩, ⟨[⟨3, .bits 1⟩], .scalar (.cmp .ne 32), [0, 4]⟩],
+      .return [3, 1, 2]⟩]⟩,
+  ⟨"caller", [.bits 32, .memory, .world], [.bits 32, .memory, .world], false, effects,
+    [⟨"entry", [⟨0, .bits 32⟩, ⟨1, .memory⟩, ⟨2, .world⟩],
+      [⟨[⟨3, .bits result⟩, ⟨4, .memory⟩, ⟨5, .world⟩], .call "g", [0, 1, 2]⟩,
+       ⟨[⟨6, .bits 32⟩], .scalar (.cast .zext result 32), [3]⟩], .return [6, 4, 5]⟩]⟩]⟩
+
+/-- The callee returns `exact` (its result extended, or the bit of `cset`) or the raw register. The
+caller reads the result with `read`. -/
+private def callTarget (byte : Bool) (exact : Bool) (read : EvoIR.Machine.Instruction) :
+    EvoIR.Machine.Program := ⟨[
+  ⟨"g", [⟨0, [reg 0],
+    if byte then [if exact then .extend .uxtb (reg 1) (reg 0) else .mov (reg 1) (reg 0)]
+    else [.cmpImm (flag 4) (reg 0) 0 .w, .cset (reg 1) (flag 4) .ne], .ret [reg 1]⟩]⟩,
+  ⟨"caller", [⟨0, [reg 0], [.bl "g" [reg 0] [reg 3], read], .ret [reg 6]⟩]⟩]⟩
+
+private def callAccepted (result : Nat) (target : EvoIR.Machine.Program) : Bool :=
+  let type : Source.IntType := if result == 8 then .uchar else .bool
+  (do
+    let callee ← tokenFunction (callSource result) target "g" type [("entry", 0)]
+    let caller ← tokenCallerFunction (callSource result) target "caller" .uint [("entry", 0)]
+      [⟨"g", type, callee⟩]
+    tokenFunctionPairUsing (callSource result) target "caller" parameters .uint caller).isSome
+
+private def widen (op : EvoIR.Machine.ExtOp) : EvoIR.Machine.Instruction := .extend op (reg 6) (reg 3)
+
 def narrowCFGSelfTest : IO UInt32 := do
   let loop := knownBits (widened)
   let masked := knownBits (maskedTarget)
@@ -284,7 +337,55 @@ def narrowCFGSelfTest : IO UInt32 := do
     ("raw byte loop with tokens", tokenAccepted (widened)),
     ("tokens: no extension refuses", !tokenAccepted (widened none)),
     ("tokens: a signed extension refuses", !tokenAccepted (widened (some .sxtb))),
-    ("tokens: an edge with other low bits refuses", !tokenAccepted (widened (some .uxtb) 4))]
+    ("tokens: an edge with other low bits refuses", !tokenAccepted (widened (some .uxtb) 4)),
+    -- The observation of a narrow result is the low bits of the register.
+    ("char 1 in 0x101 is the low byte 1", constAccepted .char 1 0x101),
+    ("char 1 in 1", constAccepted .char 1 1),
+    ("a low byte of 2 is not char 1", !constAccepted .char 1 2),
+    ("a low byte of 0 is not char 1", !constAccepted .char 1 0x100),
+    ("unsigned char 255 in 0xff", constAccepted .uchar 255 0xff),
+    ("a short is observed by 16 bits: the low byte alone is not enough",
+      constAccepted .short 0x0102 0x0102 && !constAccepted .short 0x0102 0x0002 &&
+        !constAccepted .short 0x0102 0x0101),
+    ("a short in the 32 bits of its register", constAccepted .short 0x0102 0x10102),
+    ("_Bool false in 0", constAccepted .bool 0 0),
+    ("_Bool true in 1", constAccepted .bool 1 1),
+    ("a target that returns 2 for a _Bool false is refused", !constAccepted .bool 0 2),
+    ("a target that returns 3 for a _Bool true is refused", !constAccepted .bool 1 3),
+    ("a target that returns 0 for a _Bool true is refused", !constAccepted .bool 1 0),
+    ("a _Bool byte is 0 or 1: 0x100 is a false", constAccepted .bool 0 0x100),
+    ("a wide result is still the zero extension", !(scalarFunctionPair ⟨[constSource 32 1]⟩
+      ⟨[constTarget 0x101]⟩ "konst" parameters .uint [("entry", 0)]).isSome),
+    -- A loop returns the raw byte.
+    ("a raw byte is a result of 8 bits", byteResultAccepted (byteLoopTarget [] 12)),
+    ("the byte result with an extension", byteResultAccepted
+      (byteLoopTarget [.extend .uxtb (reg 13) (reg 12)] 13)),
+    ("a byte result with other low bits refuses", !byteResultAccepted (byteLoopTarget [] 12 4)),
+    -- The observation by the machines.
+    ("Machine.observe of a short is its low 16 bits",
+      EvoIR.Machine.observe .short ⟨.halted (.ok [.int 0x12345]), [], 0, ⟨1, []⟩⟩ ==
+        some (.returned .short 0x2345)),
+    ("Machine.observe of a _Bool is its low byte",
+      EvoIR.Machine.observe .bool ⟨.halted (.ok [.int 0x102]), [], 0, ⟨1, []⟩⟩ ==
+        some (.returned .bool 2)),
+    ("Machine.observe of an int is unchanged",
+      EvoIR.Machine.observe .int ⟨.halted (.ok [.int 0x100000001]), [], 0, ⟨1, []⟩⟩ ==
+        some (.returned .int 1)),
+    -- A call of a checked callee: the caller extends the result before it reads the bits above.
+    ("a caller extends a byte result", callAccepted 8 (callTarget true true (widen .uxtb))),
+    ("a caller extends the byte of a raw callee", callAccepted 8 (callTarget true false (widen .uxtb))),
+    ("a caller that reads the byte result without its extension refuses",
+      !callAccepted 8 (callTarget true true (.mov (reg 6) (reg 3)))),
+    ("a caller that extends a byte with a sign refuses",
+      !callAccepted 8 (callTarget true true (widen .sxtb))),
+    ("a caller that extends 16 bits of a byte result refuses",
+      !callAccepted 8 (callTarget true true (widen .uxth))),
+    ("a caller masks the bit of a _Bool result",
+      callAccepted 1 (callTarget false true (.binaryImm .and (reg 6) (reg 3) 1 .w))),
+    ("a caller that reads the _Bool result as it is refuses",
+      !callAccepted 1 (callTarget false true (.mov (reg 6) (reg 3)))),
+    ("a caller that reads the byte of a _Bool result refuses",
+      !callAccepted 1 (callTarget false true (widen .uxtb)))]
   let mut failures : UInt32 := 0
   for (name, passed) in controls do
     if !passed then

@@ -152,8 +152,7 @@ open Core.Transition (Reaches Predecessor Path)
 
 theorem observe_returned (type : Core.Source.IntType) (s : Alloc.State) (values : List Machine.Value)
     (hc : s.control = .halted (.ok values)) (o : Core.Observation) (h : Alloc.observe type s = some o) :
-    ∃ bits, values = [.int bits] ∧ (type.width = 32 ∨ type.width = 64) ∧
-      o = .returned type (bits.setWidth type.width).toNat := by
+    ∃ bits, values = [.int bits] ∧ o = .returned type (bits.setWidth type.resultBits).toNat := by
   cases values with
   | nil => simp [Alloc.observe, hc] at h
   | cons v rest =>
@@ -165,13 +164,14 @@ theorem observe_returned (type : Core.Source.IntType) (s : Alloc.State) (values 
       | pointer _ _ => simp [Alloc.observe, hc] at h
       | int bits =>
         simp only [Alloc.observe, hc] at h
-        by_cases hw : (type.width == 32 || type.width == 64) = true
-        · rw [if_pos hw] at h
-          cases h
-          refine ⟨bits, rfl, ?_, rfl⟩
-          simp only [Bool.or_eq_true, beq_iff_eq] at hw
-          exact hw
-        · rw [if_neg hw] at h; cases h
+        cases h
+        exact ⟨bits, rfl, rfl⟩
+
+/-- A view of 32 or 64 bits holds the bits that a caller reads of a result. -/
+theorem result_bits_le_view {type : Core.Source.IntType} {w : Machine.Width}
+    (view : type.width ≤ w.bits) : type.resultBits ≤ w.bits := by
+  cases type <;> cases w <;> simp_all [Core.Source.IntType.resultBits, Core.Source.IntType.width,
+    Machine.Width.bits]
 
 theorem mapM_single {α β : Type} (f : α → Except Core.Source.Fault β) (xs : List α) (y : β)
     (h : xs.mapM f = .ok [y]) : ∃ x, xs = [x] ∧ f x = .ok y := by
@@ -371,7 +371,7 @@ theorem advance_ret {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
       rcases safe sf reachF with ⟨_, h⟩ | h
       · simp [Alloc.step, sf] at h
       · exact h
-    obtain ⟨bits, rfl, hw, rfl⟩ := observe_returned type sf _ rfl _ ho
+    obtain ⟨bits, rfl, rfl⟩ := observe_returned type sf _ rfl _ ho
     obtain ⟨l, rfl, hl0⟩ := mapM_single _ locs _ hvals
     obtain ⟨n, w, rfl, hn⟩ := abiRegisters_first [l] habi l (List.mem_singleton_self l)
     have n0 : n = 0 := by
@@ -391,7 +391,7 @@ theorem advance_ret {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
     refine .inl ⟨sf, tf, _, .next hstep (.refl _), (pathAppend path1 (.next hstep2 (.refl _))).reaches,
       by simp [Alloc.step, sf], halted_stuck ctx.asm tf _ rfl, ho, ?_, ?_⟩
     · simp only [Asm.observe, tf, r0]
-      rcases hw with hw | hw <;> simp [hw, setWidth_normalizeAt_le w _ _ hW] at hW ⊢
+      simp [setWidth_normalizeAt_le w _ _ (result_bits_le_view hW)]
     · -- The ABI contract: the epilogue restores what the prologue saved, and no
       -- instruction of the run has written from the entry stack pointer upward.
       intro _ _

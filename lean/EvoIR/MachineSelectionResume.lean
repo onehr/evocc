@@ -73,17 +73,76 @@ theorem bank_for_return (σ : Subst inputWidths) (value : Source.Value) (bank : 
   cases slot <;> simp only [BankSlot.denote, WordExpr.rename_inputs_sound,
     FlagExpr.rename_inputs_sound, old] <;> rfl
 
-def resumeSlots (tokenCount : Nat) (type : Source.IntType) : List (Slot inputWidths) :=
-  [.word (inputWord type 0).word, .opaque tokenCount, .opaque (tokenCount+1)]
+/-- The IR word of a call result, over the fresh variable that holds the register `raw` of the
+callee. A narrow result is the low bits of the register; a wide one is the zero extension. -/
+def resultWord (type : Source.IntType) : CWord inputWidths :=
+  if type.width < 32 then ⟨type, .cast .trunc type.width (.var (inputName 0) 64 rfl)⟩
+  else inputWord type 0
 
-private theorem resume_slots_denote (σ : Subst inputWidths) (value : Source.Value)
-    (type : Source.IntType) (typed : value.type = type) (values : List IR.Value)
-    (memory : IR.Memory) :
+/-- The word that the machine result register takes: the register `raw`. -/
+def freshWord (type : Source.IntType) : WordExpr inputWidths :=
+  if type.width < 32 then .input ⟨64, .var (inputName 0) 64 rfl⟩ else .input (inputWord type 0).word
+
+def resumeSlots (tokenCount : Nat) (type : Source.IntType) : List (Slot inputWidths) :=
+  [.word (resultWord type).word, .opaque tokenCount, .opaque (tokenCount+1)]
+
+/-- The fresh variable of a call result holds the register that the callee returned. -/
+def returnRaw (σ : Subst inputWidths) (raw : BitVec 64) : Subst inputWidths :=
+  returnSubst σ ⟨.ulongLong, raw⟩
+
+theorem return_raw_fresh (σ : Subst inputWidths) (raw : BitVec 64) :
+    returnRaw σ raw (inputName 0) = raw := by
+  simp [returnRaw, returnSubst, inputName]
+  exact BitVec.setWidth_eq raw
+
+theorem result_word_value (σ : Subst inputWidths) (type : Source.IntType) (value : Source.Value)
+    (raw : BitVec 64) (typed : value.type = type) (related : ReturnedRaw type value.bits raw) :
+    (resultWord type).denote (returnRaw σ raw) = value := by
+  subst typed
+  rcases value with ⟨valueType, bits⟩
+  by_cases narrow : valueType.width < 32
+  · have hw : resultWord valueType =
+        ⟨valueType, .cast .trunc valueType.width (.var (inputName 0) 64 rfl)⟩ := by
+      simp only [resultWord, if_pos narrow]
+    simp only [ReturnedRaw, if_pos narrow] at related
+    have fits : valueType.width ≤ valueType.resultBits := by
+      cases valueType <;> simp [Source.IntType.resultBits, Source.IntType.width]
+    have low : raw.setWidth valueType.width = bits := by
+      have same := congrArg (fun x : BitVec valueType.resultBits => x.setWidth valueType.width) related
+      simpa only [BitVec.setWidth_setWidth_of_le _ fits, BitVec.setWidth_eq] using same
+    rw [hw]
+    simp only [CWord.denote, denoteTerm, denoteOp, return_raw_fresh, BitVec.truncate_eq_setWidth, low]
+  · simp only [ReturnedRaw, if_neg narrow] at related
+    subst related
+    have hw : resultWord valueType = inputWord valueType 0 := by simp only [resultWord, if_neg narrow]
+    rw [hw]
+    exact input_word_value (returnRaw σ (bits.setWidth 64)) 0 ⟨valueType, bits⟩
+      (by rw [return_raw_fresh])
+
+theorem fresh_word_value (σ : Subst inputWidths) (type : Source.IntType) (value : Source.Value)
+    (raw : BitVec 64) (typed : value.type = type) (related : ReturnedRaw type value.bits raw) :
+    (freshWord type).denote (returnRaw σ raw) = raw := by
+  by_cases narrow : type.width < 32
+  · have hf : freshWord type = .input ⟨64, .var (inputName 0) 64 rfl⟩ := by
+      simp only [freshWord, if_pos narrow]
+    rw [hf]
+    simp only [WordExpr.denote, denoteTerm, return_raw_fresh, BitVec.setWidth_eq]
+  · have fresh := result_word_value σ type value raw typed related
+    have hw : resultWord type = inputWord type 0 := by simp only [resultWord, if_neg narrow]
+    rw [hw] at fresh
+    simp only [ReturnedRaw, if_neg narrow] at related
+    have hf : freshWord type = .input (inputWord type 0).word := by
+      simp only [freshWord, if_neg narrow]
+    rw [hf]
+    exact (congrArg (fun result : Source.Value => result.bits.setWidth 64) fresh).trans related.symm
+
+private theorem resume_slots_denote (σ : Subst inputWidths) (value : Source.Value) (raw : BitVec 64)
+    (type : Source.IntType) (typed : value.type = type) (related : ReturnedRaw type value.bits raw)
+    (values : List IR.Value) (memory : IR.Memory) :
     (resumeSlots values.length type).map
-        (Slot.denote (returnSubst σ value) (privateToken (values ++ [.memory memory, .world]))) =
+        (Slot.denote (returnRaw σ raw) (privateToken (values ++ [.memory memory, .world]))) =
       [sourceValueIR value, .memory memory, .world] := by
-  have fresh : (inputWord type 0).denote (returnSubst σ value) = value := by
-    simpa only [typed] using return_subst_fresh σ value
+  have fresh := result_word_value σ type value raw typed related
   have word := congrArg sourceValueIR fresh
   have memoryToken : privateToken (values ++ [.memory memory, .world]) values.length = .memory memory := by
     simpa only [Nat.add_zero, privateToken, List.getElem?_cons_zero, Option.getD_some] using
@@ -95,20 +154,21 @@ private theorem resume_slots_denote (σ : Subst inputWidths) (value : Source.Val
     memoryToken, worldToken, Word.denote, CWord.word, CWord.denote, sourceValueIR] using
     congrArg (fun returned => [returned, IR.Value.memory memory, IR.Value.world]) word
 
+/-- The bindings of a call result in the caller. The callee returns the register `raw` for the
+IR value `value`. The fresh variable holds `raw`, and the IR slot of the result is `resultWord`. -/
 structure ResumeBindings (types : List IR.Ty) (oldScope : Scope inputWidths) (oldBank : Bank inputWidths)
     (sourceResults : List IR.Binding) (targetResults : List EvoIR.Machine.VReg)
     (type : Source.IntType) where
   scope : Scope inputWidths
   bank : Bank inputWidths
   targetArity : targetResults.length = 1
-  sound : ∀ σ value, value.type = type → ∀ values : List IR.Value,
-    values.map IR.Value.type = types → ∀ memory,
+  sound : ∀ σ value raw, value.type = type → ReturnedRaw type value.bits raw →
+    ∀ values : List IR.Value, values.map IR.Value.type = types → ∀ memory,
       IR.appendResults (oldScope.denote σ (privateToken values)) sourceResults
           [sourceValueIR value, .memory memory, .world] =
-        .ok (scope.denote (returnSubst σ value)
-          (privateToken (values ++ [.memory memory, .world]))) ∧
-      EvoIR.Machine.bind (bankDenote σ oldBank) targetResults [.int (value.bits.setWidth 64)] =
-        .ok (bankDenote (returnSubst σ value) bank)
+        .ok (scope.denote (returnRaw σ raw) (privateToken (values ++ [.memory memory, .world]))) ∧
+      EvoIR.Machine.bind (bankDenote σ oldBank) targetResults [.int raw] =
+        .ok (bankDenote (returnRaw σ raw) bank)
 
 def resumeBindings (types : List IR.Ty) (scope : Scope inputWidths) (bank : Bank inputWidths)
     (sourceResults : List IR.Binding) (targetResults : List EvoIR.Machine.VReg)
@@ -120,42 +180,38 @@ def resumeBindings (types : List IR.Ty) (scope : Scope inputWidths) (bank : Bank
           (resumeSlots types.length type) with
       | none => none
       | some next => some ⟨next, bound⟩
-    let freshWord := WordExpr.input (inputWord type 0).word
     if arity : targetResults.length = 1 then
       if unique : (targetResults.map EvoIR.Machine.VReg.id).eraseDups.length = targetResults.length then
-        let nextBank := bindWordValues bank.forReturn (targetResults.zip [freshWord])
+        let nextBank := bindWordValues bank.forReturn (targetResults.zip [freshWord type])
         return {
           scope := nextScope.val, bank := nextBank
           targetArity := arity
           sound := by
-            intro σ value typed values valueTypes memory
+            intro σ value raw typed related values valueTypes memory
             have length : values.length = types.length := by
               have same := congrArg List.length valueTypes
               simpa only [List.length_map] using same
-            have sourceBinding := append_private_sound (returnSubst σ value)
+            have sourceBinding := append_private_sound (returnRaw σ raw)
               (values ++ [.memory memory, .world]) scope.forReturn nextScope.val
               (types ++ [.memory, .world]) sourceResults (resumeSlots types.length type)
               (by simp only [List.map_append, valueTypes, List.map_cons, List.map_nil, IR.Value.type])
               nextScope.property
-            have oldSource : scope.forReturn.denote (returnSubst σ value)
+            have oldSource : scope.forReturn.denote (returnRaw σ raw)
                 (privateToken (values ++ [.memory memory, .world])) = scope.denote σ (privateToken values) := by
-              rw [scope_for_return]
+              rw [returnRaw, scope_for_return]
               exact scope_private_extension σ scope values [.memory memory, .world] (by simpa only [length] using bounded)
-            have slots := resume_slots_denote σ value type typed values memory
+            have slots := resume_slots_denote σ value raw type typed related values memory
             rw [length] at slots
             rw [oldSource, slots] at sourceBinding
-            have fresh : (inputWord type 0).denote (returnSubst σ value) = value := by
-              simpa only [typed] using return_subst_fresh σ value
-            have returned : freshWord.denote (returnSubst σ value) = value.bits.setWidth 64 := by
-              exact congrArg (fun result : Source.Value => result.bits.setWidth 64) fresh
             refine ⟨sourceBinding, ?_⟩
             rw [EvoIR.Machine.bind_exact _ targetResults _ (by simpa using arity) unique]
-            rw [bind_word_values_denote, bank_for_return]
+            rw [bind_word_values_denote, returnRaw, bank_for_return]
             apply congrArg Except.ok
             apply congrArg (EvoIR.Machine.bindValues (bankDenote σ bank))
-            have resultValues : [EvoIR.Machine.Value.int (value.bits.setWidth 64)] =
-                [freshWord].map (fun word => EvoIR.Machine.Value.int (word.denote (returnSubst σ value))) := by
-              simp only [List.map_cons, List.map_nil, returned]
+            have resultValues : [EvoIR.Machine.Value.int raw] =
+                [freshWord type].map (fun word =>
+                  EvoIR.Machine.Value.int (word.denote (returnRaw σ raw))) := by
+              simp only [List.map_cons, List.map_nil, fresh_word_value σ type value raw typed related]
             rw [resultValues, List.zip_map_right]
             rfl }
       else none
