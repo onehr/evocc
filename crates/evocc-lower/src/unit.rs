@@ -446,8 +446,20 @@ pub(super) fn lower_resolved_unit(
             }));
         }
     }
+    // Every file-scope register variable reserves its register in each function
+    // of the unit, also when no function reads it (EvoIR 10.1.18).
+    let mut reserved_registers: Vec<String> = Vec::new();
+    for label in global_registers.values() {
+        if let Ok(name) = assembly::canonical_register_name(target.isa(), label) {
+            let general = evocc_evoir::assembly_register_binding(&format!("r@{name}"))
+                .is_ok_and(|(_, number)| number.is_some());
+            if general && !reserved_registers.contains(&name) {
+                reserved_registers.push(name);
+            }
+        }
+    }
     let mut module = Module {
-        reserved_registers: Vec::new(),
+        reserved_registers,
         tls: Vec::new(),
         lifecycle: lifecycle
             .into_iter()

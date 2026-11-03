@@ -7443,9 +7443,10 @@ module, so every consumer of the text reserves the registers, the machine
 lane of `evo-ir-asm` included. The interpreters ignore it. The machine lane
 assigns no listed register in any function, so no function saves, restores or
 uses one for a value, and a read or a write of the variable meets the value
-that the program left. A register that allocation never assigns (`x16`,
-`x17`, `x18`, `x29`, `x30` and `sp` on AArch64) needs no entry and has none. A
-register that carries an argument or a result is `E4009` (EvoMIR Section 7).
+that the program left. A listed register that allocation never assigns (`x30` on AArch64, `ra` on
+RISC-V64) has no effect, and a register that no `asm` binding names (`x16`,
+`x18` and `sp` on AArch64) has no entry. A register that carries an argument or
+a result is `E4009` (EvoMIR Section 7).
 A binding of a listed register by an `asm` operand of a function is `E3021`.
 A table entry that is no general register, or repeats, is invalid.
 

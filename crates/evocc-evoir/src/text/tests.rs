@@ -492,7 +492,10 @@ fn the_reservation_table_prints_after_the_module_assembly_and_parses_back() {
     };
     let text = render_module(&module);
     assert_eq!(text, "asm \"nop\"\n\nreserve \"x28\"\nreserve \"x19\"\n");
-    assert_eq!(crate::parse_section9_module(text.as_bytes()).unwrap(), module);
+    assert_eq!(
+        crate::parse_section9_module(text.as_bytes()).unwrap(),
+        module
+    );
     for registers in [
         vec!["xmm1".to_owned()],
         vec!["nonsense".to_owned()],

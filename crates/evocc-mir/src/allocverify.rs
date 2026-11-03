@@ -13,6 +13,16 @@ pub fn verify_allocation(allocated: &Allocated) -> Result<(), VerifierRefusal> {
 
 /// Verify against the boundary and call-clobber facts of `target`'s ABI.
 pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<(), VerifierRefusal> {
+    verify_allocation_for_reserved(target, allocated, 0)
+}
+
+/// As [`verify_allocation_for`], and no value takes a general register of
+/// `reserved` (the reservation table of the module).
+pub fn verify_allocation_for_reserved(
+    target: Target,
+    allocated: &Allocated,
+    reserved: u32,
+) -> Result<(), VerifierRefusal> {
     crate::validate::validate_argument_placement_types(&allocated.input).map_err(|detail| {
         VerifierRefusal {
             code: "E4020",
@@ -30,17 +40,20 @@ pub fn verify_allocation_for(target: Target, allocated: &Allocated) -> Result<()
         });
     }
     match target.isa() {
-        crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation(
+        crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation_reserved(
             &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),
             allocated,
+            reserved,
         ),
-        crate::Isa::Riscv64 => crate::generic::allocverify::verify_allocation(
+        crate::Isa::Riscv64 => crate::generic::allocverify::verify_allocation_reserved(
             &crate::isa::riscv64::allocation::Riscv64Allocation,
             allocated,
+            reserved,
         ),
-        crate::Isa::X86_64 => crate::generic::allocverify::verify_allocation(
+        crate::Isa::X86_64 => crate::generic::allocverify::verify_allocation_reserved(
             &crate::isa::x86_64::allocation::X86_64Allocation,
             allocated,
+            reserved,
         ),
     }
 }
@@ -72,6 +85,16 @@ pub fn verify_allocation_against(
     input: &MFunction,
     allocated: &Allocated,
 ) -> Result<(), VerifierRefusal> {
+    verify_allocation_against_reserved(target, input, allocated, 0)
+}
+
+/// As [`verify_allocation_against`], with the registers of the reservation table.
+pub fn verify_allocation_against_reserved(
+    target: Target,
+    input: &MFunction,
+    allocated: &Allocated,
+    reserved: u32,
+) -> Result<(), VerifierRefusal> {
     if &allocated.input != input {
         return Err(VerifierRefusal {
             code: "E4020",
@@ -80,7 +103,7 @@ pub fn verify_allocation_against(
             detail: "retained allocation input differs from the caller's program".into(),
         });
     }
-    verify_allocation_for(target, allocated)
+    verify_allocation_for_reserved(target, allocated, reserved)
 }
 
 /// Preserve the existing constant terminator query.

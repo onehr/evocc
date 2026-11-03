@@ -5,6 +5,35 @@ use super::*;
 #[path = "assembly_x86_64.rs"]
 mod x86_64;
 
+/// The register that a register variable binds, spelled as EvoIR spells it
+/// for this target: `xN` on AArch64, the 64-bit name on x86-64 and the ABI
+/// name on RISC-V64.
+pub(super) fn canonical_register_name(
+    isa: evocc_types::Isa,
+    register: &str,
+) -> Result<String, String> {
+    Ok(match isa {
+        evocc_types::Isa::X86_64 => evocc_evoir::assembly_x86_64_binding_name(register)
+            .ok_or_else(|| {
+                format!("x86-64 inline assembly does not bind the register '{register}'")
+            })?,
+        evocc_types::Isa::Riscv64 => evocc_evoir::assembly_riscv64_name(register)
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                format!("RISC-V64 inline assembly does not bind the register '{register}'")
+            })?,
+        evocc_types::Isa::Aarch64 => {
+            if let Some(n) = register.strip_prefix(['d', 's']) {
+                format!("v{n}")
+            } else {
+                register
+                    .strip_prefix(['w', 'r'])
+                    .map_or_else(|| register.to_owned(), |n| format!("x{n}"))
+            }
+        }
+    })
+}
+
 impl<'a> FunctionLowerer<'a> {
     pub(super) fn bound_assembly_constraint(
         &self,
@@ -27,6 +56,14 @@ impl<'a> FunctionLowerer<'a> {
             return Ok(constraint.to_owned());
         }
         let register = self.register_variable_name(register, span)?;
+        if self.is_reserved(&register) {
+            return Err(LowerError::AsmOperand {
+                span,
+                reason: format!(
+                    "the register {register} is reserved by a file-scope register variable"
+                ),
+            });
+        }
         let base = if constraint == "rZ" { "r" } else { constraint };
         let bound = format!("{base}@{register}");
         evocc_evoir::assembly_register_binding(&bound)
@@ -42,30 +79,15 @@ impl<'a> FunctionLowerer<'a> {
         register: &str,
         span: SourceSpan,
     ) -> Result<String, LowerError> {
-        let refuse = |reason: String| LowerError::AsmOperand { span, reason };
-        Ok(match self.target.isa() {
-            evocc_types::Isa::X86_64 => evocc_evoir::assembly_x86_64_binding_name(register)
-                .ok_or_else(|| {
-                    refuse(format!(
-                        "x86-64 inline assembly does not bind the register '{register}'"
-                    ))
-                })?,
-            evocc_types::Isa::Riscv64 => evocc_evoir::assembly_riscv64_name(register)
-                .map(str::to_owned)
-                .ok_or_else(|| {
-                    refuse(format!(
-                        "RISC-V64 inline assembly does not bind the register '{register}'"
-                    ))
-                })?,
-            evocc_types::Isa::Aarch64 => {
-                if let Some(n) = register.strip_prefix(['d', 's']) {
-                    format!("v{n}")
-                } else {
-                    register
-                        .strip_prefix(['w', 'r'])
-                        .map_or_else(|| register.to_owned(), |n| format!("x{n}"))
-                }
-            }
+        canonical_register_name(self.target.isa(), register)
+            .map_err(|reason| LowerError::AsmOperand { span, reason })
+    }
+
+    /// Whether a file-scope register variable keeps `register` (as EvoIR
+    /// spells it) out of allocation.
+    fn is_reserved(&self, register: &str) -> bool {
+        self.global_registers.values().any(|label| {
+            canonical_register_name(self.target.isa(), label).is_ok_and(|name| name == register)
         })
     }
 

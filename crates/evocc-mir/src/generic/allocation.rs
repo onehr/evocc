@@ -190,6 +190,10 @@ const FRESH_BASE: u32 = SCRATCH_LIMIT;
 pub struct AllocationOptions {
     pub copy_hints: bool,
     pub reload_reuse: bool,
+    /// General registers (bit `n` is register `n`) that no value may take: the
+    /// registers that the reservation table of the module lists (EvoIR 10.1.18).
+    /// They are no variant, so they are not part of the name of the options.
+    pub reserved: u32,
 }
 
 impl AllocationOptions {
@@ -1589,6 +1593,7 @@ where
             *blockers.entry(*number).or_default() += 1;
         }
         let mut taken: BTreeSet<u8> = blockers.keys().copied().collect();
+        taken.extend((0..32).filter(|number| options.reserved >> number & 1 == 1));
         let mut pinned_here = BTreeSet::new();
         for (number, ranges) in &reserved {
             if interval.segments.iter().any(|&(start, end)| {

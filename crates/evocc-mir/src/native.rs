@@ -19,9 +19,7 @@ use evocc_types::EvoIRType;
 
 use crate::isa::aarch64::abi::{ProfileFeature, KERNEL};
 use crate::lane::is_register_type;
-use crate::{
-    allocate_for_with_options, verify_allocation_against, Refusal, RelocationModel, Target,
-};
+use crate::{allocate_for_with_options, Refusal, RelocationModel, Target};
 
 /// Where the native pipeline stopped.
 ///
@@ -253,6 +251,8 @@ fn compile_module_with_guard_control(
     // lowered module before any function is allocated or assembly is emitted.
     crate::validate_module(&lowered)
         .map_err(|detail| NativeStop::Verification(format!("invalid lowered EvoMIR: {detail}")))?;
+    let reserved = crate::reserved::reserved_registers(target, &module.reserved_registers)
+        .map_err(|detail| unsupported(None, &detail))?;
     let mut functions = Vec::new();
     let mut extension_report = String::new();
     for function in &lowered.functions {
@@ -361,16 +361,22 @@ fn compile_module_with_guard_control(
             None
         };
         let destroyed = controls.as_ref().unwrap_or(&destroyed);
-        let allocation_options = if protected {
-            crate::generic::allocation::AllocationOptions::default()
-        } else {
-            options.allocation
+        let allocation_options = crate::generic::allocation::AllocationOptions {
+            reserved,
+            ..if protected {
+                crate::generic::allocation::AllocationOptions::default()
+            } else {
+                options.allocation
+            }
         };
         let mut allocated = allocate_for_with_options(target, destroyed, allocation_options)
             .map_err(|detail| NativeStop::Allocation(format!("@{}: {detail}", function.name)))?;
         allocated.internal = source
             .is_some_and(|source| source.visibility == evocc_evoir::GlobalVisibility::Internal);
-        verify_allocation_against(target, destroyed, &allocated).map_err(|refusal| {
+        crate::allocverify::verify_allocation_against_reserved(
+            target, destroyed, &allocated, reserved,
+        )
+        .map_err(|refusal| {
             NativeStop::Verification(format!(
                 "@{}: {} {} in block {}: {}",
                 function.name, refusal.code, refusal.name, refusal.block, refusal.detail

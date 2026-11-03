@@ -297,6 +297,34 @@ where
     T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body> + PartialEq,
     A: AllocationTarget<C, I>,
 {
+    verify_allocation_reserved(target, allocated, 0)
+}
+
+/// As [`verify_allocation`], and no value takes a register of `reserved`
+/// (bit `n` is general register `n`).
+pub fn verify_allocation_reserved<I, T, C, A>(
+    target: &A,
+    allocated: &Allocated<I, T, C>,
+    reserved: u32,
+) -> Result<(), VerifierRefusal>
+where
+    C: AllocClass,
+    I: AllocInst<Reg = VirtualReg<C>> + PartialEq,
+    T: AllocTerm<Reg = VirtualReg<C>, Body = I::Body> + PartialEq,
+    A: AllocationTarget<C, I>,
+{
+    if let Some((id, number)) = allocated
+        .assignment
+        .iter()
+        .find(|(_, number)| **number < 32 && reserved >> **number & 1 == 1)
+    {
+        return Err(VerifierRefusal {
+            code: "E4020",
+            name: "allocation: verifier-refused",
+            block: 0,
+            detail: format!("%v{id} is in register {number}, which the module reserves"),
+        });
+    }
     let refuse = |block: u32, detail: String| VerifierRefusal {
         code: "E4020",
         name: "allocation: verifier-refused",

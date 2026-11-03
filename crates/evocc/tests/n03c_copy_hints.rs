@@ -81,6 +81,7 @@ fn native_copy_hints_match_off_and_clang_across_edges_and_calls() {
                     allocation: evocc_mir::generic::allocation::AllocationOptions {
                         copy_hints: matches!(prefix, "hint" | "combined" | "copy_reload"),
                         reload_reuse: matches!(prefix, "reload" | "copy_reload"),
+                        ..Default::default()
                     },
                     compact_constants: prefix == "combined",
                     frame: if prefix == "combined" {

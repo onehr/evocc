@@ -203,6 +203,7 @@ fn reload_reuse_preserves_values_across_clobbering_instructions() {
             AllocationOptions {
                 copy_hints,
                 reload_reuse: true,
+                ..Default::default()
             },
         )
         .unwrap();

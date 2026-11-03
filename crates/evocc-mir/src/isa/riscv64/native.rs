@@ -55,6 +55,8 @@ pub(crate) fn compile_module(
     }
     crate::validate_module(&lowered)
         .map_err(|detail| NativeStop::Verification(format!("invalid lowered EvoMIR: {detail}")))?;
+    let reserved = crate::reserved::reserved_registers(TARGET, &reachable.reserved_registers)
+        .map_err(|detail| NativeStop::Lowering(vec![refusal(String::new(), 0, 0, detail)]))?;
     let mut functions = Vec::new();
     for function in lowered
         .functions
@@ -65,13 +67,23 @@ pub(crate) fn compile_module(
         let destroyed =
             crate::regalloc::checked_out_of_ssa(function, !options.retain_dead_computations)
                 .map_err(|detail| NativeStop::Verification(format!("@{name}: {detail}")))?;
-        let mut allocated = crate::allocate_for(TARGET, &destroyed)
-            .map_err(|detail| NativeStop::Allocation(format!("@{name}: {detail}")))?;
+        let mut allocated = crate::allocate_for_with_options(
+            TARGET,
+            &destroyed,
+            AllocationOptions {
+                reserved,
+                ..AllocationOptions::default()
+            },
+        )
+        .map_err(|detail| NativeStop::Allocation(format!("@{name}: {detail}")))?;
         allocated.internal = reachable
             .functions
             .iter()
             .any(|source| &source.name == name && source.visibility == GlobalVisibility::Internal);
-        crate::verify_allocation_against(TARGET, &destroyed, &allocated).map_err(|refusal| {
+        crate::allocverify::verify_allocation_against_reserved(
+            TARGET, &destroyed, &allocated, reserved,
+        )
+        .map_err(|refusal| {
             NativeStop::Verification(format!(
                 "@{name}: {} {} in block {}: {}",
                 refusal.code, refusal.name, refusal.block, refusal.detail

@@ -3,3 +3,4 @@
 RecordShape.lp64d|byval(8, 4, lp64d=f32@0+i32@4)
 Lp64dPiece(offset,float,bits)|lp64d=f32@0+i32@4
 RecordShape.abi_align|byval(16, 16, abi_align=8)
+Module.reserved_registers|reserve "x28"
