@@ -4122,7 +4122,7 @@ hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive
 sysv_mark       := ", sysv=" ("empty" | "memory" | "x87" | "cx87" | sysv_class ["." sysv_class])
 sysv_class      := "none" | "integer" | "sse"
 lp64d_mark      := ", lp64d=" lp64d_piece ["+" lp64d_piece]
-lp64d_piece     := ("f32" | "f64" | "i8" | "i16" | "i32" | "i64") "@" integer
+lp64d_piece     := ("f16" | "f32" | "f64" | "i8" | "i16" | "i32" | "i64") "@" integer
 address_space   := "generic" | "global" | "stack" | "threadlocal"
 
 function        := "func " symbol "(" param_list ")"
@@ -5007,8 +5007,9 @@ registers. The front end finds the pieces as GCC 14 does. It flattens a
 scalars in member order, and it ignores a zero-width bit-field. A union, a
 pointer, a `__int128`, a `long double` or a third scalar stops the flattening;
 the record then carries no key and travels in integer registers. A piece is
-`f32`, `f64`, `i8`, `i16`, `i32` or `i64`, then `@` and its byte offset in the
-record. At least one piece is a float, the pieces do not overlap, and they lie
+`f16`, `f32`, `f64`, `i8`, `i16`, `i32` or `i64`, then `@` and its byte offset in the
+record. An `f16` piece is a `_Float16` member: it travels NaN-boxed in a
+floating-point register, as a half argument does (3.13.6). At least one piece is a float, the pieces do not overlap, and they lie
 in member order inside the record, except that an integer piece may run past
 its end: GCC 14 takes a bit-field of a packed record as a scalar of its
 declared type at the byte where it starts, so `{ double; int m : 22; }`, which
@@ -5016,8 +5017,8 @@ has 11 bytes, carries `f64@0+i32@8`. A call reads and writes only the bytes
 inside the record. Pieces that overlap, or that start outside the record, make
 the shape `E3049`. An anonymous argument carries no key,
 because anonymous operands use the integer convention. `E3049` reports a
-record with a zero-length array (GCC 14 and Clang 19 differ) or a binary16
-member (RV64GC has no register for it).
+record with a zero-length array (GCC 14 and Clang 19 differ) or a `__bf16`
+member.
 
 **Narrow integers across calls on Darwin.** The Apple arm64 convention has a
 caller extend an integer argument narrower than 32 bits, and a callee such a
@@ -9274,7 +9275,7 @@ to the signature spelling.
 
 ## Revision
 
-**Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. No registry, row of the Section 6.3 table or proved Core domain changes.
+**Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. The `lp64d=` piece `f16@N` (9.3, 10.1.3): a record of at most two scalars with a `_Float16` member travels NaN-boxed in a floating-point register on RISC-V64. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.13.1, 2026-11-03.** An integer piece of the `lp64d=` mark may run past the end of its record (9.3, 10.1.3), because GCC 14 flattens a bit-field of a packed record into a scalar of its declared type; a call transfers only the bytes inside the record. No registry, row of the Section 6.3 table or proved Core domain changes.
 

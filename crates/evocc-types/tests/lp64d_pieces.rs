@@ -79,7 +79,9 @@ fn an_integer_piece_may_run_past_the_end_of_a_packed_record() {
 
 #[test]
 fn pieces_have_the_widths_of_the_registers_that_carry_them() {
-    assert!(!shape(2, 2, &[float(0, 16)]).valid());
+    // A half is a float piece of two bytes (M6b); a float of eight bits has no register.
+    assert!(shape(2, 2, &[float(0, 16)]).valid());
+    assert!(!shape(1, 1, &[float(0, 8)]).valid());
     assert!(!shape(16, 16, &[float(0, 128)]).valid());
     assert!(!shape(16, 8, &[float(0, 64), integer(8, 128)]).valid());
     assert!(!shape(16, 8, &[float(0, 64), integer(8, 3)]).valid());

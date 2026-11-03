@@ -132,11 +132,33 @@ fn pieces_of(shape: RecordShape, positions: &Positions) -> Option<Lp64dPieces> {
 
 /// The register class of a floating-point piece.
 fn piece_class(piece: Lp64dPiece) -> RegClass {
-    if piece.bits == 32 {
+    if piece.bits <= 32 {
         RegClass::Simd32
     } else {
         RegClass::Simd64
     }
+}
+
+/// The floating-point register that holds `piece`, whose bits were loaded
+/// into `wide`. A half is NaN-boxed, as `fmv.w.x` boxes a word whose upper half
+/// is ones.
+fn piece_value(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    wide: VReg,
+    piece: Lp64dPiece,
+) -> VReg {
+    if piece.bits == 16 {
+        let half = lowerer.fresh(RegClass::Gpr32);
+        insts.push(MInst::Mov {
+            dst: half,
+            src: wide,
+        });
+        return super::half::boxed(lowerer, insts, half);
+    }
+    let value = lowerer.fresh(piece_class(piece));
+    float_from_bits(lowerer, insts, wide, value);
+    value
 }
 
 /// The entry registers and the prologue of one function being lowered.
@@ -422,9 +444,7 @@ pub(crate) fn return_pieces(
             Lp64dPieces::inside(piece, shape.size),
         );
         values.push(if piece.float {
-            let value = lowerer.fresh(piece_class(piece));
-            float_from_bits(lowerer, insts, bits, value);
-            value
+            piece_value(lowerer, insts, bits, piece)
         } else {
             bits
         });
@@ -663,8 +683,7 @@ fn pass_arguments(
                         let bytes = Lp64dPieces::inside(piece, shape.size);
                         let bits = load_chunk(lowerer, insts, base, align, offset, bytes);
                         if piece.float {
-                            let float = lowerer.fresh(piece_class(piece));
-                            float_from_bits(lowerer, insts, bits, float);
+                            let float = piece_value(lowerer, insts, bits, piece);
                             positions.take_float();
                             registers.push(float);
                         } else {

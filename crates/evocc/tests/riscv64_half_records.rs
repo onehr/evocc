@@ -50,19 +50,34 @@ DECL(R1) DECL(R2) DECL(R3) DECL(R4) DECL(R5) DECL(R6) DECL(R7) DECL(R8) DECL(R9)
 BACK(R1) BACK(R2) BACK(R3) BACK(R4) BACK(R5) BACK(R6) BACK(R7) BACK(R8) BACK(R9) BACK(R10) BACK(R11) BACK(R12) BACK(R13) BACK(R14)
 static unsigned long long seed = 88172645463325252ULL;
 static unsigned next(void) { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (unsigned)(seed >> 24); }
-static unsigned long long mix(unsigned long long acc, const unsigned char *p, unsigned n)
+static unsigned long long mix(unsigned long long acc, const void *p, unsigned n)
 {
-    for (unsigned i = 0; i < n; i++) acc = (acc ^ p[i]) * 1099511628211ULL;
+    const unsigned char *q = p;
+    for (unsigned i = 0; i < n; i++) acc = (acc ^ q[i]) * 1099511628211ULL;
     return acc;
 }
+/* The members only: the padding of a record is unspecified. */
+#define F(acc, m) acc = mix(acc, &(m), sizeof(m))
+#define HASH_R1(acc, v) F(acc, v.a)
+#define HASH_R2(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R3(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R4(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R5(acc, v) F(acc, v.a); F(acc, v.b); F(acc, v.c); F(acc, v.d)
+#define HASH_R6(acc, v) F(acc, v.a); F(acc, v.b); F(acc, v.c)
+#define HASH_R7(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R8(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R9(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R10(acc, v) F(acc, v.a); F(acc, v.b)
+#define HASH_R11(acc, v) F(acc, v.a[0]); F(acc, v.a[1])
+#define HASH_R12(acc, v) F(acc, v.x.a); F(acc, v.y)
+#define HASH_R13(acc, v) F(acc, v.a); F(acc, v.c)
+#define HASH_R14(acc, v) F(acc, v.a); F(acc, v.b)
 #define FILL(x) do { unsigned char b[sizeof x]; for (unsigned k = 0; k < sizeof b; k++) b[k] = (unsigned char)next(); memcpy(&x, b, sizeof b); } while (0)
 #define RUN(N, acc) do { \
     struct N x, y; FILL(x); FILL(y); \
     struct N r1 = N##_id(x), r2 = N##_two((int)next(), x, 2.5, y), r3 = N##_many(1, 2, 3, 4, 5, 6, 7, x, y); \
     struct N r4 = N##_stk(1, 2, 3, 4, 5, 6, 7, 8, x, y), r5 = N##_call(x, y); \
-    acc = mix(acc, (unsigned char *)&r1, sizeof r1); acc = mix(acc, (unsigned char *)&r2, sizeof r2); \
-    acc = mix(acc, (unsigned char *)&r3, sizeof r3); acc = mix(acc, (unsigned char *)&r4, sizeof r4); \
-    acc = mix(acc, (unsigned char *)&r5, sizeof r5); } while (0)
+    HASH_##N(acc, r1); HASH_##N(acc, r2); HASH_##N(acc, r3); HASH_##N(acc, r4); HASH_##N(acc, r5); } while (0)
 int main(void)
 {
     unsigned long long acc[14];

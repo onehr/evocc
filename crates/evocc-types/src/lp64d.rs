@@ -10,7 +10,7 @@ pub struct Lp64dPiece {
     pub offset: u32,
     /// A floating-point scalar; otherwise an integer one.
     pub float: bool,
-    /// Width in bits: 32 or 64 for a float, 8, 16, 32 or 64 for an integer.
+    /// Width in bits: 16, 32 or 64 for a float, 8, 16, 32 or 64 for an integer.
     pub bits: u8,
 }
 
@@ -22,7 +22,7 @@ impl Lp64dPiece {
 
     const fn valid(self) -> bool {
         if self.float {
-            matches!(self.bits, 32 | 64)
+            matches!(self.bits, 16 | 32 | 64)
         } else {
             matches!(self.bits, 8 | 16 | 32 | 64)
         }

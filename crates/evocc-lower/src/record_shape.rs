@@ -145,7 +145,7 @@ impl Walk<'_> {
     /// An integer or float scalar of at most one register.
     fn scalar(&mut self, ty: TypeId, offset: u64, float: bool) -> Result<(), Stop> {
         match self.size(ty)? {
-            bytes @ (1 | 2 | 4 | 8) if !float || bytes >= 4 => self.push(offset, float, bytes),
+            bytes @ (1 | 2 | 4 | 8) if !float || bytes >= 2 => self.push(offset, float, bytes),
             16 => Err(Stop::Integer),
             _ => Err(Stop::Unsupported),
         }
@@ -155,7 +155,16 @@ impl Walk<'_> {
         let kind = &self.types.get(ty).ok_or(Stop::Unsupported)?.kind;
         match kind {
             TypeKind::Int(_) | TypeKind::Enum(_) => self.scalar(ty, offset, false),
-            TypeKind::Float(_) => self.scalar(ty, offset, true),
+            TypeKind::Float(kind) if *kind != evocc_types::FloatKind::BF16 => {
+                self.scalar(ty, offset, true)
+            }
+            // A binary16 scalar is a floating-point scalar of two bytes, which
+            // travels NaN-boxed in a floating-point register.
+            TypeKind::TargetBuiltin(builtin)
+                if builtin.half_format() == Some(evocc_types::FloatKind::F16) =>
+            {
+                self.scalar(ty, offset, true)
+            }
             TypeKind::Complex(base) => {
                 // Only a complex type that opens the record is two pieces.
                 if !self.pieces.is_empty() {

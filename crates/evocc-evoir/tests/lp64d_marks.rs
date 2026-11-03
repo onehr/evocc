@@ -55,6 +55,13 @@ fn a_mark_names_its_pieces_and_round_trips() {
             }),
         ),
         (
+            " byval(8, 2, lp64d=f16@0+i32@4)",
+            ParamMark::ByVal(RecordShape {
+                lp64d: Some(pieces(&[(0, true, 16), (4, false, 32)])),
+                ..RecordShape::new(8, 2)
+            }),
+        ),
+        (
             " byval(9, 1, lp64d=i8@0+f64@1)",
             ParamMark::ByVal(RecordShape {
                 lp64d: Some(pieces(&[(0, false, 8), (1, true, 64)])),
@@ -111,8 +118,8 @@ func @record(%arg0: ptr<generic>, %arg1: mem<all>, %arg2: world) -> (mem<all>, w
 #[test]
 fn text_that_is_no_pieces_list_is_refused() {
     for mark in [
-        // A half float has no register on RV64GC.
-        " byval(2, 2, lp64d=f16@0)",
+        // A float of eight bits has no register.
+        " byval(1, 1, lp64d=f8@0)",
         // No float, so the integer convention applies and no key is spelled.
         " byval(16, 8, lp64d=i64@0+i64@8)",
         // Overlapping, unordered, beyond the record, and too many.
