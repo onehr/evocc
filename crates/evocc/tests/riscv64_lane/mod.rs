@@ -58,7 +58,9 @@ pub fn compile(directory: &Path, name: &str, options: &[&str], source: &str) {
     );
     let assembly = directory.join(format!("{name}.s"));
     let first = std::fs::read(&assembly).unwrap();
-    assert!(compile_output(directory, name, options, source).status.success());
+    assert!(compile_output(directory, name, options, source)
+        .status
+        .success());
     assert_eq!(
         std::fs::read(&assembly).unwrap(),
         first,

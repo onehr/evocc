@@ -151,7 +151,10 @@ fn register_variables_run_as_gcc_14_runs_them() {
     for (name, _) in PROGRAMS {
         for runtime in ["rosetta", "qemu"] {
             let oracle = printed(&directory, &format!("{name}.gcc.{runtime}"));
-            assert!(oracle.contains(' '), "{name} {runtime}: GCC printed {oracle:?}");
+            assert!(
+                oracle.contains(' '),
+                "{name} {runtime}: GCC printed {oracle:?}"
+            );
             for level in ["-O0", "-O2"] {
                 assert_eq!(
                     printed(&directory, &format!("{name}{level}.{runtime}")),
@@ -194,8 +197,14 @@ fn a_register_variable_outside_the_subset_is_refused_with_a_code_and_a_reason() 
         let output = evocc(&[TARGET, "--emit=asm", "/dev/stdin"], &source);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{source}: {stderr}");
-        assert!(stderr.contains("error[E3021]"), "{source}: expected E3021, got {stderr}");
-        assert!(stderr.contains(reason), "{source}: expected the reason {reason:?}, got {stderr}");
+        assert!(
+            stderr.contains("error[E3021]"),
+            "{source}: expected E3021, got {stderr}"
+        );
+        assert!(
+            stderr.contains(reason),
+            "{source}: expected the reason {reason:?}, got {stderr}"
+        );
     }
 }
 
@@ -215,16 +224,26 @@ fn a_file_scope_register_variable_reads_and_writes_its_register() {
         compile(&directory, &format!("global{level}"), &[level], source);
         let text = printed(&directory, &format!("global{level}.s"));
         for wanted in ["movq %r12, %", ", %r12", "movq %rbx, %", ", %rbx"] {
-            assert!(text.contains(wanted), "{level}: {wanted:?} missing in {text}");
+            assert!(
+                text.contains(wanted),
+                "{level}: {wanted:?} missing in {text}"
+            );
         }
-        assert!(!text.contains("mov %") && !text.contains(", r12"), "{level}: {text}");
+        assert!(
+            !text.contains("mov %") && !text.contains(", r12"),
+            "{level}: {text}"
+        );
     }
     for name in ["rsp", "r10", "xmm1", "bogus"] {
-        let source = format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
+        let source =
+            format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
         let output = evocc(&[TARGET, "--emit=asm", "/dev/stdin"], &source);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{name}: {stderr}");
-        assert!(stderr.contains("error[E3021]") && stderr.contains(name), "{name}: {stderr}");
+        assert!(
+            stderr.contains("error[E3021]") && stderr.contains(name),
+            "{name}: {stderr}"
+        );
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

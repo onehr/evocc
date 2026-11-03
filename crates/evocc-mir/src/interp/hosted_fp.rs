@@ -22,8 +22,13 @@ pub(super) fn runtime(
         let [MirValue::Ptr(result), operands @ ..] = args else {
             return Err(invalid());
         };
-        let parts = execute(symbol, operands, (&mut state.world, state.fp_model), fp_mode)?
-            .ok_or_else(invalid)?;
+        let parts = execute(
+            symbol,
+            operands,
+            (&mut state.world, state.fp_model),
+            fp_mode,
+        )?
+        .ok_or_else(invalid)?;
         for (index, part) in parts.into_iter().enumerate() {
             let MirValue::Vector(representation) = part else {
                 return Err(invalid());
@@ -33,7 +38,13 @@ pub(super) fn runtime(
                 .map_err(|error| memory_error(&error))?;
             let (memory, world) = state
                 .memory
-                .store_representation(&state.world, address, layout_for(16), &representation, false)
+                .store_representation(
+                    &state.world,
+                    address,
+                    layout_for(16),
+                    &representation,
+                    false,
+                )
                 .map_err(|error| memory_error(&error))?;
             state.memory = memory;
             state.world = world;

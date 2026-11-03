@@ -186,7 +186,11 @@ fn named_registers_run_as_gcc_14_runs_them() {
         let oracle = lane::printed(&directory, &format!("{name}.gcc0.out"));
         assert!(oracle.contains(' '), "{name}: GCC printed {oracle:?}");
         for other in ["gcc2", "clang2"] {
-            assert_eq!(lane::printed(&directory, &format!("{name}.{other}.out")), oracle, "{name} {other}");
+            assert_eq!(
+                lane::printed(&directory, &format!("{name}.{other}.out")),
+                oracle,
+                "{name} {other}"
+            );
         }
         for level in ["-O0", "-O2"] {
             assert_eq!(
@@ -208,12 +212,14 @@ fn named_registers_run_as_gcc_14_runs_them() {
 fn every_gcc_14_spelling_of_a_clobber_compiles() {
     let directory = lane::directory("asm-clobbers");
     let names = [
-        "zero", "ra", "gp", "tp", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "s1", "s2", "s11", "a0", "a1", "a7", "x0",
-        "x1", "x3", "x5", "x9", "x10", "x17", "x18", "x27", "x28", "x31", "f0", "f7", "f8", "f10", "f31", "ft0",
-        "ft7", "ft8", "ft11", "fs0", "fs1", "fs2", "fs11", "fa0", "fa7", "cc", "memory",
+        "zero", "ra", "gp", "tp", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "s1", "s2", "s11",
+        "a0", "a1", "a7", "x0", "x1", "x3", "x5", "x9", "x10", "x17", "x18", "x27", "x28", "x31",
+        "f0", "f7", "f8", "f10", "f31", "ft0", "ft7", "ft8", "ft11", "fs0", "fs1", "fs2", "fs11",
+        "fa0", "fa7", "cc", "memory",
     ];
     for (index, name) in names.iter().enumerate() {
-        let source = format!("int f(int x) {{ __asm__ volatile(\"nop\" ::: \"{name}\"); return x + 1; }}\n");
+        let source =
+            format!("int f(int x) {{ __asm__ volatile(\"nop\" ::: \"{name}\"); return x + 1; }}\n");
         lane::compile(&directory, &format!("clobber{index}"), &["-O0"], &source);
         lane::compile(&directory, &format!("clobber{index}o2"), &["-O2"], &source);
     }
@@ -223,7 +229,9 @@ fn every_gcc_14_spelling_of_a_clobber_compiles() {
 /// The border of the subset: a code and a reason that names the register.
 #[test]
 fn a_register_outside_the_subset_is_refused_with_a_code_and_a_reason() {
-    let clobber = |name: &str| format!("int f(int x) {{ __asm__ volatile(\"nop\" ::: \"{name}\"); return x; }}\n");
+    let clobber = |name: &str| {
+        format!("int f(int x) {{ __asm__ volatile(\"nop\" ::: \"{name}\"); return x; }}\n")
+    };
     let binding = |name: &str| {
         format!("long f(long x) {{ register long r __asm__(\"{name}\") = x; __asm__ volatile(\"nop\" : \"+r\"(r)); return r; }}\n")
     };
@@ -260,8 +268,14 @@ fn a_register_outside_the_subset_is_refused_with_a_code_and_a_reason() {
         let output = lane::evocc(&[lane::TARGET, "--emit=asm", "/dev/stdin"], &source);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{source}: {stderr}");
-        assert!(stderr.contains(&format!("error[{code}]")), "{source}: expected {code}, got {stderr}");
-        assert!(stderr.contains(reason), "{source}: expected the reason {reason:?}, got {stderr}");
+        assert!(
+            stderr.contains(&format!("error[{code}]")),
+            "{source}: expected {code}, got {stderr}"
+        );
+        assert!(
+            stderr.contains(reason),
+            "{source}: expected the reason {reason:?}, got {stderr}"
+        );
     }
 }
 
@@ -278,19 +292,38 @@ fn a_file_scope_register_variable_reads_and_writes_its_register() {
     for level in ["-O0", "-O2"] {
         lane::compile(&directory, &format!("global{level}"), &[level], source);
         let text = lane::printed(&directory, &format!("global{level}.s"));
-        let moves: Vec<&str> = text.lines().map(str::trim).filter(|line| line.starts_with("mv ")).collect();
-        assert!(moves.iter().any(|line| line.ends_with(", s11")), "{level}: no read of s11 in {text}");
-        assert!(moves.iter().any(|line| line.starts_with("mv s11, ")), "{level}: no write of s11 in {text}");
+        let moves: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("mv "))
+            .collect();
+        assert!(
+            moves.iter().any(|line| line.ends_with(", s11")),
+            "{level}: no read of s11 in {text}"
+        );
+        assert!(
+            moves.iter().any(|line| line.starts_with("mv s11, ")),
+            "{level}: no write of s11 in {text}"
+        );
         assert!(!text.contains("mov "), "{level}: {text}");
         script.push_str(&format!("$AS global{level}.s -o global{level}.o\n$CLANG -c global{level}.s -o global{level}.llvm.o\n"));
     }
     lane::expect_success("RISC-V64", &lane::qemu(&directory, &script), &directory);
-    for (name, reason) in [("t0", "t0"), ("sp", "sp"), ("fa0", "fa0"), ("bogus", "bogus")] {
-        let source = format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
+    for (name, reason) in [
+        ("t0", "t0"),
+        ("sp", "sp"),
+        ("fa0", "fa0"),
+        ("bogus", "bogus"),
+    ] {
+        let source =
+            format!("register long g __asm__(\"{name}\");\nlong get(void) {{ return g; }}\n");
         let output = lane::evocc(&[lane::TARGET, "--emit=asm", "/dev/stdin"], &source);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{name}: {stderr}");
-        assert!(stderr.contains("error[E3021]") && stderr.contains(reason), "{name}: {stderr}");
+        assert!(
+            stderr.contains("error[E3021]") && stderr.contains(reason),
+            "{name}: {stderr}"
+        );
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

@@ -712,14 +712,12 @@ impl<'a> FunctionLowerer<'a> {
             self.register_variable_name(label, span)?
         };
         let (read, write) = match self.target.isa() {
-            evocc_types::Isa::Aarch64 => (
-                format!("mov %0, {register}"),
-                format!("mov {register}, %0"),
-            ),
-            evocc_types::Isa::Riscv64 => (
-                format!("mv %0, {register}"),
-                format!("mv {register}, %0"),
-            ),
+            evocc_types::Isa::Aarch64 => {
+                (format!("mov %0, {register}"), format!("mov {register}, %0"))
+            }
+            evocc_types::Isa::Riscv64 => {
+                (format!("mv %0, {register}"), format!("mv {register}, %0"))
+            }
             // `%Q0` is the 64-bit name of the register of the operand, whatever
             // its width: a value of 32 bits or less keeps zero upper bits.
             evocc_types::Isa::X86_64 => (

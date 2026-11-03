@@ -164,7 +164,10 @@ fn an_over_aligned_object_and_a_vla_share_a_frame_on_riscv64() {
     );
     riscv64::expect_success("RISC-V64", &riscv64::qemu(&directory, &script), &directory);
     let oracle = riscv64::printed(&directory, "gcc0.out");
-    assert!(oracle.contains("one ") && oracle.contains("recurse "), "{oracle}");
+    assert!(
+        oracle.contains("one ") && oracle.contains("recurse "),
+        "{oracle}"
+    );
     for other in ["gcc2.out", "clang2.out", "evo-O0.out", "evo-O2.out"] {
         assert_eq!(
             riscv64::printed(&directory, other),
@@ -194,7 +197,10 @@ fn an_over_aligned_object_and_a_vla_share_a_frame_on_x86_64() {
                        qemu-x86_64 -cpu qemu64 ./evo-O2.static > evo-O2.qemu\n";
     x86_64::expect_success("QEMU", &x86_64::qemu(&directory, qemu_script), &directory);
     let oracle = x86_64::printed(&directory, "gcc0.out");
-    assert!(oracle.contains("one ") && oracle.contains("recurse "), "{oracle}");
+    assert!(
+        oracle.contains("one ") && oracle.contains("recurse "),
+        "{oracle}"
+    );
     for other in ["gcc2.out", "clang2.out", "evo-O0.out", "evo-O2.out"] {
         assert_eq!(
             x86_64::printed(&directory, other),

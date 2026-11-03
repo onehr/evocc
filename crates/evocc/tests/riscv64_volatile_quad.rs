@@ -154,8 +154,14 @@ fn a_volatile_quad_access_reads_and_writes_the_low_half_first() {
     }
     lane::expect_success("RISC-V64", &lane::qemu(&directory, &script), &directory);
     let oracle = lane::printed(&directory, "values.gcc0.out");
-    assert!(oracle.contains("rd c0004000000000000000000000000000\n"), "{oracle}");
-    assert!(oracle.contains("rdi 0123456789abcdef0fedcba987654321\n"), "{oracle}");
+    assert!(
+        oracle.contains("rd c0004000000000000000000000000000\n"),
+        "{oracle}"
+    );
+    assert!(
+        oracle.contains("rdi 0123456789abcdef0fedcba987654321\n"),
+        "{oracle}"
+    );
     assert_eq!(lane::printed(&directory, "values.gcc2.out"), oracle);
     assert_eq!(lane::printed(&directory, "values.clang2.out"), oracle);
     // GCC 14 stores the low half first; Clang 19 stores the high half first,

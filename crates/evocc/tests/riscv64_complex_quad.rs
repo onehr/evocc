@@ -126,8 +126,12 @@ fn a_complex_long_double_product_and_quotient_call_the_helpers_as_gcc_14_does() 
     }
     // The calls of the helpers are in the assembly text of the callee.
     for suffix in ["evo0", "evo2"] {
-        let assembly = std::fs::read_to_string(directory.join(format!("callee-{suffix}.s"))).unwrap();
-        assert!(assembly.contains("__multc3") && assembly.contains("__divtc3"), "{suffix}");
+        let assembly =
+            std::fs::read_to_string(directory.join(format!("callee-{suffix}.s"))).unwrap();
+        assert!(
+            assembly.contains("__multc3") && assembly.contains("__divtc3"),
+            "{suffix}"
+        );
     }
     let mut script = String::from(lane::TOOLS);
     script.push_str(&objects("callee"));

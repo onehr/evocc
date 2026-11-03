@@ -264,7 +264,10 @@ impl Entry {
             let half = lowerer.fresh(RegClass::Gpr32);
             self.args.push(wide);
             self.positions.take(1);
-            self.prologue.push(MInst::Mov { dst: half, src: wide });
+            self.prologue.push(MInst::Mov {
+                dst: half,
+                src: wide,
+            });
             lowerer.bind(&arg.value, half);
         }
     }

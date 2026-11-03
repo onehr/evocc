@@ -209,7 +209,10 @@ fn the_register_file_reserves_the_registers_of_design_section_4_3() {
 /// fixed registers of the table and for no other.
 #[test]
 fn the_names_of_evoir_spell_the_register_file_of_riscv64() {
-    use evocc_evoir::{assembly_clobber, assembly_register_binding, assembly_riscv64_name, assembly_riscv64_register};
+    use evocc_evoir::{
+        assembly_clobber, assembly_register_binding, assembly_riscv64_name,
+        assembly_riscv64_register,
+    };
     for number in 0..32_u8 {
         let general = regfile::GPR64_VIEW.names[usize::from(number)];
         let floating = regfile::SIMD64_VIEW.names[usize::from(number)];
@@ -223,20 +226,40 @@ fn the_names_of_evoir_spell_the_register_file_of_riscv64() {
             (number != regfile::STACK_POINTER).then_some(number),
             "{general}"
         );
-        assert_eq!(assembly_riscv64_register(floating), Some(64 + number), "{floating}");
+        assert_eq!(
+            assembly_riscv64_register(floating),
+            Some(64 + number),
+            "{floating}"
+        );
         let constraint = format!("r@{general}");
         let binding = assembly_register_binding(&constraint);
-        assert_eq!(binding.is_ok(), regfile::FIXED_ASM.contains(&number), "{general}");
+        assert_eq!(
+            binding.is_ok(),
+            regfile::FIXED_ASM.contains(&number),
+            "{general}"
+        );
         if let Ok(bound) = binding {
             assert_eq!(bound, ("r", Some(number)));
         }
         // No floating-point register is bound: RISC-V64 has no such operand.
-        assert!(assembly_register_binding(&format!("w@{floating}")).is_err(), "{floating}");
-        assert!(assembly_register_binding(&format!("r@{floating}")).is_err(), "{floating}");
-        assert_eq!(assembly_clobber(general), number != regfile::STACK_POINTER, "{general}");
+        assert!(
+            assembly_register_binding(&format!("w@{floating}")).is_err(),
+            "{floating}"
+        );
+        assert!(
+            assembly_register_binding(&format!("r@{floating}")).is_err(),
+            "{floating}"
+        );
+        assert_eq!(
+            assembly_clobber(general),
+            number != regfile::STACK_POINTER,
+            "{general}"
+        );
         assert!(assembly_clobber(floating), "{floating}");
     }
-    for name in ["fp", "x32", "f32", "x00", "x+1", "w10", "d0", "q0", "xzr", "s12", "a8"] {
+    for name in [
+        "fp", "x32", "f32", "x00", "x+1", "w10", "d0", "q0", "xzr", "s12", "a8",
+    ] {
         assert_eq!(assembly_riscv64_name(name), None, "{name}");
     }
 }
