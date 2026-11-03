@@ -1,6 +1,6 @@
 version expansions.v1
 target riscv64
-sha256 8616fe49bd0f6a8dbbc18a2bcec6626e420200b0c710f630df02a6c752f273c3
+sha256 fc1dc8bdf8b55747eb2f6b3b548d03173c1a0541f7bcc0173d5b6b92f6205d3e
 march rv64gc
 mabi lp64d
 emit i,m,a,f,d
@@ -35,7 +35,7 @@ inst Cset exits=b admit=general scratch=SCRATCH_UNIT flags=use
 inst Csel exits=b admit=general scratch=SCRATCH_UNIT,SCRATCH_WORK flags=use
 inst Bl exits=b,c,d admit=floating scratch=LINK_REGISTER flags=none
 inst Blr exits=b,c,d admit=floating scratch=LINK_REGISTER flags=none
-inst Ldp exits=c admit=general scratch=- flags=none
+inst Ldp exits=c admit=general scratch=SCRATCH_WORK flags=none
 inst Stp exits=c admit=general scratch=- flags=none
 inst SpillStore exits=b,d admit=floating scratch=SCRATCH_UNIT flags=none
 inst SpillReload exits=b,d admit=floating scratch=SCRATCH_UNIT flags=none

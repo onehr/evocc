@@ -4,8 +4,8 @@
 //!
 //! An access that is not aligned to its width moves in the widest units its
 //! alignment admits and never reads or writes outside the object. A volatile
-//! access is always one instruction; the admission refuses a volatile access
-//! that would need more.
+//! access is always one instruction per unit; the admission refuses a volatile
+//! access that would need more.
 
 use super::constants::{fits_i12, materialize};
 use super::emit::{address_label, memory_access, zero_upper, Body, FrameFacts, Regs};
@@ -52,6 +52,7 @@ pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &Frame
             rt2,
             base,
             offset,
+            volatile,
             ..
         }
         | MInst::Stp {
@@ -59,10 +60,11 @@ pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>, frame: &Frame
             rt2,
             base,
             offset,
+            volatile,
             ..
         } => pair(
             body,
-            matches!(inst, MInst::Ldp { .. }),
+            (matches!(inst, MInst::Ldp { .. }), *volatile),
             [regs.of(*rt1), regs.of(*rt2)],
             regs.of(*base),
             *offset,
@@ -310,9 +312,22 @@ pub(super) fn store(
 }
 
 /// `ldp` and `stp` as two accesses at `offset` and `offset + 8`. A pair that
-/// loads over its own base reads that half last.
-pub(super) fn pair(body: &mut Body, load: bool, [a, b]: [&str; 2], base: &str, offset: i64) {
-    if load {
+/// loads over its own base reads that half last. A volatile pair accesses the
+/// low half first, as GCC 14 does and Clang 19 does not; a volatile load over
+/// its own base reads the low half into `t1` and moves it after the second
+/// access.
+pub(super) fn pair(
+    body: &mut Body,
+    (load, volatile): (bool, bool),
+    [a, b]: [&str; 2],
+    base: &str,
+    offset: i64,
+) {
+    if load && volatile && a == base {
+        memory_access(body, "ld", "t1", base, offset);
+        memory_access(body, "ld", b, base, offset + 8);
+        body.op(format_args!("mv {a}, t1"));
+    } else if load {
         let order = if a == base {
             [(b, 8), (a, 0)]
         } else {
