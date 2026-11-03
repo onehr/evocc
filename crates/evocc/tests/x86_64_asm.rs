@@ -337,6 +337,12 @@ fn a_form_outside_the_subset_is_refused_with_a_code_and_a_reason() {
             "frame register",
         ),
         (
+            "stack register clobber",
+            "void f(void) { __asm__ volatile(\"\" ::: \"rsp\"); }",
+            "E3021",
+            "clobber",
+        ),
+        (
             "x87 register clobber",
             "void f(void) { __asm__ volatile(\"\" ::: \"st\"); }",
             "E3021",
