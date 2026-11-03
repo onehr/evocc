@@ -287,6 +287,7 @@ fn helper_shape(symbol: &str, args: &[VReg], results: &[VReg]) -> Result<(), Str
     if shape == helper.classes()
         || shape == helper.pair_classes()
         || Some(&shape) == helper.packed_classes().as_ref()
+        || Some(&shape) == helper.memory_classes().as_ref()
     {
         Ok(())
     } else {

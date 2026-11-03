@@ -70,6 +70,16 @@ impl Helper {
         (self.complex && self.instruction.result.ty == EvoIRType::F32)
             .then(|| (self.classes().0, vec![RegClass::Simd64]))
     }
+    /// The classes of a call on RISC-V64 when the helper returns through
+    /// memory: the hidden pointer, then the pairs of the four operands of
+    /// `__multc3` and `__divtc3`, and no result register.
+    pub(crate) fn memory_classes(&self) -> Option<(Vec<RegClass>, Vec<RegClass>)> {
+        (self.complex && self.instruction.result.ty == EvoIRType::F128).then(|| {
+            let (mut arguments, _) = self.pair_classes();
+            arguments.insert(0, RegClass::Gpr64);
+            (arguments, Vec::new())
+        })
+    }
     pub(crate) fn is_complex(&self) -> bool {
         self.complex
     }

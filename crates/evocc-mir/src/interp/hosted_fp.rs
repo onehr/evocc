@@ -5,7 +5,48 @@ use evocc_types::{
     EvoIRType,
 };
 
-pub(super) fn execute(
+/// Only qualified hosted numeric helpers have a model here. A module's
+/// own definition is executed first; unrelated unresolved calls stay errors.
+/// On RISC-V64 the 32 bytes of `__multc3` and `__divtc3` go through the hidden
+/// pointer, the first argument, in two stores of 16 bytes.
+pub(super) fn runtime(
+    symbol: &str,
+    args: &[MirValue],
+    state: &mut State,
+    fp_mode: Option<crate::FpCallMode>,
+) -> Result<Option<Vec<MirValue>>, MirError> {
+    if state.fp_model == FpModel::Riscv64 && matches!(symbol, "__multc3" | "__divtc3") {
+        let invalid = || MirError::Invalid {
+            detail: format!("invalid @{symbol} arguments"),
+        };
+        let [MirValue::Ptr(result), operands @ ..] = args else {
+            return Err(invalid());
+        };
+        let parts = execute(symbol, operands, (&mut state.world, state.fp_model), fp_mode)?
+            .ok_or_else(invalid)?;
+        for (index, part) in parts.into_iter().enumerate() {
+            let MirValue::Vector(representation) = part else {
+                return Err(invalid());
+            };
+            let address = result
+                .checked_offset(16 * index as i64)
+                .map_err(|error| memory_error(&error))?;
+            let (memory, world) = state
+                .memory
+                .store_representation(&state.world, address, layout_for(16), &representation, false)
+                .map_err(|error| memory_error(&error))?;
+            state.memory = memory;
+            state.world = world;
+        }
+        return Ok(Some(Vec::new()));
+    }
+    if let Some(values) = execute(symbol, args, (&mut state.world, state.fp_model), fp_mode)? {
+        return Ok(Some(values));
+    }
+    Ok(wide_division_runtime(symbol, args)?.map(Vec::from))
+}
+
+fn execute(
     symbol: &str,
     args: &[MirValue],
     (world, model): (&mut WorldState, FpModel),

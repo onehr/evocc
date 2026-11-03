@@ -444,3 +444,60 @@ fn compare(
     l.bind(&operation.result, dst);
     Ok(())
 }
+
+/// The parts of a binary128 complex product or quotient. libgcc's helper
+/// returns its 32 bytes through memory, so a frame slot is the hidden pointer,
+/// the first argument; the four operands follow as pairs, and the last half
+/// of the fourth takes the first stack word. The parts are loaded afterwards.
+pub(crate) fn complex_parts(
+    l: &mut Lowerer,
+    out: &mut Vec<MInst>,
+    (first, second): (&FloatingInst, Option<&FloatingInst>),
+    (symbol, strict): (&str, bool),
+) -> Result<(), String> {
+    let slot = l.fresh(RegClass::Gpr64);
+    out.push(MInst::FrameSlot {
+        dst: slot,
+        origin: RECORD_ORIGIN_BASE + l.record_origins,
+        size: 32,
+        align: 16,
+    });
+    l.record_origins += 1;
+    let mut args = vec![slot];
+    for argument in &first.arguments {
+        args.extend(l.registers(argument)?);
+    }
+    out.push(MInst::FpEnvCheck { strict });
+    out.push(MInst::Bl {
+        symbol: symbol.into(),
+        args,
+        results: Vec::new(),
+        fp_mode: Some(if strict {
+            crate::FpCallMode::Strict
+        } else {
+            crate::FpCallMode::Fixed
+        }),
+        returns_twice: false,
+    });
+    for operation in std::iter::once(first).chain(second) {
+        let imaginary = matches!(
+            operation.op,
+            FloatingOp::ComplexMul { imaginary: true } | FloatingOp::ComplexDiv { imaginary: true }
+        );
+        let (low, high) = l.fresh_pair();
+        for (dst, offset) in [(low, 0), (high, 8)] {
+            out.push(MInst::Load {
+                align: 0,
+                dst,
+                base: slot,
+                offset: offset + 16 * i64::from(imaginary),
+                kind: LoadKind::X,
+                volatile: false,
+                mask: None,
+                transport: false,
+            });
+        }
+        l.bind_pair(&operation.result, low, high);
+    }
+    Ok(())
+}

@@ -397,12 +397,9 @@ pub fn interpret_module_with_fp_environment(
                             values,
                             results.clone(),
                         )?;
-                    } else if let Some(outputs) = hosted_numeric_runtime(
-                        symbol,
-                        &values,
-                        (&mut state.world, state.fp_model),
-                        fp_mode,
-                    )? {
+                    } else if let Some(outputs) =
+                        hosted_fp::runtime(symbol, &values, &mut state, fp_mode)?
+                    {
                         if results.len() != outputs.len() {
                             return Err(MirError::Invalid {
                                 detail: format!("@{symbol} has the wrong result register count"),
@@ -587,20 +584,6 @@ pub fn interpret_module_with_fp_environment(
 
 mod floating;
 mod hosted_fp;
-
-/// Only qualified hosted numeric helpers have a model here. A module's
-/// own definition is executed first; unrelated unresolved calls stay errors.
-fn hosted_numeric_runtime(
-    symbol: &str,
-    args: &[MirValue],
-    world: (&mut WorldState, FpModel),
-    fp_mode: Option<crate::FpCallMode>,
-) -> Result<Option<Vec<MirValue>>, MirError> {
-    if let Some(values) = hosted_fp::execute(symbol, args, world, fp_mode)? {
-        return Ok(Some(values));
-    }
-    Ok(wide_division_runtime(symbol, args)?.map(Vec::from))
-}
 
 fn wide_division_runtime(
     symbol: &str,

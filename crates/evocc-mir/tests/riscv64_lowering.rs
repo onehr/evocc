@@ -478,11 +478,6 @@ fn a_double_complex_product_lowers_to_a_helper_call() {
 
 #[test]
 fn forms_outside_the_scope_are_refused_by_name() {
-    assert_refused(
-        COMPLEX_QUAD_PRODUCT,
-        "E4009",
-        "complex long double multiplication and division",
-    );
     assert_refused(FLOATING_RECORD, "E4009", "records with floating-point");
     let patchable = LEAF.replacen("target_default", "target_default patchable_entry=2,0", 1);
     assert_refused(&patchable, "E4009", "patchable function entry");
@@ -496,8 +491,16 @@ fn forms_outside_the_scope_are_refused_by_name() {
 /// by their pieces and a variadic function are inside M3.
 #[test]
 fn floating_point_piece_records_and_varargs_are_admitted() {
-    // A half at a boundary is inside since M6a.
-    for text in [FLOATING, BINARY128, LP64D_RECORD, VARIADIC, HALF] {
+    // A half at a boundary and the product of binary128 complex values are
+    // inside since M6a.
+    for text in [
+        FLOATING,
+        BINARY128,
+        LP64D_RECORD,
+        VARIADIC,
+        HALF,
+        COMPLEX_QUAD_PRODUCT,
+    ] {
         assert!(lowers(text), "{text}");
         assert_eq!(
             outside_scope(text, &CodegenOptions::default()),

@@ -42,11 +42,6 @@ fn assert_refused(options: &[&str], source: &str, code: &str, subject: &str) {
 fn source_forms_outside_the_scope_are_refused_by_name() {
     let cases = [
         (
-            "long double _Complex product(long double _Complex a, long double _Complex b) { return a * b; }",
-            "E4009",
-            "complex long double multiplication and division",
-        ),
-        (
             "typedef int v4 __attribute__((vector_size(16)));\nv4 add(v4 a, v4 b) { return a + b; }",
             "E4002",
             "vectors",
@@ -276,8 +271,8 @@ fn a_used_static_function_is_emitted_or_refused_and_never_dropped() {
     assert!(!text.contains("dropped"), "{text}");
     assert_refused(
         &[],
-        "static __attribute__((used)) long double _Complex product(long double _Complex a, long double _Complex b) { return a * b; }\n",
+        "static __attribute__((used)) char bump(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }\n",
         "E4009",
-        "complex long double multiplication and division",
+        "atomic read-modify-write of fewer than four bytes",
     );
 }

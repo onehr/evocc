@@ -193,6 +193,15 @@ pub(crate) fn lower_complex_parts(
         _ => "tc3",
     };
     let symbol = format!("__{}{suffix}", if division { "div" } else { "mul" });
+    if target.isa() == crate::Isa::Riscv64 && kind == evocc_types::FloatKind::F128 {
+        crate::isa::riscv64::quad::complex_parts(
+            lowerer,
+            insts,
+            (first, second),
+            (&symbol, strict),
+        )?;
+        return Ok(Some(1 + usize::from(second.is_some())));
+    }
     let args = first
         .arguments
         .iter()
