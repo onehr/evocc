@@ -179,6 +179,7 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **V10f — The narrow integer types at the source level of the proof path: a local, a cast, an operand, a condition and a `switch` selector** — `DONE`, P1. `601fe7a3`, `1401cb73`, `8b5f6351`, `66fc977f`, `ddb4ffa9`, `7850593b`.
 - [x] **V10g1 — A narrow value whose truncation cuts no bit: the cause of three refusals at `lowering`** — `DONE`, P1. `02517128`.
 - [x] **V10g2 — The proof path without the option `exact_joins`** — `DONE`, P1. `18538165`.
+- [x] **V10h — The ABI contract in the pipeline theorem, and the trusted target semantics in the Lean receipt** — `DONE`, P1. `465133b5`, `f25700cd`, `4f697e80`, `32a010d2`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
   - A `switch` counts as able to fall through, so a function that ends in a `switch` needs a `return` after it, and a local that a `switch` first sets is not initialized after it.
   - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).

@@ -25,6 +25,8 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - `evo prove` passes a loop or a branch whose narrow value the machine keeps in a 32-bit register while EvoIR truncates it: `2 & n` of a `char`, `(p0 < k) & ~n` of an `unsigned char` and the test of `x & 128` as a `short`. The checker drops a truncation that cuts no bit. The text of the proof path is the ordinary text for every program: the option `CodegenOptions::exact_joins` is gone.
 
+- The theorem of `evo prove` states what a returning function leaves to its caller: the stack pointer, `x29`, `x30`, `x19` to `x28` and the memory from the entry stack pointer upward have their entry values (`Asm.Proof.AbiContract`). The Lean receipt pins the AArch64 semantics, the entry assumption, the contract and the statement of `checkPipeline_sound`. No compilation output changes.
+
 ## [0.1.0] - 2026-10-30
 
 The first public version.

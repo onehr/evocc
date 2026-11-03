@@ -477,6 +477,10 @@ AArch64 calling convention:
 - if the assembly runs forever, the source runs forever too;
 - the assembly never reaches a state where it cannot continue.
 
+A function that returns a value also leaves the caller's state as it found it: the stack pointer, the
+frame pointer `x29`, the link register `x30`, the registers `x19` to `x28` and the stack memory
+above the entry stack pointer have their entry values.
+
 The Lean kernel checks the theorem once, for all inputs. Each compilation then runs only the
 compiled checker. The theorem uses no axiom beyond the three standard axioms of Lean.
 [Section 5 of the verification contract](https://github.com/onehr/evocc/blob/main/spec/verification.md#5-the-pipeline-theorem)

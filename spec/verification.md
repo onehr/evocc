@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.3.1** | **Pinned ground truth**
+**Revision 3.0.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -22,11 +22,12 @@ driver publishes an output only if the compiled Lean checker accepts each stage 
 check for each selected entry. An accepted result is "checked from typed Core source to final
 assembly text": for the selected entry, every argument list of its parameter types and every ABI
 entry state, the AArch64 semantics of the published text refines the Lean semantics of the exported
-typed Core source (section 5). The kernel checks the theorem once, for all inputs; a run executes
-the compiled checker and sends no proof term to the kernel. Not claimed: that EvoCC compiles each C
-program correctly (the compiler stays untrusted, and the checker can refuse a valid program); the C
-text before the export, GNU C, Linux, the assembler, the linker, the runtime or the hardware;
-ordinary output, which has no proof label; speed or size.
+typed Core source, and each return to the caller restores the stack pointer, `x29`, `x30`, `x19` to
+`x28` and the memory from the entry stack pointer upward (section 5). The kernel checks the theorem
+once, for all inputs; a run executes the compiled checker and sends no proof term to the kernel. Not
+claimed: that EvoCC compiles each C program correctly (the compiler stays untrusted, and the checker
+can refuse a valid program); the C text before the export, GNU C, Linux, the assembler, the linker,
+the runtime or the hardware; ordinary output, which has no proof label; speed or size.
 
 ## 2. The checked subset `core-v1`
 
@@ -177,7 +178,9 @@ A loop under `if (0)` has no block and no row, and the checker refuses it with o
 Each level has a deterministic `step : State → Option State` (`none`: halted) and no fuel. The
 theorem mentions only the first and the last level. The source semantics must match C for `core-v1`
 under the checked UB profile. The AArch64 state has `x0` to `x30` with 32-bit views, `sp`, NZCV and
-byte memory; an access outside `[low, high)` faults; `brk #imm` halts with diagnostic `imm`.
+byte memory; an access outside `[low, high)` faults; `brk #imm` halts with diagnostic `imm`. The
+state has no floating-point register, so no instruction of the subset changes `v8` to `v15`, and the
+contract of section 5.2 does not model them.
 
 ### 3.2 Observation
 
@@ -441,6 +444,10 @@ theorem checkAsm_sound (p : Alloc.Program) (asm : File) (hints : List FrameHint)
 The hypotheses are `abi` (`Asm.Proof.AbiEntry`: an ABI entry state with 64-bit machine arguments),
 `rv` (`Asm.Proof.ResultView`: each returned location is at least as wide as the result type) and
 `safe` (`Asm.Proof.Safe`: each reachable allocated state steps or has an observation).
+`Asm.Proof.checkAsm_abi` (`Asm/Soundness.lean`) has the same hypotheses and concludes
+`Asm.Proof.ReturnsAbi asm t0 E` (5.2). The relation of `checkAsm_sound` carries its facts in the
+outermost frame (`Origin`, `Asm/Relation.lean`): the frame record, the save slots and the memory from
+`E` upward keep the entry values.
 `Asm.Proof.source_asm_refines` (`Asm/Baseline.lean`) composes the stages to the AST. The pipeline
 discharges `safe` by allocation, `rv` by `Pipeline.resultView_of_ok`, and replaces `abi` (5.3).
 
@@ -482,7 +489,8 @@ theorem checkPipeline_sound {input : Input} (accepted : checkPipeline input = tr
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E
 
 theorem checkPipelineTexts_sound {texts : Texts} {report : String}
     (accepted : checkPipelineTexts texts = .accepted report) :
@@ -494,13 +502,34 @@ theorem checkPipelineTexts_sound {texts : Texts} {report : String}
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E
 ```
 
 `Asm.Proof.SourceToAsmRefines` (`Asm/Baseline.lean`) is `Refines` from the source to AArch64 with
 `observeSource` and `Asm.observe`. The only hypotheses are the accepted check, typed arguments and
 the ABI entry state. The proof joins `check_source_target_refines`, `Pipeline.rewriteChain_refines`,
-`checked`, `checkAllocation_sound_args` and `checkAsm_sound` with `Refines.trans`.
+`checked`, `checkAllocation_sound_args` and `checkAsm_sound` with `Refines.trans`, and takes
+`ReturnsAbi` from `checkAsm_abi`.
+
+`Asm.Proof.ReturnsAbi` and `Asm.Proof.AbiContract` (`Asm/Relation.lean`) state what a return leaves
+to the caller:
+
+```lean
+def AbiContract (t0 : Asm.State) (E : Nat) (t : Asm.State) : Prop :=
+  t.sp = BitVec.ofNat 64 E ∧ t.regs 29 = t0.regs 29 ∧ t.regs 30 = t0.regs 30 ∧
+  (∀ n, 19 ≤ n → n ≤ 28 → t.regs n = t0.regs n) ∧
+  ∀ a, E ≤ a → a < t0.high → t.memory a = t0.memory a
+
+def ReturnsAbi (asm : File) (t0 : Asm.State) (E : Nat) : Prop :=
+  ∀ t bits, Core.Transition.Reaches (Asm.step asm) t0 t → t.control = .halted (.ok bits) →
+    AbiContract t0 E t
+```
+
+Each state that returns a value to the environment has the entry stack pointer `E`, the entry values
+of `x29`, `x30` and `x19` to `x28`, and the entry bytes at the addresses from `E` to the top of the
+stack region. `ret` leaves `x30` as the epilogue restored it, so the final `x30` is the entry `x30`.
+A trap has no contract. The contract has no clause for `x0` to `x18` or for the stack below `E`.
 
 ### 5.3 The ABI entry assumption
 
@@ -548,6 +577,14 @@ build` on the pinned toolchain, the self-test, the differential vectors and `too
 which fails on any `sorryAx`, classifies each audited theorem as `kernel-only` or `native-backed`,
 and writes `tests/contracts/lean-p0-receipt.json` with the Lean commit, the toolchain, the registry
 digests and the revision line and SHA-256 of `spec/evoir.md`.
+The receipt also records the text of each trusted definition with a digest, and the statement of each
+main theorem. The definitions include the AArch64 semantics (`Asm`: syntax, state, `step`, `execute`,
+the memory access and `observe`), the printer, the allocated program syntax and the stack bound that
+`AbiSourceEntry` names, `AbiSourceEntry`, `SourceToAsmRefines`, `AbiContract`, `ReturnsAbi`,
+`Pipeline.checkPipeline` and `Pipeline.refusal`. The statements include `Pipeline.checkPipeline_sound`,
+`Asm.Proof.source_asm_refines` and `Core.Symbolic.check_source_target_refines`. The digest of an
+inductive type or a structure covers its constructors, with the names and types of the fields. A change
+of one of them changes the receipt.
 `python3 tools/render-status.py --check` fails when that revision or SHA-256 differs from the
 `spec/evoir.md` pin in `spec/pins.json`, so a receipt for another text of `spec/evoir.md` is stale
 until `tools/gate-lean.sh` rewrites it.
@@ -687,6 +724,7 @@ The record field `trusted` lists parts 1 to 7. Tests check the parts but do not 
 4. **The printer `Asm.File.print`**: it fixes the text meaning. Tested by `Asm/PrintTests.lean`.
 5. **The Lean semantics of typed Core C and of the AArch64 subset**: the meaning at both ends.
    Tested by agreement with the Rust interpreters and by the native run of `tools/proof-native/`.
+   The receipt pins the AArch64 definitions and the contract `Asm.Proof.AbiContract` (5.4).
 6. **The ABI entry assumption `Asm.Proof.AbiSourceEntry`**: tested by the upper-bits probe.
 7. **The assembler, the linker, the runtime libraries and the hardware**: outside the theorem.
    Tested by the native run with GNU as and ld, and with clang and ld.lld.
@@ -758,6 +796,10 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 3.0.0 adds the ABI contract of a returning function to the conclusion of `checkPipeline_sound`
+and `checkPipelineTexts_sound` (Section 5.2), `checkAsm_abi` (Section 4.6) and the pins of the Lean
+receipt (Section 5.4). The record does not change.
 
 Revision 2.3.1 adds the fourth pass of the selection check (Section 4.4) and removes the option
 `CodegenOptions::exact_joins`: the proof path no longer keeps the sign extension of a block parameter (Section 6).
