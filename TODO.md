@@ -1156,6 +1156,8 @@ Reopening any of them needs a new owner decision after the N03 slices land.
 
   - [x] **R04f — `long double` values and complex arithmetic on x86-64** — `DONE`, P1; `51cdbdd0`, `12873cdc`, `916ae36e`, `6acce870`, `a219b634`, `0ebbcb24`, `e1cdbbfc`, `c1ba8091`, `c0b5ea00`, `39f679df`, `e6834e2b`, `c891dd20`, `2b5c4cd1`, `5bdb02c5`, `604cb400`, `ffe04a0d`, `9c821ede`, `86ad1ac2`, `1cd684cb`.
 
+  - [x] **R04g — Thread-local storage and inline assembly with operands on x86-64 and Darwin** — `DONE`, P1; `75817ea0`, `cf47bca2`, `aedc7b3d`, `1937d53d`, `93b9d3ae`, `d760cce7`, `f8bcf34f`, `33dff6b4`, `582b1c05`, `6b6aa328`, `6bc4053e`, `63ae333a`, `3c71d7a4`, `9f4933c4`, `d3e1487d`.
+
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
   reproducibility and proof boundaries against the roadmap. Give each missing
