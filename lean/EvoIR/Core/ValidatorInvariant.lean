@@ -416,11 +416,13 @@ inductive ValidatorFrame (program : Program) (entryType : IntType) :
     Nat → Nat → Frame → ValidatorProtocol → ValidatorProtocol → Prop where
   | unary (functionId : Nat) (environment : ValidatorEnvironment) (inputType : IntType)
       (op : Unary) :
-      ValidatorFrame program entryType functionId functionId (.unary (if op == .not then .int else inputType) op)
-        (.value environment inputType) (.value environment (if op == .not then .int else inputType))
+      ValidatorFrame program entryType functionId functionId
+        (.unary (if op == .not then .int else inputType.promote) op)
+        (.value environment inputType)
+        (.value environment (if op == .not then .int else inputType.promote))
   | binaryRight (functionId : Nat) (environment : ValidatorEnvironment) (op : Binary)
       (left : Value) (rightType : IntType)
-      (admitted : !(op == .shl && left.type.signed) = true) :
+      (admitted : !(op == .shl && left.type.promote.signed) = true) :
       ValidatorFrame program entryType functionId functionId
         (.binaryRight (binaryType op left.type rightType) op left)
         (.value environment rightType) (.value environment (binaryType op left.type rightType))
@@ -453,7 +455,7 @@ inductive ValidatorFrame (program : Program) (entryType : IntType) :
       (binding : lookup environment.state id = some destination)
       (writable : destination.isConst = false)
       (initialized : op ≠ .set → id ∈ environment.state.initialized)
-      (admitted : !(op == .shl && destination.type.signed) = true) :
+      (admitted : !(op == .shl && destination.type.promote.signed) = true) :
       ValidatorFrame program entryType functionId functionId (.assign destination.type op id destination)
         (.value environment inputType)
         (.value {environment with state.initialized := id :: environment.state.initialized}

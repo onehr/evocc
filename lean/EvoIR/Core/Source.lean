@@ -17,21 +17,36 @@ namespace EvoIR.Core.Source
 open Lean (Json)
 
 inductive IntType where
+  | bool | char | schar | uchar | short | ushort
   | int | uint | long | ulong | longLong | ulongLong
   deriving DecidableEq, Repr
 
+/-- `_Bool` has one value bit. -/
 def IntType.width : IntType → Nat
+  | .bool => 1
+  | .char | .schar | .uchar => 8
+  | .short | .ushort => 16
   | .int | .uint => 32
   | _ => 64
 
+/-- Plain `char` is unsigned on `aarch64-unknown-linux-gnu`. -/
 def IntType.signed : IntType → Bool
-  | .int | .long | .longLong => true
+  | .schar | .short | .int | .long | .longLong => true
   | _ => false
 
+/-- C11 6.3.1.1: `_Bool` ranks below `char`, and the three character types share a rank. -/
 def IntType.rank : IntType → Nat
+  | .bool => 0
+  | .char | .schar | .uchar => 1
+  | .short | .ushort => 2
   | .int | .uint => 3
   | .long | .ulong => 4
   | .longLong | .ulongLong => 5
+
+/-- C11 6.3.1.1p2: a type whose values all fit in `int` promotes to `int`. -/
+def IntType.promote : IntType → IntType
+  | .bool | .char | .schar | .uchar | .short | .ushort => .int
+  | t => t
 
 structure QualifiedType where
   type : IntType
@@ -158,6 +173,8 @@ private def identifier (j : Json) : Option Nat := do
 
 private def intType (j : Json) : Option IntType := do
   match ← string j with
+  | "bool" => some .bool | "char" => some .char | "schar" => some .schar
+  | "uchar" => some .uchar | "short" => some .short | "ushort" => some .ushort
   | "int" => some .int | "uint" => some .uint
   | "long" => some .long | "ulong" => some .ulong
   | "long_long" => some .longLong | "ulong_long" => some .ulongLong
@@ -203,9 +220,10 @@ private def update (j : Json) : Option Update := do
   | "post_inc" => some .postInc | "post_dec" => some .postDec
   | _ => none
 
+/-- A literal has a type of rank 3 or more: a character constant is an `int`. -/
 private def literalBits (type : IntType) (j : Json) : Option Nat := do
   let text ← string j
-  if text.length != type.width / 4 then none else do
+  if type.rank < 3 || text.length != type.width / 4 then none else do
     text.toList.foldlM (fun n c => do
       let digit ← if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - '0'.toNat)
         else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10) else none
@@ -354,6 +372,12 @@ private def readerCases : List (String × Bool) := [
   ("[\"lit\",\"int\",\"0\"]", false),
   ("[\"lit\",\"int\",\"FFFFFFFF\"]", false),
   ("[\"lit\",\"int128\",\"00000000000000000000000000000000\"]", false),
+  ("[\"lit\",\"char\",\"61\"]", false),
+  ("[\"lit\",\"bool\",\"\"]", false),
+  ("[\"ident\",\"bool\",0]", true),
+  ("[\"ident\",\"schar\",0]", true),
+  ("[\"cast\",\"ushort\",[\"ushort\",false],[\"ident\",\"int\",0]]", true),
+  ("[\"cast\",\"ushort\",[\"int8\",false],[\"ident\",\"int\",0]]", false),
   ("[\"ident\",\"int\",4294967296]", false),
   ("[\"ident\",\"int\",-1]", false),
   ("[\"ident\",\"int\",0,0]", false),

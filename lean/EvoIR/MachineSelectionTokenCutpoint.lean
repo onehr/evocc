@@ -83,9 +83,11 @@ structure TokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function) where
   sourceBlock : IR.Block
   targetBlock : EvoIR.Machine.Block
   widths : List Nat
+  bounds : List Nat
   bounded : ∀ width ∈ widths, width ≤ 64
   slots : List (Slot inputWidths)
-  woven : weaveTokenSlots 0 1 (sourceBlock.parameters.map IR.Binding.type) (cutpointWords widths) = some slots
+  woven : weaveTokenSlots 0 1 (sourceBlock.parameters.map IR.Binding.type)
+    (cutpointValueWords widths bounds) = some slots
   scope : Scope inputWidths
   bank : Bank inputWidths
   sourceFound : sf.blocks.find? (·.name == sourceBlock.name) = some sourceBlock
@@ -94,11 +96,13 @@ structure TokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function) where
     IR.bind sourceBlock.parameters (slots.map (Slot.denote σ (tokenEnvironment memory))) =
       .ok (scope.denote σ (tokenEnvironment memory))
   targetBinding : ∀ σ,
-    EvoIR.Machine.bind [] targetBlock.args (machineInputs σ (cutpointWords widths)) =
+    EvoIR.Machine.bind [] targetBlock.args (machineInputs σ (cutpointRegisterWords bounds)) =
       .ok (bankDenote σ bank)
 
+/-- The parameters take the bounds of `known`, as in `scalarCutpoint`. -/
 def tokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
-    (sourceLabel : String) (targetId : Nat) : Option (TokenCutpoint sf tf) := do
+    (sourceLabel : String) (targetId : Nat)
+    (known : Option EvoIR.Machine.WidthFacts.Known := none) : Option (TokenCutpoint sf tf) := do
   let sb : {b // sf.blocks.find? (·.name == sourceLabel) = some b} ←
     match found : sf.blocks.find? (·.name == sourceLabel) with
     | none => none
@@ -109,20 +113,22 @@ def tokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
     | some b => some ⟨b, found⟩
   let widths ← scalarTokenWidths (sb.val.parameters.map IR.Binding.type)
   if bounded : ∀ width ∈ widths, width ≤ 64 then
+    let bounds := parameterBounds known widths tb.val.args
     let slots : {slots // weaveTokenSlots 0 1 (sb.val.parameters.map IR.Binding.type)
-        (cutpointWords widths) = some slots} ←
-      match woven : weaveTokenSlots 0 1 (sb.val.parameters.map IR.Binding.type) (cutpointWords widths) with
+        (cutpointValueWords widths bounds) = some slots} ←
+      match woven : weaveTokenSlots 0 1 (sb.val.parameters.map IR.Binding.type)
+          (cutpointValueWords widths bounds) with
       | none => none
       | some slots => some ⟨slots, woven⟩
     let scope : {scope // bindSlots tokenTypes sb.val.parameters slots.val = some scope} ←
       match bound : bindSlots tokenTypes sb.val.parameters slots.val with
       | none => none
       | some scope => some ⟨scope, bound⟩
-    let bank ← bindWords tb.val.args ((cutpointWords widths).map WordExpr.input)
+    let bank ← bindWords tb.val.args ((cutpointRegisterWords bounds).map WordExpr.input)
     have sourceName : sb.val.name = sourceLabel := by simpa using List.find?_some sb.property
     have targetName : tb.val.id = targetId := by simpa using List.find?_some tb.property
     return {
-      sourceBlock := sb.val, targetBlock := tb.val, widths, bounded,
+      sourceBlock := sb.val, targetBlock := tb.val, widths, bounds, bounded,
       slots := slots.val, woven := slots.property, scope := scope.val, bank := bank.val
       sourceFound := by simpa only [sourceName] using sb.property
       targetFound := by simpa only [targetName] using tb.property
@@ -130,10 +136,58 @@ def tokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
         intro σ memory
         exact bind_slots_sound σ (tokenEnvironment memory) tokenTypes
           (token_environment_typed memory) sb.val.parameters slots.val scope.val scope.property
-      targetBinding := by
-        intro σ
-        simpa only [machineInputs, List.map_map, Function.comp_def, WordExpr.denote] using bank.property σ }
+      targetBinding := scalar_target_binding tb.val (cutpointRegisterWords bounds) bank.val bank.property }
   else none
+
+theorem token_cutpoint_edge_sound {Γ : Var → Nat} {sf : IR.Function} {tf : EvoIR.Machine.Function}
+    (point : TokenCutpoint sf tf) (scope : Scope Γ) (bank : Bank Γ)
+    (sourceEdge : IR.Edge) (targetId : Nat) (targetArgs : List EvoIR.Machine.VReg)
+    (checks : List (Guard Γ)) (memoryKey worldKey : Nat)
+    (sourceName : sourceEdge.block = point.sourceBlock.name)
+    (targetName : targetId = point.targetBlock.id)
+    (captured : List (Slot Γ))
+    (capturedFound : sourceEdge.arguments.mapM (fun id => scope.lookup id) = some captured)
+    (words : List (Word Γ))
+    (woven : weaveTokenSlots memoryKey worldKey (point.sourceBlock.parameters.map IR.Binding.type)
+      words = some captured)
+    (targetWords : List (WordExpr Γ))
+    (targetRead : ∀ σ, targetArgs.mapM (EvoIR.Machine.read (bankDenote σ bank)) =
+      .ok (targetWords.map fun word => EvoIR.Machine.Value.int (word.denote σ)))
+    (carried : ∀ σ, guards σ checks = .ok () → AllCarry σ point.bounds words targetWords)
+    (sameWidths : words.map Sigma.fst = point.widths) :
+    ∀ σ (ρ : Nat → IR.Value) memory owner incoming sourceBlock targetBlock sourcePC targetPC,
+      guards σ checks = .ok () → ρ memoryKey = .memory memory → ρ worldKey = .world →
+      ∃ next : Subst inputWidths,
+        IR.jump sf ⟨sf.name, sourceBlock, sourcePC, scope.denote σ ρ, owner⟩ sourceEdge =
+          .ok ⟨sf.name, point.sourceBlock.name, 0, point.scope.denote next (tokenEnvironment memory), owner⟩ ∧
+        EvoIR.Machine.jump .ssa tf
+          ⟨tf.name, targetBlock, targetPC, bankDenote σ bank, owner, incoming⟩ targetId targetArgs =
+          .ok ⟨tf.name, point.targetBlock.id, 0, bankDenote next point.bank, owner, incoming⟩ := by
+  intro σ ρ memory owner incoming sourceBlock targetBlock sourcePC targetPC passed current world
+  let next := rebaseMachine σ targetWords
+  have carry := carried σ passed
+  have bounded : ∀ word ∈ words, word.1 ≤ 64 := by
+    intro word member
+    apply point.bounded word.1
+    rw [← sameWidths]
+    exact List.mem_map.mpr ⟨word, member, rfl⟩
+  have canonicalValues := weave_token_slots_denote 0 1
+    (point.sourceBlock.parameters.map IR.Binding.type) (cutpointValueWords point.widths point.bounds)
+    point.slots point.woven next (tokenEnvironment memory) memory (by rfl) (by rfl)
+  rw [← sameWidths, cutpoint_values_rebase σ words targetWords point.bounds carry bounded]
+    at canonicalValues
+  have edgeValues := weave_token_slots_denote memoryKey worldKey
+    (point.sourceBlock.parameters.map IR.Binding.type) words captured woven σ ρ memory current world
+  have valuesEqual := Option.some.inj (edgeValues.symm.trans canonicalValues)
+  have sourceRead := slots_lookup_sound σ ρ scope sourceEdge.arguments captured capturedFound
+  rw [valuesEqual] at sourceRead
+  have targetBind := point.targetBinding next
+  rw [cutpoint_registers_rebase σ words targetWords point.bounds carry] at targetBind
+  refine ⟨next, ?_, ?_⟩
+  · simp only [IR.jump, sourceName, point.sourceFound, sourceRead, bind, Except.bind,
+      point.sourceBinding next memory, pure, Except.pure]
+  · simp only [EvoIR.Machine.jump, targetName, point.targetFound, targetRead σ,
+      bind, Except.bind, targetBind, pure, Except.pure]
 
 def tokenEdge {Γ : Var → Nat} {sf : IR.Function} {tf : EvoIR.Machine.Function}
     (point : TokenCutpoint sf tf) (scope : Scope Γ) (bank : Bank Γ)
@@ -155,32 +209,11 @@ def tokenEdge {Γ : Var → Nat} {sf : IR.Function} {tf : EvoIR.Machine.Function
         | some slots => some ⟨slots, found⟩
       let words ← readMixedWords memoryKey worldKey (point.sourceBlock.parameters.map IR.Binding.type) captured.val
       let targetWords ← readWords bank targetArgs
-      let equal ← checkArgumentWords checks words.val targetWords.val
+      let carried ← matchCarries checks point.bounds words.val targetWords.val
       if sameWidths : words.val.map Sigma.fst = point.widths then
-        return ⟨by
-          intro σ ρ memory owner incoming sourceBlock targetBlock sourcePC targetPC passed current world
-          let next := rebaseWords σ words.val
-          have bounded : ∀ word ∈ words.val, word.1 ≤ 64 := by
-            intro word member
-            apply point.bounded word.1
-            rw [← sameWidths]
-            exact List.mem_map.mpr ⟨word, member, rfl⟩
-          have canonicalValues := weave_token_slots_denote 0 1
-            (point.sourceBlock.parameters.map IR.Binding.type) (cutpointWords point.widths)
-            point.slots point.woven next (tokenEnvironment memory) memory (by rfl) (by rfl)
-          rw [← sameWidths, cutpoint_words_rebase σ words.val bounded] at canonicalValues
-          have edgeValues := weave_token_slots_denote memoryKey worldKey
-            (point.sourceBlock.parameters.map IR.Binding.type) words.val captured.val words.property σ ρ memory current world
-          have valuesEqual := Option.some.inj (edgeValues.symm.trans canonicalValues)
-          have sourceRead := slots_lookup_sound σ ρ scope sourceEdge.arguments captured.val captured.property
-          rw [valuesEqual] at sourceRead
-          have targetBind := point.targetBinding next
-          rw [← sameWidths, cutpoint_machine_rebase σ words.val bounded] at targetBind
-          refine ⟨next, ?_, ?_⟩
-          · simp only [IR.jump, sourceName, point.sourceFound, sourceRead, bind, Except.bind,
-              point.sourceBinding next memory, pure, Except.pure]
-          · simp only [EvoIR.Machine.jump, targetName, point.targetFound, targetWords.property σ,
-              bind, Except.bind, equal.down σ passed, targetBind, pure, Except.pure]⟩
+        return ⟨token_cutpoint_edge_sound point scope bank sourceEdge targetId targetArgs checks memoryKey worldKey
+          sourceName targetName captured.val captured.property words.val words.property
+          targetWords.val targetWords.property carried.down sameWidths⟩
       else none
     else none
   else none

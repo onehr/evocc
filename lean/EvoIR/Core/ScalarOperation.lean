@@ -29,7 +29,7 @@ def binaryResult {Γ : Var → Nat} (op : Source.Binary) (a b : CWord Γ) :
   | .ge => some ⟨([], comparison .ge a b), fun σ => (comparison_sound σ .ge a b).symm⟩
   | .shr => some ⟨shift false a b, fun σ => shift_sound σ false a b (.inl rfl)⟩
   | .shl =>
-    if allowed : a.type.signed = false then
+    if allowed : a.type.promote.signed = false then
       some ⟨shift true a b, fun σ => shift_sound σ true a b (.inr allowed)⟩
     else none
   | .comma => some ⟨([], b), fun _ => rfl⟩

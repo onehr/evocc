@@ -166,18 +166,25 @@ theorem truth_term_sound {Γ : Var → Nat} (σ : Subst Γ) (value : CWord Γ) :
     apply Bool.eq_iff_iff.mpr
     simp [bne, BitVec.toNat_eq]
 
-def unary {Γ : Var → Nat} (op : Source.Unary) (value : CWord Γ) :
+/-- A unary operation on an operand that already has its integer promotion. -/
+def unaryOfPromoted {Γ : Var → Nat} (op : Source.Unary) (value : CWord Γ) :
     List (Guard Γ) × CWord Γ :=
   match op with
   | .plus => ([], value)
   | .neg => arithmetic .sub ⟨value.type, .const value.type.width 0⟩ value
-  | .bitNot => ([], ⟨value.type,
-      .bin .xor value.term (.const value.type.width (BitVec.allOnes value.type.width))⟩)
+  | .bitNot => ([], ⟨value.type, .bin .xor value.term
+      (.const value.type.width (BitVec.allOnes value.type.width))⟩)
   | .not => ([], ⟨.int, .cast .zext 32 (.cmp .eq value.term (.const value.type.width 0))⟩)
 
-theorem unary_sound {Γ : Var → Nat} (σ : Subst Γ) (op : Source.Unary) (value : CWord Γ) :
-    (do guards σ (unary op value).1; return (unary op value).2.denote σ) =
-      Source.unaryValue op (value.denote σ) := by
+/-- The operand has its integer promotion first (C11 6.5.3.3p1 and p2). -/
+def unary {Γ : Var → Nat} (op : Source.Unary) (value : CWord Γ) :
+    List (Guard Γ) × CWord Γ :=
+  unaryOfPromoted op (value.cast value.type.promote)
+
+theorem unary_promoted_sound {Γ : Var → Nat} (σ : Subst Γ) (op : Source.Unary) (value : CWord Γ)
+    (promoted : value.type.promote = value.type) :
+    (do guards σ (unaryOfPromoted op value).1; return (unaryOfPromoted op value).2.denote σ) =
+      Source.unaryOfPromoted op (value.denote σ) := by
   cases op with
   | plus => rfl
   | neg =>
@@ -190,18 +197,28 @@ theorem unary_sound {Γ : Var → Nat} (σ : Subst Γ) (op : Source.Unary) (valu
         Source.Value.cast value.type ⟨value.type, x⟩ = ⟨value.type, x⟩ :=
       Source.value_cast_self ⟨value.type, x⟩
     simp only [Source.arithmeticSourceOp, Source.binaryValue, CWord.denote, denoteTerm,
-      Source.usualType_self, self, zero, Int.zero_sub, Source.unaryValue]
+      Source.usualType_self_promoted value.type promoted, self, zero, Int.zero_sub,
+      Source.unaryOfPromoted]
   | bitNot =>
-    simp [unary, guards, CWord.denote, Source.unaryValue, denoteOp,
+    simp [unaryOfPromoted, guards, CWord.denote, Source.unaryOfPromoted, denoteOp,
       bind, Except.bind, pure, Except.pure]
     rfl
   | not =>
     have zero (x : BitVec value.type.width) : (x == 0) = (x.toNat == 0) := by
       apply Bool.eq_iff_iff.mpr
       simp [BitVec.toNat_eq]
-    simp only [unary, guards, CWord.denote, denoteTerm, denoteOp, zero,
-      Source.unaryValue, Source.Value.truth, Source.Value.boolean, Source.Value.ofNat,
+    simp only [unaryOfPromoted, guards, CWord.denote, denoteTerm, denoteOp, zero,
+      Source.unaryOfPromoted, Source.Value.truth, Source.Value.boolean, Source.Value.ofNat,
       bind, Except.bind, pure, Except.pure, bne, Bool.not_not]
     cases (denoteTerm σ value.term).toNat == 0 <;> rfl
+
+theorem unary_sound {Γ : Var → Nat} (σ : Subst Γ) (op : Source.Unary) (value : CWord Γ) :
+    (do guards σ (unary op value).1; return (unary op value).2.denote σ) =
+      Source.unaryValue op (value.denote σ) := by
+  have promoted : (value.cast value.type.promote).type.promote = (value.cast value.type.promote).type :=
+    Source.IntType.promote_promote _
+  have sound := unary_promoted_sound σ op (value.cast value.type.promote) promoted
+  rw [cast_sound] at sound
+  exact sound
 
 end EvoIR.Core.Symbolic

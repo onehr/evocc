@@ -13,14 +13,16 @@ Lake ([Installation](install.md#build-from-source)).
 You also need a function in the checked subset. Its name is `core-v1`. In short, it covers
 integer functions:
 
-- the types `int`, `long` and `long long`, signed and unsigned;
+- the types `int`, `long` and `long long`, signed and unsigned, and for a local, a cast or an
+  operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`;
 - arithmetic, bitwise, comparison, conditional and logical operators, and casts between these
   types;
 - local variables, `if`, `while`, `do`, `for`, `switch`, `break`, `continue` and `return`;
 - direct calls to other functions in the subset, with no recursion.
 
 Pointers, arrays, structures, global variables, floating point, `goto` and calls to
-outside functions are not in the subset. The
+outside functions are not in the subset. A parameter or a result of a type below `int` is not in it
+either. The
 [verification contract, section 2](https://github.com/onehr/evocc/blob/main/spec/verification.md#2-the-checked-subset-core-v1)
 gives the full list.
 
@@ -295,6 +297,35 @@ STAGE_ACCEPTED stage=source-to-evoir entry=days route=leaf scope=source-to-evoir
 
 The compiler tests `month` against each constant in order. The checker compares this chain of tests
 with the source for every value of `month` and `leap`. A loop in a case is checked as any other loop.
+
+## Check a narrow local
+
+The sum `c + 3` has type `int`. The assignment converts it back to `unsigned char`, so `c` wraps at
+256. Make a file `wrap.c`:
+
+```c
+int wrap(int n) {
+    unsigned char c = 250;
+    for (int i = 0; i < n; i++)
+        c += 3;
+    return c;
+}
+```
+
+```console
+$ evo prove wrap.c -o wrap.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-17251-1793656029406535000/checked/record.json
+$ ln -s $TMPDIR/evo-proof-17251-1793656029406535000/checked proof-wrap
+$ jq -r '.stages[] | .results[]?.report' proof-wrap/record.json | head -n 1
+STAGE_ACCEPTED stage=source-to-evoir entry=wrap route=loop scope=source-to-evoir
+$ cat proof-wrap/inputs/proposal-wrap.json
+["core-cutpoints-v1",1024,[
+  [0,"entry",[[1,"int",false,true]],[[0,1,"int"]]],
+  [2,"b1",[[3,"int",false,true],[2,"uchar",false,true],[1,"int",false,true]],[[6,2,"uchar"],[5,1,"int"],[4,3,"int"]]]
+]]
+```
+
+The row of the loop head gives the variable `c` the type `uchar`.
 
 ## See a refusal
 

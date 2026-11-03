@@ -113,7 +113,7 @@ theorem checked_unary_facts (callees : List Function) (fuel : Nat) (input : Loca
     (accepted : checkExpr callees fuel input (.unary type op operand) = .ok facts) :
     ∃ innerFuel inner,
       fuel = innerFuel + 1 ∧ checkExpr callees innerFuel input operand = .ok inner ∧
-      type = (if op == .not then .int else operand.type) ∧ facts = inner := by
+      type = (if op == .not then .int else operand.type.promote) ∧ facts = inner := by
   cases fuel with
   | zero => simp [checkExpr] at accepted
   | succ fuel =>
@@ -140,7 +140,7 @@ theorem checked_binary_facts (callees : List Function) (fuel : Nat) (input : Loc
       fuel = innerFuel + 1 ∧ checkExpr callees innerFuel input left = .ok a ∧
       checkExpr callees innerFuel (binaryRightInput input op a) right = .ok b ∧
       type = binaryType op left.type right.type ∧
-      !(op == .shl && left.type.signed) = true ∧
+      !(op == .shl && left.type.promote.signed) = true ∧
       facts = accessUnion a b (binaryOutputInitialized op a b) := by
   cases fuel with
   | zero => simp [checkExpr] at accepted

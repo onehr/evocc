@@ -23,9 +23,16 @@ def Value.number (v : Value) : Int :=
 
 def Value.ofInt (t : IntType) (n : Int) : Value := ⟨t, BitVec.ofInt t.width n⟩
 def Value.ofNat (t : IntType) (n : Nat) : Value := ⟨t, BitVec.ofNat t.width n⟩
-def Value.cast (t : IntType) (v : Value) : Value := .ofInt t v.number
 def Value.truth (v : Value) : Bool := v.bits.toNat != 0
+/-- C11 6.3.1.2: a conversion to `_Bool` is `value != 0`. Any other conversion is
+the value modulo 2^N, which is what GCC defines for a signed destination. The type
+of the result is `t` for every `t`, also by reduction. -/
+def Value.cast (t : IntType) (v : Value) : Value :=
+  ⟨t, if t = .bool then BitVec.ofNat t.width (if v.truth then 1 else 0)
+    else BitVec.ofInt t.width v.number⟩
 def Value.boolean (b : Bool) : Value := .ofNat .int (if b then 1 else 0)
+
+@[simp] theorem Value.cast_type (t : IntType) (v : Value) : (v.cast t).type = t := rfl
 
 inductive Fault where
   | diagnostic (code : Nat)
@@ -41,31 +48,40 @@ def arithmeticResult (t : IntType) (z : Int) (constant : Bool) : Result :=
     .error (.diagnostic 3004)
   else .ok (.ofInt t z)
 
-def unaryValue (op : Unary) (v : Value) (constant : Bool := false) : Result :=
+/-- A unary operation on an operand that already has its integer promotion. -/
+def unaryOfPromoted (op : Unary) (v : Value) (constant : Bool := false) : Result :=
   match op with
   | .plus => .ok v
   | .neg => arithmeticResult v.type (-v.number) constant
   | .bitNot => .ok ⟨v.type, ~~~v.bits⟩
   | .not => .ok (.boolean (!v.truth))
 
-/-- Integer promotion has already selected one of the six source types.
-Shift counts keep their independent type/width; they are never UAC-converted
-to the shifted type or masked before the definedness check. -/
+/-- C11 6.5.3.3p1 and p2: the operand of `+`, `-` and `~` has its integer promotion. -/
+def unaryValue (op : Unary) (v : Value) (constant : Bool := false) : Result :=
+  unaryOfPromoted op (v.cast v.type.promote) constant
+
+/-- A shift of a left operand that already has its integer promotion (C11 6.5.7). -/
+def shiftValue (op : Binary) (a b : Value) : Result := do
+  let count := b.number
+  if count < 0 || count ≥ (a.type.width : Int) then
+    throw (.diagnostic 3005)
+  if op == .shl then
+    if a.type.signed then throw (.malformed "signed left shift is outside core-v1")
+    return ⟨a.type, a.bits <<< count.toNat⟩
+  else if a.type.signed then
+    return ⟨a.type, a.bits.sshiftRight count.toNat⟩
+  else return ⟨a.type, a.bits >>> count.toNat⟩
+
+/-- The usual arithmetic conversions promote each operand first (`usualType`). A shift
+promotes each operand by itself (C11 6.5.7p3): the left operand gives the result type, and
+the promotion of the count keeps its number (`promote_number`). The count is never
+UAC-converted to the shifted type or masked before the definedness check. -/
 def binaryValue (op : Binary) (a b : Value) (constant : Bool := false) : Result := do
   match op with
   | .comma => return b
   | .and => return .boolean (a.truth && b.truth)
   | .or => return .boolean (a.truth || b.truth)
-  | .shl | .shr =>
-    let count := b.number
-    if count < 0 || count ≥ (a.type.width : Int) then
-      throw (.diagnostic 3005)
-    if op == .shl then
-      if a.type.signed then throw (.malformed "signed left shift is outside core-v1")
-      return ⟨a.type, a.bits <<< count.toNat⟩
-    else if a.type.signed then
-      return ⟨a.type, a.bits.sshiftRight count.toNat⟩
-    else return ⟨a.type, a.bits >>> count.toNat⟩
+  | .shl | .shr => shiftValue op (a.cast a.type.promote) b
   | _ =>
     let t := usualType a.type b.type
     let x := (a.cast t).number

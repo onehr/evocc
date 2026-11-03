@@ -88,7 +88,7 @@ theorem source_prefix (x : BitVec 32) :
     Source.wrappingConstant, Source.binaryValue,
     Source.Value.cast, Source.Value.number, Source.Value.ofInt, Source.Value.ofNat,
     Source.Value.boolean, Source.Value.truth, Source.usualType, Source.IntType.rank,
-    Source.IntType.signed, Source.IntType.width, pure, Except.pure]
+    Source.IntType.signed, Source.IntType.width, Source.IntType.promote, pure, Except.pure]
 
 set_option maxRecDepth 4096 in
 theorem source_run (x : BitVec 32) :
@@ -101,10 +101,10 @@ theorem source_run (x : BitVec 32) :
     Source.runSteps, Source.step, Source.enterExpression,
     Source.resumeValue, Source.resumeFlow, Source.readSlot, Source.valueResult,
     Source.wrappingConstant, Source.constantValue,
-    Source.unaryValue, Source.arithmeticResult,
+    Source.unaryValue, Source.unaryOfPromoted, Source.arithmeticResult,
     Source.Value.cast, Source.Value.number, Source.Value.ofInt, Source.Value.ofNat,
     Source.Value.boolean, Source.Value.truth, Source.IntType.signed, Source.IntType.width,
-    Source.liftChecked, Source.fail, pure, Except.pure, positive, safe]
+    Source.IntType.promote, Source.liftChecked, Source.fail, pure, Except.pure, positive, safe]
   simpa only [BitVec.toInt_ofInt] using
     (BitVec.ofInt_toInt (x := BitVec.ofInt 32 (-x.toInt)))
 

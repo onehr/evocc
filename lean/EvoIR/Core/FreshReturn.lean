@@ -38,15 +38,8 @@ theorem return_subst_old (σ : Subst inputWidths) (value : Source.Value) (name :
   exact congrArg σ String.ofList_toList
 
 theorem return_subst_fresh (σ : Subst inputWidths) (value : Source.Value) :
-    (inputWord value.type 0).denote (returnSubst σ value) = value := by
-  rw [inputWord, cast_sound]
-  have width : value.type.width ≤ 64 := by cases value.type <;> decide
-  have extended := BitVec.toNat_setWidth_of_le (b := value.bits) width
-  change Source.Value.ofInt value.type ((value.bits.setWidth 64).toNat : Int) = value
-  rw [extended]
-  apply congrArg (Source.Value.mk value.type)
-  simpa only [BitVec.ofInt_natCast, BitVec.setWidth_eq] using
-    BitVec.ofNat_toNat value.type.width value.bits
+    (inputWord value.type 0).denote (returnSubst σ value) = value :=
+  input_word_value _ 0 value (by simp [returnSubst, inputName])
 
 def LocalStore.forReturn (locals : LocalStore inputWidths) : LocalStore inputWidths :=
   locals.map fun slot => ⟨slot.symbol, slot.type, slot.value.map (Term.renameInputs returnName)⟩

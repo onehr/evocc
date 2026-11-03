@@ -23,6 +23,8 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - `evo prove` passes a structured `switch`: a compound body with each `case` and `default` label directly in it, fall through, `break`, `continue` to the loop around it, a loop or a `switch` in a case, a selector with a side effect and a `switch` in a loop or a callee. The proof path takes the exact joins as the option `CodegenOptions::exact_joins`, and a call argument that is a widened comparison passes when the callee has a loop.
 
+- `evo prove` passes the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for a local, a cast, an operand, a condition and the selector of a `switch`, also in a loop and in a call. The source semantics is C11: the integer promotions, the usual arithmetic conversions, a conversion to a signed narrow type that wraps as GCC 14 does, and `value != 0` for `_Bool`. Plain `char` is unsigned, as on the target. A parameter or a result of a narrow type gives exit status 6 (`NarrowSignature`).
+
 ## [0.1.0] - 2026-10-30
 
 The first public version.

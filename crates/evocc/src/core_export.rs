@@ -7,14 +7,14 @@
 use std::fmt::Write;
 
 use evocc_common::SourceSpan;
-use evocc_types::{TargetDataLayout, TypeId, TypeKind};
+use evocc_types::{IntRank, TargetDataLayout, TypeId, TypeKind};
 
 use evocc_chir::core_profile::{inspect_core, CoreProfileError, CoreRefusal};
 use evocc_chir::initializer::InitAction;
 use evocc_chir::integer::{integer_literal_value, CIntegerType};
 use evocc_chir::{
     AssignmentOp, BinaryOp, CHirBlockItem, CHirDecl, CHirExpr, CHirForInit, CHirStmt, CHirUnit,
-    FunctionDecl, ParameterSyntax, StorageClass, SymbolId, UnaryOp, UpdateOp,
+    CharPrefix, FunctionDecl, ParameterSyntax, StorageClass, SymbolId, UnaryOp, UpdateOp,
 };
 
 type Result<T> = std::result::Result<T, CoreProfileError>;
@@ -78,6 +78,7 @@ fn refusal(reason: CoreRefusal, span: SourceSpan) -> CoreProfileError {
     }
 }
 
+/// The name of an integer type from 32 bits on.
 fn integer_name(integer: CIntegerType) -> Option<&'static str> {
     Some(match integer {
         CIntegerType::INT => "int",
@@ -90,13 +91,28 @@ fn integer_name(integer: CIntegerType) -> Option<&'static str> {
     })
 }
 
+/// The name of the integer type of a rank. Plain `char` is a type of its own: on the target it
+/// has the width and the signedness of `unsigned char`, which `CIntegerType` cannot tell apart.
+fn rank_name(rank: IntRank) -> Option<&'static str> {
+    Some(match rank {
+        IntRank::Bool => "bool",
+        IntRank::Char => "char",
+        IntRank::SChar => "schar",
+        IntRank::UChar => "uchar",
+        IntRank::Short => "short",
+        IntRank::UShort => "ushort",
+        IntRank::SignedPlainChar => return None,
+        wide => integer_name(evocc_chir::integer::integer_type_for_rank(wide))?,
+    })
+}
+
 /// The name of an integer type of `core-v1` and its `const` flag.
 pub(crate) fn qualified_name(unit: &CHirUnit<'_>, ty: TypeId) -> Option<(&'static str, bool)> {
     let canonical = unit.types().get(ty)?;
     let TypeKind::Int(rank) = canonical.kind else {
         return None;
     };
-    let name = integer_name(evocc_chir::integer::integer_type_for_rank(rank))?;
+    let name = rank_name(rank)?;
     let qualifiers = &canonical.qualifiers;
     if qualifiers.is_volatile || qualifiers.is_atomic || qualifiers.aligned.is_some() {
         return None;
@@ -205,7 +221,9 @@ impl<'u, 'a> Exporter<'u, 'a> {
         Ok(Node::Array(vec![Node::text(name), Node::Flag(constant)]))
     }
 
-    fn expression(&self, expression: &CHirExpr<'_>) -> Result<Node> {
+    /// The name of the type of `expression`. A type below `int` takes its name from the tree: the
+    /// operator results are never narrow, and the other forms say their type.
+    fn type_name(&self, expression: &CHirExpr<'_>) -> Result<&'static str> {
         let span = expression.span();
         let integer = evocc_chir::constant::integer_expression_type(
             expression,
@@ -213,7 +231,29 @@ impl<'u, 'a> Exporter<'u, 'a> {
             self.unit.symbols(),
         )
         .ok_or(refusal(CoreRefusal::Type, span))?;
-        let ty = Node::text(integer_name(integer).ok_or(refusal(CoreRefusal::Type, span))?);
+        if integer.bits() >= 32 {
+            return integer_name(integer).ok_or(refusal(CoreRefusal::Type, span));
+        }
+        let ty = match expression {
+            CHirExpr::Ident { facts, .. } => facts.ty(),
+            CHirExpr::Cast(ty, ..) => *ty,
+            CHirExpr::Assign { place, .. } | CHirExpr::Update { place, .. } => place.ty(),
+            CHirExpr::Comma(_, right, _) => return self.type_name(right),
+            _ => return Err(refusal(CoreRefusal::Type, span)),
+        };
+        let name = qualified_name(self.unit, ty).ok_or(refusal(CoreRefusal::Type, span))?;
+        Ok(name.0)
+    }
+
+    fn expression(&self, expression: &CHirExpr<'_>) -> Result<Node> {
+        let span = expression.span();
+        let ty = Node::text(self.type_name(expression)?);
+        let integer = evocc_chir::constant::integer_expression_type(
+            expression,
+            self.unit.types(),
+            self.unit.symbols(),
+        )
+        .ok_or(refusal(CoreRefusal::Type, span))?;
         Ok(match expression {
             CHirExpr::Lit(literal, _) => {
                 let value = integer_literal_value(*literal)
@@ -232,6 +272,14 @@ impl<'u, 'a> Exporter<'u, 'a> {
                         )),
                     ],
                 )
+            }
+            // A character constant of no prefix is an `int` literal (C11 6.4.4.4p10).
+            CHirExpr::CharLit(literal, _) if literal.prefix == CharPrefix::None => {
+                let value = literal.integer_value();
+                if value.ty() != CIntegerType::INT {
+                    return Err(refusal(CoreRefusal::Type, span));
+                }
+                Node::tagged("lit", [ty, Node::Text(format!("{:08x}", value.raw_bits()))])
             }
             CHirExpr::Ident { symbol, .. } => Node::tagged("ident", [ty, Node::Id(symbol.raw())]),
             CHirExpr::Unary(operator, operand, _) => {
@@ -385,7 +433,8 @@ impl<'u, 'a> Exporter<'u, 'a> {
     }
 
     /// A `case` label. Its constant keeps its own type, as a literal does, and the
-    /// reader converts it to the type of the selector.
+    /// reader converts it to the type of the selector. A constant below `int` has the type
+    /// `int` and the same value, because the reader takes no narrow literal.
     fn case_label(&self, value: &CHirExpr<'_>, span: SourceSpan) -> Result<Node> {
         let constant = evocc_chir::constant::eval_integer_constant(
             value,
@@ -394,6 +443,11 @@ impl<'u, 'a> Exporter<'u, 'a> {
             self.target,
         )
         .ok_or(refusal(CoreRefusal::Expression, span))?;
+        let constant = if constant.ty().bits() < 32 {
+            constant.promoted()
+        } else {
+            constant
+        };
         let integer = constant.ty();
         Ok(Node::tagged(
             "case",

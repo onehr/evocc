@@ -109,7 +109,7 @@ theorem validator_assignment_transfer (environment : ValidatorEnvironment) (stat
     (binding : lookup environment.state id = some destination)
     (writable : destination.isConst = false)
     (initialized : op ≠ .set → id ∈ environment.state.initialized)
-    (admitted : !(op == .shl && destination.type.signed) = true) :
+    (admitted : !(op == .shl && destination.type.promote.signed) = true) :
     ValidatorWriteResult state {environment with state.initialized := id :: environment.state.initialized}
       destination.type (resumeValue state (.assign destination.type op id destination) value) := by
   have finish (result : Value) := models.assign environment state.locals id destination binding
@@ -125,7 +125,7 @@ theorem validator_assignment_transfer (environment : ValidatorEnvironment) (stat
     have notSet : op ≠ .set := by intro same; subst op; cases operation
     obtain ⟨previous, previousType, read⟩ := models.realizes.read environment.state state.locals
       id destination binding (initialized notSet)
-    have binaryAdmitted : !(binary == .shl && previous.type.signed) = true := by
+    have binaryAdmitted : !(binary == .shl && previous.type.promote.signed) = true := by
       rw [previousType]
       cases op <;> simp [Assignment.binary] at operation
       all_goals subst binary
@@ -158,7 +158,7 @@ theorem validator_update_transfer (environment : ValidatorEnvironment) (state : 
   obtain ⟨previous, previousType, read⟩ := models.realizes.read environment.state state.locals
     id destination binding initialized
   let binary := if op == .preInc || op == .postInc then Binary.add else .sub
-  have admitted : !(binary == .shl && previous.type.signed) = true := by
+  have admitted : !(binary == .shl && previous.type.promote.signed) = true := by
     dsimp [binary]; split <;> simp
   have safe := binary_result_safe binary previous (.ofNat .int 1) false admitted
   cases result : binaryValue binary previous (.ofNat .int 1) with

@@ -83,7 +83,7 @@ fn types_memory_and_even_dead_unsupported_constructs_refuse() {
         "int f(int *p) { return *p; }",
         "double f(double x) { return x + 1; }",
         "int f(void) { volatile int x = 1; return x; }",
-        "int f(void) { short x = 1; return x; }",
+        "int f(void) { float x = 1; return x; }",
     ] {
         refused(source, CoreRefusal::Type);
     }
@@ -213,4 +213,49 @@ fn a_call_that_returns_twice_is_outside_the_profile() {
         &["f"]
     )
     .is_ok());
+}
+
+#[test]
+fn narrow_locals_casts_and_operands_are_in_profile() {
+    let arena = Arena::default();
+    let unit = parse(
+        "int f(int x) { char a = x; signed char b = 'z'; unsigned char c = (unsigned char)x; short d = a + b; unsigned short e = d; _Bool g = e; a++; b += 3; return a + b + c + d + e + g; }",
+        &arena,
+    );
+    assert!(inspect_core(
+        &unit,
+        &TargetDataLayout::aarch64_unknown_linux_gnu(),
+        &["f"]
+    )
+    .is_ok());
+}
+
+#[test]
+fn a_narrow_parameter_or_result_has_its_own_rule() {
+    for source in [
+        "int f(char c) { return c; }",
+        "int f(unsigned short c) { return c; }",
+        "int f(_Bool c) { return c; }",
+        "signed char f(int x) { return x; }",
+        "int g(short x) { return x; } int f(int x) { return g(x); }",
+    ] {
+        refused(source, CoreRefusal::NarrowSignature);
+    }
+}
+
+#[test]
+fn a_left_shift_of_a_narrow_operand_promotes_to_a_signed_int() {
+    for source in [
+        "int f(int x) { unsigned char c = x; return c << 1; }",
+        "int f(int x) { unsigned short s = x; s <<= 1; return s; }",
+        "int f(int x) { _Bool b = x; return b << 1; }",
+    ] {
+        refused(source, CoreRefusal::SignedLeftShift);
+    }
+}
+
+#[test]
+fn a_narrow_array_and_a_narrow_pointer_are_outside_the_profile() {
+    refused("int f(int x) { char a[2]; return x; }", CoreRefusal::Type);
+    refused("int f(char *p) { return *p; }", CoreRefusal::Type);
 }

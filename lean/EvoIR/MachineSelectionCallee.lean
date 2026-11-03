@@ -69,7 +69,7 @@ theorem token_callee_progress (function : CheckedTokenFunction source target nam
     (sourceEntered : IR.enter function.sourceFunction (tokenInputValues σ args memory) owner = .ok sourceActivation)
     (targetEntered : EvoIR.Machine.enter function.targetFunction (machineInputs σ args) owner = .ok targetActivation) :
     EvoIR.Machine.ObservedProgress .ssa target type ⟨.running targetActivation, [], nextFrame, memory⟩ := by
-  have supported : type.width = 32 ∨ type.width = 64 := by cases type <;> decide
+  have supported := function.wide
   exact ((body σ memory owner nextFrame [] [] type sourceActivation targetActivation sourceEntered targetEntered).finish
     (token_return_boundary_refines source target type owner supported)).progress
 

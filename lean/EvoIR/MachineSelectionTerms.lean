@@ -49,6 +49,17 @@ theorem truncate_signed_cast (inner : CastOp) {a b c : Nat}
     simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
     simp [show i < b by omega, show i < a by omega, hi]
 
+/-- A sign extension that is cut back to a width that still holds the original value is the
+sign extension to that width. -/
+theorem truncate_after_sext {a b c : Nat} (original : a ≤ c) (shorter : c ≤ b) (value : BitVec a) :
+    denoteOp (.cast .trunc b c) (denoteOp (.cast .sext a b) value) =
+      denoteOp (.cast .sext a c) value := by
+  change (value.signExtend b).setWidth c = value.signExtend c
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
+  simp [show i < b by omega, hi]
+
 def simplifyCast {Γ : Var → Nat} (op : CastOp) {w : Nat} (n : Nat)
     (term : Term Γ w) : Term Γ n :=
   if same : w = n then same ▸ term
@@ -60,6 +71,8 @@ def simplifyCast {Γ : Var → Nat} (op : CastOp) {w : Nat} (n : Nat)
       Term.constantCast .zext n body
     else if op = .trunc ∧ n ≤ w ∧ n ≤ originalWidth then
       Term.constantCast .trunc n body
+    else if op = .trunc ∧ inner = .sext ∧ originalWidth ≤ n ∧ n ≤ w then
+      Term.constantCast .sext n body
     else Term.constantCast op n term
   | _ => Term.constantCast op n term
 
@@ -89,7 +102,12 @@ theorem simplify_cast_sound {Γ : Var → Nat} (σ : Subst Γ) (op : CastOp)
         rw [Term.constant_cast_sound]
         rcases h with ⟨rfl, shorter, original⟩
         exact (truncate_signed_cast inner shorter original (denoteTerm σ body)).symm
-      · exact Term.constant_cast_sound σ op n _
+      · split
+        · rename_i h
+          rw [Term.constant_cast_sound]
+          rcases h with ⟨rfl, rfl, original, shorter⟩
+          exact (truncate_after_sext original shorter (denoteTerm σ body)).symm
+        · exact Term.constant_cast_sound σ op n _
 
 def normalize {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
   | _, .var v n h => .var v n h

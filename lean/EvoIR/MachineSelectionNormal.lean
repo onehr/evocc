@@ -209,11 +209,11 @@ theorem scalar_normal_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (term :
     · exact (EvoIR.Machine.Selection.signed_remainder_identity _ _).symm
 
 def canonical {Γ : Var → Nat} {n : Nat} (term : Term Γ n) : Term Γ n :=
-  (scalarNormal term).normalizeValue
+  (scalarNormal term).foldValue
 
 theorem canonical_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (term : Term Γ n) :
     denoteTerm σ (canonical term) = denoteTerm σ term := by
-  rw [canonical, Term.normalize_value_sound, scalar_normal_sound]
+  rw [canonical, Term.fold_value_sound, scalar_normal_sound]
 
 /-- The bitwise operators. Each result bit reads only the same bit of the
 two operands. -/
@@ -263,13 +263,13 @@ theorem lift_bitwise_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (op : Bi
     · rfl
   · rfl
 
-/-- Apply `liftBitwise` at every operator node and compose each width change
-again. -/
+/-- Apply `liftBitwise` and `liftCompare` at every operator node and compose each width
+change again. -/
 def liftCasts {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
   | _, .var v n h => .var v n h
   | _, .const n c => .const n c
   | _, .bin op a b => liftBitwise op (liftCasts a) (liftCasts b)
-  | _, .cmp op a b => .cmp op (liftCasts a) (liftCasts b)
+  | _, .cmp op a b => liftCompare op (liftCasts a) (liftCasts b)
   | _, .shift op a b => .shift op (liftCasts a) (liftCasts b)
   | _, .cast op n a => simplifyCast op n (liftCasts a)
   | _, .guard op a b => .guard op (liftCasts a) (liftCasts b)
@@ -279,12 +279,17 @@ def liftCasts {Γ : Var → Nat} : {n : Nat} → Term Γ n → Term Γ n
 
 theorem lift_casts_sound {Γ : Var → Nat} (σ : Subst Γ) {n : Nat} (term : Term Γ n) :
     denoteTerm σ (liftCasts term) = denoteTerm σ term := by
-  induction term <;> simp_all only [liftCasts, lift_bitwise_sound, simplify_cast_sound, denoteTerm]
+  induction term <;> simp_all only [liftCasts, lift_bitwise_sound, lift_compare_sound,
+    simplify_cast_sound, denoteTerm]
 
 /-- Equal canonical terms are equal. If the canonical terms differ, a second
 proved pass lifts width changes out of bitwise operators and compares again.
-The second pass runs only after the first comparison fails, so every pair
-that the first comparison accepts stays accepted. -/
+If these differ too, a third pass folds the closed subterms first: the source spells a
+constant that C computes (`(_Bool)(short)32766` is a compare of 16-bit constants), and the
+selection compares the registers that hold the constants. It also lifts each compare as far
+as it goes: the selection compares `zext 32 (sext 16 b)` and EvoIR compares `sext 16 b`, which
+lifts once more. Each pass runs only after the earlier ones fail, so every pair that an
+earlier pass accepts stays accepted. -/
 def checkTerm {Γ : Var → Nat} {n : Nat} (source target : Term Γ n) :
     Option (PLift (∀ σ, denoteTerm σ source = denoteTerm σ target)) :=
   if same : canonical source = canonical target then some ⟨by
@@ -295,6 +300,13 @@ def checkTerm {Γ : Var → Nat} {n : Nat} (source target : Term Γ n) :
     intro σ
     have equal := congrArg (denoteTerm σ) lifted
     rw [lift_casts_sound, lift_casts_sound, canonical_sound, canonical_sound] at equal
+    exact equal⟩
+  else if folded : (liftCasts (canonical source).foldClosed).liftCompares =
+      (liftCasts (canonical target).foldClosed).liftCompares then some ⟨by
+    intro σ
+    have equal := congrArg (denoteTerm σ) folded
+    rw [Term.lift_compares_sound, Term.lift_compares_sound, lift_casts_sound, lift_casts_sound,
+      Term.fold_closed_sound, Term.fold_closed_sound, canonical_sound, canonical_sound] at equal
     exact equal⟩
   else none
 

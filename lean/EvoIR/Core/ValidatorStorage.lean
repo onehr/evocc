@@ -171,23 +171,23 @@ theorem assignment_continuation_safe (static : LocalState) (state : State)
     (binding : (static.bindings.find? (fun pair => pair.1 == id)).map Prod.snd = some destination)
     (writable : destination.isConst = false)
     (initialized : op ≠ .set → id ∈ static.initialized)
-    (admitted : !(op == .shl && destination.type.signed) = true) :
+    (admitted : !(op == .shl && destination.type.promote.signed) = true) :
     WriteOutcome state ⟨static.bindings, id :: static.initialized⟩ destination.type
       (resumeValue state (.assign destination.type op id destination) value) := by
   have finish (result : Value) := realized.assign static state.locals id destination binding writable
-    (result.cast destination.type) rfl
+    (result.cast destination.type) (Value.cast_type _ _)
   cases operation : op.binary with
   | none =>
     obtain ⟨locals, written, preserved⟩ := finish value
     left
-    refine ⟨value.cast destination.type, locals, rfl, preserved, ?_⟩
+    refine ⟨value.cast destination.type, locals, Value.cast_type _ _, preserved, ?_⟩
     simp only [resumeValue, operation, written, bind, Except.bind, pure, Except.pure]
-    simp [valueResult, Value.cast, Value.ofInt]
+    simp [valueResult]
   | some binary =>
     have notSet : op ≠ .set := by intro same; subst op; cases operation
     obtain ⟨previous, previousType, read⟩ := realized.read static state.locals id destination binding
       (initialized notSet)
-    have binaryAdmitted : !(binary == .shl && previous.type.signed) = true := by
+    have binaryAdmitted : !(binary == .shl && previous.type.promote.signed) = true := by
       rw [previousType]
       cases op <;> simp [Assignment.binary] at operation
       all_goals subst binary
@@ -205,9 +205,9 @@ theorem assignment_continuation_safe (static : LocalState) (state : State)
     | ok resultValue =>
       obtain ⟨locals, written, preserved⟩ := finish resultValue
       left
-      refine ⟨resultValue.cast destination.type, locals, rfl, preserved, ?_⟩
+      refine ⟨resultValue.cast destination.type, locals, Value.cast_type _ _, preserved, ?_⟩
       simp only [resumeValue, operation, read, result, written, bind, Except.bind, pure, Except.pure]
-      simp [valueResult, Value.cast, Value.ofInt]
+      simp [valueResult]
 
 /-- The input check supplies the write permissions. Evaluating the RHS must
 preserve the explicit incoming store invariant; proving that recursively is
@@ -234,7 +234,7 @@ theorem initialization_continuation_safe (static : LocalState) (state : State)
       resumeValue state (.initialize id destination) value =
         {state with control := .flow .normal, locals} := by
   obtain ⟨locals, written, preserved⟩ := realized.initialize static state.locals id destination
-    slot found slotType fresh (value.cast destination.type) rfl
+    slot found slotType fresh (value.cast destination.type) (Value.cast_type _ _)
   exact ⟨locals, preserved, by simp [resumeValue, written]⟩
 
 theorem LocalState.Realizes.place (static : LocalState) (state : State)
@@ -270,7 +270,7 @@ theorem checked_update_safe (callees : List Function) (fuel : Nat)
   have placeOk := realized.place static state id destination binding writable
   obtain ⟨previous, previousType, read⟩ := realized.read static state.locals id destination binding initialized
   let binary := if op == .preInc || op == .postInc then Binary.add else .sub
-  have admitted : !(binary == .shl && previous.type.signed) = true := by
+  have admitted : !(binary == .shl && previous.type.promote.signed) = true := by
     dsimp [binary]; split <;> simp
   have safe := binary_result_safe binary previous (.ofNat .int 1) false admitted
   cases result : binaryValue binary previous (.ofNat .int 1) with
@@ -287,14 +287,14 @@ theorem checked_update_safe (callees : List Function) (fuel : Nat)
         ↓reduceIte, read, result, bind, Except.bind]
   | ok resultValue =>
     obtain ⟨locals, written, preserved⟩ := realized.assign static state.locals id destination binding
-      writable (resultValue.cast destination.type) rfl
+      writable (resultValue.cast destination.type) (Value.cast_type _ _)
     have retained : static.Realizes locals :=
       preserved.weaken _ locals static.initialized (by intro other member; simp [member])
     let returned := if op == .postInc || op == .postDec then previous else resultValue.cast destination.type
     have returnedType : returned.type = destination.type := by
       dsimp [returned]; split
       · exact previousType
-      · rfl
+      · exact Value.cast_type _ _
     left
     refine ⟨returned, locals, returnedType, retained, ?_⟩
     simp only [enterExpression, wrappingConstant, placeOk, Bool.not_true, Bool.false_eq_true,

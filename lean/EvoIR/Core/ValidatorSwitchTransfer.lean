@@ -50,7 +50,7 @@ theorem validator_switch_value_transfer (program : Program) (entryType : IntType
   have sameFacts : c = checkedSelector.facts :=
     Except.ok.inj (selectorAccepted.symm.trans checkedSelector.accepted)
   subst c
-  let position := switchStart labels (value.cast value.type.promoted) items.length
+  let position := switchStart labels (value.cast value.type.promote) items.length
   obtain ⟨armFacts, armAccepted⟩ := arms position (switch_start_mem labels _ _)
   let environment := task.environment.afterExpression checkedSelector.facts
   let arm := ValidatorStatementTask.ofChecked callees (.compound (items.drop position)) environment

@@ -317,7 +317,7 @@ def cursorValue {Γ : Var → Nat} (locals : LocalStore Γ) (k : SavedFrames Γ)
       rw [chosen, chain_start_value]
       cases context <;> simp [CutTree.eval, Source.Step, Source.step, Source.resumeValue,
         SourceCursor.denote, CutControl.denote, sourceContextFrames, SavedFrames.denote,
-        Source.Frame.map, Source.promoted_cast]⟩
+        Source.Frame.map]⟩
   | _ => none
 
 end EvoIR.Core.Symbolic

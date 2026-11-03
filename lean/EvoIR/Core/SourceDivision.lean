@@ -13,7 +13,8 @@ def division {Γ : Var → Nat} (remainder : Bool) (a b : CWord Γ) :
   (divisionGuards type.signed remainder x y, ⟨type, .division type.signed remainder x y⟩)
 
 theorem typed_division_trace {Γ : Var → Nat} (σ : Subst Γ)
-    (remainder : Bool) (type : Source.IntType) (a b : Term Γ type.width) :
+    (remainder : Bool) (type : Source.IntType) (promoted : type.promote = type)
+    (a b : Term Γ type.width) :
     Source.binaryValue (if remainder then .rem else .div)
         ⟨type, denoteTerm σ a⟩ ⟨type, denoteTerm σ b⟩ =
       (do guards σ (divisionGuards type.signed remainder a b)
@@ -29,7 +30,7 @@ theorem typed_division_trace {Γ : Var → Nat} (σ : Subst Γ)
     rfl
   cases remainder <;>
     simp only [Bool.false_eq_true, ↓reduceIte, Source.binaryValue,
-      Source.usualType_self, self]
+      Source.usualType_self_promoted type promoted, self]
   all_goals cases signed : type.signed <;>
     by_cases nonzero : (denoteTerm σ b).toNat = 0 <;>
     by_cases overflow : (denoteTerm σ a).toInt = signedMin type.width ∧ (denoteTerm σ b).toInt = -1 <;>
@@ -45,12 +46,11 @@ theorem division_promote (remainder : Bool) (a b : Source.Value) :
     Source.binaryValue (if remainder then .rem else .div) a b =
       Source.binaryValue (if remainder then .rem else .div)
         (a.cast (Source.usualType a.type b.type)) (b.cast (Source.usualType a.type b.type)) := by
-  have castType (v : Source.Value) (t : Source.IntType) : (v.cast t).type = t := rfl
   have castAgain (v : Source.Value) (t : Source.IntType) : (v.cast t).cast t = v.cast t :=
-    Source.value_cast_self (v.cast t)
+    Source.cast_cast t v
   cases remainder <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, Source.binaryValue,
-      castType, Source.usualType_self, castAgain]
+    simp only [Bool.false_eq_true, ↓reduceIte, Source.binaryValue, Source.Value.cast_type,
+      Source.usualType_self_promoted _ (Source.usualType_promoted a.type b.type), castAgain]
 
 theorem division_sound {Γ : Var → Nat} (σ : Subst Γ)
     (remainder : Bool) (a b : CWord Γ) :
@@ -61,6 +61,7 @@ theorem division_sound {Γ : Var → Nat} (σ : Subst Γ)
   change _ = Source.binaryValue (if remainder then .rem else .div)
     ((a.denote σ).cast type) ((b.denote σ).cast type)
   rw [← cast_sound σ type a, ← cast_sound σ type b]
-  exact (typed_division_trace σ remainder type (a.cast type).term (b.cast type).term).symm
+  exact (typed_division_trace σ remainder type (Source.usualType_promoted a.type b.type)
+    (a.cast type).term (b.cast type).term).symm
 
 end EvoIR.Core.Symbolic

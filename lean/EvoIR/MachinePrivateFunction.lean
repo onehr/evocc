@@ -32,6 +32,8 @@ structure CheckedPrivateFunction (source : IR.Program) (target : EvoIR.Machine.P
   targetFound : target.functions.find? (·.name == entry) = some targetFunction
   widths : List Nat
   bounded : ∀ width ∈ widths, width ≤ 64
+  /-- The result of a checked function has 32 or 64 bits, as for a token function. -/
+  wide : type.width = 32 ∨ type.width = 64
   bank : PrivateBank inputWidths
   sourceEntry : ∀ σ memory owner,
     IR.enter sourceFunction (tokenInputValues σ (cutpointWords widths) memory) owner =
@@ -59,6 +61,8 @@ def privateFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
     match found : target.functions.find? (·.name == entry) with
     | none => none
     | some f => some ⟨f, found⟩
+  let wide : PLift (type.width = 32 ∨ type.width = 64) ←
+    if h : type.width = 32 ∨ type.width = 64 then some ⟨h⟩ else none
   let widths ← scalarTokenWidths sf.val.parameters
   if bounded : ∀ width ∈ widths, width ≤ 64 then
     let sourceEntry ← sourceTokenEntry sf.val (cutpointWords widths)
@@ -71,7 +75,7 @@ def privateFunctionUsing (source : IR.Program) (target : EvoIR.Machine.Program)
         sourceFunction := sf.val, sourceBlock := sourceEntry.val.1,
         targetFunction := tf.val, targetBlock := targetEntry.val.1,
         sourceFound := sf.property, targetFound := tf.property,
-        widths, bounded, bank,
+        widths, bounded, wide := wide.down, bank,
         sourceEntry := sourceEntry.property,
         targetEntry := targetEntry.property,
         body := body.down }

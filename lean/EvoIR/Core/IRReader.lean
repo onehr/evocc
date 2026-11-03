@@ -50,13 +50,16 @@ def value : P Nat := do
   if toString n != word then throw "noncanonical SSA value name"
   return n
 
+/-- The integer widths of core EvoIR: a condition bit, the two narrow C widths and the two native widths. -/
+def coreWidth (n : Nat) : Bool := n == 1 || n == 8 || n == 16 || n == 32 || n == 64
+
 def ty : P Ty := do
   match ← take with
   | "bits" =>
     expect "<"
     let n ← natural
     expect ">"
-    if n != 1 && n != 32 && n != 64 then throw "outside core integer widths"
+    if !coreWidth n then throw "outside core integer widths"
     return .bits n
   | "ptr" => expect "<"; expect "generic"; expect ">"; return .pointer
   | "mem" => expect "<"; expect "all"; expect ">"; return .memory
@@ -67,7 +70,7 @@ def width : P Nat := do
   expect "<"
   let n ← natural
   expect ">"
-  if n != 1 && n != 32 && n != 64 then throw "outside core integer widths"
+  if !coreWidth n then throw "outside core integer widths"
   return n
 
 def commaList (item : P α) (closing : String) : Nat → P (List α)
