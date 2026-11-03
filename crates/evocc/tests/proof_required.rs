@@ -905,6 +905,37 @@ fn a_narrow_value_is_tested_against_zero() {
     );
 }
 
+/// The machine keeps `2 & n` in a 32-bit register and EvoIR truncates it to the 8 bits of a `char`.
+/// The truncation cuts nothing, because the mask has two bits (V10g, reduced from `p002` of seed
+/// 20261102).
+#[test]
+fn a_loop_may_carry_the_mask_of_a_narrow_local() {
+    accept_text(
+        "unsigned long long f0(unsigned p0, unsigned long long p1)\n{\n    char n1 = (+((p0 < 17) ? p0 : 17));\n    char n3 = 0;\n    char n5 = 3;\n    char cf = 0;\n    do {\n        n1 = (2 & n1);\n    } while (cf < 5 && (!n5));\n    return n3;\n}\n",
+        &["f0"],
+    );
+}
+
+/// A comparison widens to a mask, and the result narrows to an `unsigned char` (V10g, reduced from
+/// `p054` of seed 20261102). The bit `p0 < n3` has one bit, so the `and` has one bit.
+#[test]
+fn a_narrow_value_may_be_the_bit_and_of_a_comparison() {
+    accept_text(
+        "unsigned f0(unsigned p0, unsigned p1, int p2)\n{\n    unsigned extra = (p0 % 10);\n    unsigned char n1 = 1;\n    unsigned char n2;\n    unsigned char n3 = ((unsigned char)((unsigned)n1));\n    unsigned char n4 = ((p0 < n3) & (~n1));\n    _Bool n5 = 0;\n    n2 = '\\t';\n    n5 = (((short)p1) && (((n2 & 3) ? n3 : n2) < (n3 < n4)));\n    char cf = 0;\n    while (cf < (p0 & 7) && (!n2)) {\n    }\n    return extra;\n}\n",
+        &["f0"],
+    );
+}
+
+/// The machine compares the 32-bit `p0 & 128` with zero, and EvoIR compares its 16-bit truncation (V10g,
+/// reduced from `p290` of seed 20261102).
+#[test]
+fn a_narrow_truncation_of_a_mask_may_be_compared_with_zero() {
+    accept_text(
+        "unsigned f0(int p0)\n{\n    int acc = p0;\n    unsigned extra = (p0 & '\\200');\n    unsigned char n2 = ((unsigned char)((unsigned)p0));\n    unsigned short n3 = extra;\n    signed char n4 = ((n3 && (n3 > (acc, extra))) ? (n2, p0) : (n2 - n3));\n    short n5;\n    n5 = 'z';\n    int cf = 0;\n    do {\n        switch (((signed char)p0)) {\n        }\n    } while (cf < (p0 & 15) && n5);\n    return n4;\n}\nunsigned f1(int p0, int p1, unsigned p2)\n{\n    unsigned short n10;\n    signed char n12;\n    n10 = ((unsigned short)(p2 * 3));\n    n12 = f0(((signed char)((signed char)n10)));\n    return (!n12);\n}\n",
+        &["f0", "f1"],
+    );
+}
+
 /// A narrow parameter or result stays outside the profile, until the machine levels admit one.
 /// The rule is `NarrowSignature`. A callee in the closure counts.
 #[test]
