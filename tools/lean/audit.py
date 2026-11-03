@@ -370,6 +370,110 @@ RECORDED_DEFINITIONS = [
     "EvoIR.TransferSound",
     "EvoIR.TransferRowSound",
     "EvoIR.capAmount",
+] + [
+    # The target semantics that the pipeline theorem names: the syntax of the AArch64
+    # subset, the state, `step`, `execute`, the memory access and `observe`, and what
+    # they read outside `EvoIR.Asm`.
+    "EvoIR.Machine.Width",
+    "EvoIR.Machine.Width.bits",
+    "EvoIR.Machine.BinOp",
+    "EvoIR.Machine.FlagOp",
+    "EvoIR.Machine.WideMul",
+    "EvoIR.Machine.ExtOp",
+    "EvoIR.Machine.ExtOp.bits",
+    "EvoIR.Machine.ExtOp.signed",
+    "EvoIR.Machine.Cond",
+    "EvoIR.Core.Observation",
+    "EvoIR.Core.Source.Fault",
+    "EvoIR.Core.Source.IntType.width",
+    "EvoIR.Asm.GReg",
+    "EvoIR.Asm.Base",
+    "EvoIR.Asm.Inst",
+    "EvoIR.Asm.Line",
+    "EvoIR.Asm.Function",
+    "EvoIR.Asm.File",
+    "EvoIR.Asm.FrameHint",
+    "EvoIR.Asm.Flags",
+    "EvoIR.Asm.Flags.holds",
+    "EvoIR.Asm.codeBase",
+    "EvoIR.Asm.functionSpan",
+    "EvoIR.Asm.codeAddress",
+    "EvoIR.Asm.decodeAddress",
+    "EvoIR.Asm.Control",
+    "EvoIR.Asm.State",
+    "EvoIR.Asm.update",
+    "EvoIR.Asm.view",
+    "EvoIR.Asm.State.reg",
+    "EvoIR.Asm.State.get",
+    "EvoIR.Asm.State.set",
+    "EvoIR.Asm.loadBytes",
+    "EvoIR.Asm.storeBytes",
+    "EvoIR.Asm.widthBytes",
+    "EvoIR.Asm.State.inStack",
+    "EvoIR.Asm.State.baseValue",
+    "EvoIR.Asm.State.load",
+    "EvoIR.Asm.State.store",
+    "EvoIR.Asm.alu",
+    "EvoIR.Asm.addWithCarry",
+    "EvoIR.Asm.flagAlu",
+    "EvoIR.Asm.logicalFlags",
+    "EvoIR.Asm.wideMul",
+    "EvoIR.Asm.extend",
+    "EvoIR.Asm.bitfield",
+    "EvoIR.Asm.insertHalf",
+    "EvoIR.Asm.labelIndex",
+    "EvoIR.Asm.functionIndex",
+    "EvoIR.Asm.returnControl",
+    "EvoIR.Asm.State.next",
+    "EvoIR.Asm.jump",
+    "EvoIR.Asm.execute",
+    "EvoIR.Asm.run",
+    "EvoIR.Asm.step",
+    "EvoIR.Asm.observe",
+    # The printer, which `checkPipeline_sound` names in `input.asm.print = input.text`.
+    "EvoIR.Asm.File.print",
+    "EvoIR.Asm.Function.print",
+    "EvoIR.Asm.Line.print",
+    "EvoIR.Asm.Inst.print",
+    "EvoIR.Asm.GReg.print",
+    "EvoIR.Asm.Base.print",
+    "EvoIR.Asm.binOpName",
+    "EvoIR.Asm.condName",
+    "EvoIR.Asm.extOpName",
+    "EvoIR.Asm.flagOpName",
+    "EvoIR.Asm.wideMulName",
+    "EvoIR.Asm.blockLabel",
+    "EvoIR.Asm.profileComment",
+    "EvoIR.Asm.imm",
+    "EvoIR.Asm.offset",
+    "EvoIR.Asm.address",
+    # The allocated program that `AbiSourceEntry` names, and the stack bound it uses.
+    "EvoIR.Alloc.Program",
+    "EvoIR.Alloc.Function",
+    "EvoIR.Alloc.Block",
+    "EvoIR.Alloc.Instruction",
+    "EvoIR.Alloc.Terminator",
+    "EvoIR.Alloc.Loc",
+    "EvoIR.Alloc.Place",
+    "EvoIR.Asm.Check.needOf",
+    "EvoIR.Asm.Check.stackNeed",
+    "EvoIR.Asm.Check.callees",
+    "EvoIR.Asm.Check.instructionsOf",
+    "EvoIR.Asm.Check.frameBytes",
+    # The entry assumption, the contract and the refinement of the pipeline theorem.
+    "EvoIR.Asm.Proof.Ctx",
+    "EvoIR.Asm.Proof.load64",
+    "EvoIR.Asm.Proof.AbiEntry",
+    "EvoIR.Asm.Proof.AbiSourceEntry",
+    "EvoIR.Asm.Proof.ResultView",
+    "EvoIR.Asm.Proof.SourceToAsmRefines",
+    "EvoIR.Asm.Proof.AbiContract",
+    "EvoIR.Asm.Proof.ReturnsAbi",
+    "EvoIR.Pipeline.Input",
+    "EvoIR.Pipeline.RewriteStep",
+    "EvoIR.Pipeline.selectEntry",
+    "EvoIR.Pipeline.checkPipeline",
+    "EvoIR.Pipeline.refusal",
 ]
 
 CORE_PRIMITIVE_TARGETS = [
@@ -710,6 +814,34 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Core.IR.initial target pair.targetFunction.name "
         "(EvoIR.Core.Symbolic.loopInputValues pair.tokens args) = Except.ok targetEntry ∧ "
         "EvoIR.Core.LoweringRefines source target pair.sourceFunction.returnType.type sourceEntry targetEntry",
+    ),
+    (
+        "EvoIR.Pipeline.checkPipeline_sound",
+        "∀ {input : EvoIR.Pipeline.Input}, EvoIR.Pipeline.checkPipeline input = true → "
+        "input.asm.print = input.text ∧ ∃ f, EvoIR.Pipeline.selectEntry input.source = some f ∧ ∀ "
+        "(args : List EvoIR.Core.Source.Value), List.map EvoIR.Core.Source.Value.type args = List.map "
+        "(fun x => x.type.type) f.parameters → ∀ (asmEntry : EvoIR.Asm.State) (E : Nat), "
+        "EvoIR.Asm.Proof.AbiSourceEntry { p := input.allocated, asm := input.asm, hints := "
+        "input.frameHints } f.name args asmEntry E → ∃ sourceEntry, EvoIR.Core.Source.initial "
+        "input.source f.symbol args = Except.ok sourceEntry ∧ EvoIR.Asm.Proof.SourceToAsmRefines "
+        "input.source input.asm f.returnType.type sourceEntry asmEntry ∧ EvoIR.Asm.Proof.ReturnsAbi "
+        "input.asm asmEntry E",
+    ),
+    (
+        "EvoIR.Asm.Proof.source_asm_refines",
+        "∀ {source : EvoIR.Core.Source.Program} {ir : EvoIR.Core.IR.Program} {ssa lowered : "
+        "EvoIR.Machine.Program} {allocated : EvoIR.Alloc.Program} {allocHints : EvoIR.Alloc.Hints} "
+        "{asm : EvoIR.Asm.File} {frameHints : List EvoIR.Asm.FrameHint} {type : "
+        "EvoIR.Core.Source.IntType} {sourceEntry : EvoIR.Core.Source.State} {irEntry : "
+        "EvoIR.Core.IR.State} {ssaEntry loweredEntry : EvoIR.Machine.State} {name : String} {args : "
+        "List EvoIR.Machine.Value}, EvoIR.Core.LoweringRefines source ir type sourceEntry irEntry → "
+        "EvoIR.Machine.SelectionRefines ir ssa type irEntry ssaEntry → EvoIR.Machine.TransportRefines "
+        "ssa lowered type ssaEntry loweredEntry → EvoIR.Machine.initial lowered name args = Except.ok "
+        "loweredEntry → EvoIR.Alloc.checkAllocation lowered allocated allocHints = true → "
+        "EvoIR.Asm.Check.checkAsm allocated asm frameHints = true → ∀ (asmEntry : EvoIR.Asm.State) (E "
+        ": Nat), EvoIR.Asm.Proof.AbiEntry { p := allocated, asm := asm, hints := frameHints } name "
+        "args asmEntry E → EvoIR.Asm.Proof.ResultView allocated name type → "
+        "EvoIR.Asm.Proof.SourceToAsmRefines source asm type sourceEntry asmEntry",
     ),
     (
         "EvoIR.Core.Source.validator_step_preserves",
@@ -1604,6 +1736,10 @@ TRUST = [
     "and the Section 9 parser, none of which this layer touches.",
     "The correspondence between the Rust implementation and these Lean "
     "definitions, for which only differential evidence exists.",
+    "The AArch64 semantics (EvoIR.Asm), the printer, the ABI entry assumption "
+    "(AbiSourceEntry) and the ABI contract (AbiContract) are definitions. The "
+    "receipt pins their text by digest. It does not show that they describe the "
+    "hardware, the assembler or the caller.",
     "Executing the compiled source/IR and IR/MIR pair checkers trusts the Lean compiler, "
     "runtime and host toolchain. The general soundness theorem is kernel-checked; "
     "an executable acceptance is not a separately kernel-replayed proof term.",
@@ -1653,9 +1789,28 @@ private def auditDefinitions : List Name := [%(definitions)s]
     | none => defs := defs.push (Json.mkObj [("name", toString d), ("missing", true)])
     | some ci =>
         let ty ← liftTermElabM (do return toString (← Lean.Meta.ppExpr ci.type))
-        let body ← match ci.value? with
-          | some v => liftTermElabM (do return toString (← Lean.Meta.ppExpr v))
-          | none => pure "<opaque>"
+        let body ← match ci with
+          | .inductInfo info => do
+              -- an inductive type or structure is its constructors: the names and the types
+              -- of the fields, in order
+              let mut parts : Array String := #[]
+              for c in info.ctors do
+                match env.find? c with
+                | some cc =>
+                    let fields ← liftTermElabM (Lean.Meta.forallTelescope cc.type fun xs _ => do
+                      let mut text := ""
+                      for x in xs do
+                        let decl ← x.fvarId!.getDecl
+                        text := text ++ " (" ++ toString decl.userName ++ " : " ++
+                          toString (← Lean.Meta.ppExpr decl.type) ++ ")"
+                      return text)
+                    parts := parts.push (toString c ++ fields)
+                | none => pure ()
+              pure ("inductive" ++ String.join (parts.toList.map (fun p => " | " ++ p)))
+          | _ =>
+            match ci.value? with
+            | some v => liftTermElabM (do return toString (← Lean.Meta.ppExpr v))
+            | none => pure "<opaque>"
         defs := defs.push (Json.mkObj
           [("name", toString d), ("type", ty), ("body", body)])
   -- every theorem the audited modules declare, so an unused sorry cannot hide
