@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.27.0** | **Pinned ground truth**
+**Revision 1.28.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -355,8 +355,9 @@ objects, spills and saved registers from `%rbp`. `stack.alloc` subtracts the
 size from `%rsp`, rounds down to the alignment (at least 16), stores the old
 `%rsp` 16 bytes below the object and leaves a fresh outgoing area below that
 header. `stack.release` restores `%rsp` from the header only when the object
-is the current top. A dynamic frame with an over-aligned fixed object is
-refused.
+is the current top. A dynamic frame with an over-aligned fixed object keeps
+the aligned `%rsp` at `-8(%rbp)`, in the slack of the frame, and an access to a
+fixed object loads it into `%r11` first.
 
 A function with a canary stores `%fs:40` in a frame slot and compares it
 before each return; a difference calls `__stack_chk_fail@PLT`. Unwind tables
@@ -1336,6 +1337,7 @@ every epilogue restores it, as for an allocated value. A function that
 contains an `asm` keeps its frame record, so a clobbered `x30` is restored
 from it. An `asm` that clobbers `x29` is refused (`E4009`): the frame record
 and every frame address read `x29` after the prologue, as GCC refuses it.
+On RISC-V64 the register is `s0`.
 
 ### 6.8 Frame layout
 
@@ -2175,7 +2177,7 @@ this table, not a withdrawn code or the allocation verifier's separate E4020.
 | `E4006` | `not-lowered: indirect-branch` | Withdrawn: `br.indirect` lowers with complete edge bindings (Section 7.2). Invalid targets and malformed bindings keep their own checks. |
 | `E4007` | `not-lowered: frame-address` | Withdrawn: `frame_address` lowers (Section 5.1). |
 | `E4008` | `not-lowered: pointer-difference` | Withdrawn: `ptr.to_int` operands, 64-bit subtraction and exact signed division lower through scalar forms. |
-| `E4009` | `not-lowered: unsupported-form` | An EvoIR instruction absent from Section 5, a form that the ABI profile does not admit (binary128, section placement or a patchable entry on Darwin), an `asm` that clobbers `x29` (Section 6.7), or a half value from an integer above 32 bits (Section 2.6). On the RISC-V64 target, a form, machine form or option outside the milestone that `docs/design/riscv64-linux.md` Section 6 admits; the detail names it. |
+| `E4009` | `not-lowered: unsupported-form` | An EvoIR instruction absent from Section 5, a form that the ABI profile does not admit (binary128, section placement or a patchable entry on Darwin), an `asm` that clobbers `x29`, or `s0` on RISC-V64 (Section 6.7), or a half value from an integer above 32 bits (Section 2.6). On the RISC-V64 target, a form, machine form or option outside the milestone that `docs/design/riscv64-linux.md` Section 6 admits; the detail names it. |
 | `E4010` | `abi: too-many-register-arguments` | A stack argument on the Darwin ABI profile without the Apple convention, a named stack argument that the Apple convention does not place (Section 6.6), or a half argument or binary16 HFA without a stack placement (Section 6.3). |
 | `E4011` | `abi: aggregate-by-value` | Withdrawn: `byval`/`sret` records follow AAPCS64 (Section 6.4). |
 | `E4012` | `abi: variadic` | Withdrawn: variadic callees and callers lower (Section 6.12). |
@@ -2353,6 +2355,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.28.0, 2026-11-03.** A dynamic frame with an over-aligned fixed object on x86-64 Linux (Section 1.5) and on RISC-V64, where a fixed object lies at `(s0 - total) & -A`. On RISC-V64 a volatile pair access reads and writes its low half first, a half value crosses a call NaN-boxed in a floating-point register (`fa0` to `fa7`, then an integer position), the product and the quotient of binary128 complex values call `__multc3` and `__divtc3` with the result in a frame slot, and an `asm` clobbers or binds a register by name (EvoIR 3.11). No AArch64 rule or emitted byte changes.
 
 **Revision 1.27.0, 2026-11-03.** Inline assembly with operands and thread-local storage on x86-64 Linux, and thread variables on Darwin (Section 8.6). No AArch64 or RISC-V64 rule or emitted byte changes.
 

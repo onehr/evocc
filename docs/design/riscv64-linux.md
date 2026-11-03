@@ -530,7 +530,7 @@ cell is an explicit refusal, never a dropped operation.
 | `Cmp`, `CmpImm` | Compare fusion or software NZCV of subtraction. | b |
 | `Cset`, `Csel` | Exact condition evaluation and 0/1, branch or mask selection. | b |
 | `Bl`, `Blr` | Direct `call`/PLT or `jalr ra`; explicit argument/results, call clobbers and returns-twice spills. | b/c |
-| `Ldp`, `Stp` | Two scalar accesses and explicit base update; no native pair instruction. Volatile pairs require a separately specified transaction contract or refusal. | c |
+| `Ldp`, `Stp` | Two scalar accesses and explicit base update; no native pair instruction. A volatile pair accesses the low half first, as GCC 14 does; a volatile load over its own base reads the low half into `t1` (R07g). | c |
 | `SpillStore`, `SpillReload` | Width-correct private frame access; normalize W; scalar FP saves in d. | b/d |
 | `IncomingArg`, `OutgoingArg` | Explicit ABI stack slot with per-function incoming bias. | b/c |
 | `MemCopy` | Exact-byte bounded expansion; no out-of-range read and no hidden libc call; volatile access rules remain explicit. | c |
@@ -890,17 +890,32 @@ Clang 19 probe in the pinned image decides each one
 | Complex product and quotient | The libgcc helpers `__mulsc3`, `__muldc3`, `__divsc3` and `__divdc3`, as GCC does at -O0 | `cplx`, against the helper |
 | Binary16 | A conversion calls `__extendhfsf2`, `__truncsfhf2` or `__truncdfhf2` on a NaN-boxed half; memory access is `lhu` and `sh` | `half`, 65536 values |
 
-Four refusals stay, each with its reason in the diagnostic:
+Four refusals stayed after R07f. R07g (M6a of 0.2.0) closed them, apart from
+bfloat16, which GCC 14 does not have without Zfbfmin:
 
-- A binary128 complex product or quotient: `__multc3` and `__divtc3` return
-  32 bytes through memory, and the lowering models two result registers.
-- A volatile `long double` access: GCC 14 accesses the low half first and
-  Clang 19 the high half.
-- A binary16 parameter, result or call argument, and bfloat16: a half travels
-  NaN-boxed in a floating-point register at a boundary, which the lowering
-  does not form, and GCC 14 has no bfloat16 type without Zfbfmin.
-- An `asm` with a register clobber or a register variable: the EvoIR
-  vocabulary of clobbers and bindings names the AArch64 registers.
+- A binary128 complex product or quotient calls `__multc3` or `__divtc3`. The
+  32-byte result comes back through memory: the hidden pointer is `a0`, the
+  four operands take `a1` to `a7` as pairs, and the high half of the last
+  takes the first stack word (`riscv64_complex_quad.rs`).
+- A volatile `long double` access moves the low half first, for a load and for
+  a store, as GCC 14 does at every level. Clang 19 moves the high half first.
+  A volatile load over its own base register reads the low half into `t1`
+  (`riscv64_volatile_quad.rs`).
+- A binary16 parameter, result or call argument travels NaN-boxed in `fa0` to
+  `fa7`: the 16 bits with ones above them. Once those are used, a named half
+  takes an integer register, zero-extended, then a stack word; an anonymous
+  half takes an integer register, sign-extended from bit 15. The test links
+  every callee of GCC 14, Clang 19 and EvoCC with every caller
+  (`riscv64_half_boundary.rs`).
+- An `asm` names a register in a clobber list or in a register variable by its
+  ABI name (`a0`, `s1`, `fa0`) or by number (`x10`, `f10`). `s0` and `sp`
+  cannot be clobbered, and a binding takes `ra`, `s1` to `s11`, `a0` to `a7`
+  and `t4` to `t6` (`riscv64_asm_registers.rs`, EvoIR 3.11).
+
+`__alignof__` of a function is 2, as in GCC 14. A function that has an object
+of `_Alignas(32)` or more and a variable-length array forms the address of
+each fixed slot as `(s0 - total) & -A` in the register that the access can
+spare (`aligned_frames.rs`).
 
 GCC 14 at -O2 contracts a complex product into fused multiply-adds, and
 Clang 19 does not, so the two inline expansions differ from the helper.
