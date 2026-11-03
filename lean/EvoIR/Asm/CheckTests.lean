@@ -49,6 +49,37 @@ def parts (p : Alloc.Program) (file : File) (hints : List FrameHint) (name : Str
 def str (w : Machine.Width) (r : Nat) (base : Base) (off : Int) : Line := .inst (.str w (.r r) base off)
 def ldr (w : Machine.Width) (r : Nat) (base : Base) (off : Int) : Line := .inst (.ldr w (.r r) base off)
 
+/-- The state of an entry at the first line of function `name`: the stack pointer `E`, a pattern in
+each register and in each byte, and a return address that is no code address. -/
+def entryState (file : File) (name : String) (E : Nat) : Asm.State :=
+  { control := .running ((functionIndex file name).getD 0) 0
+    regs := fun n => BitVec.ofNat 64 (0x1111 * (n + 1))
+    sp := BitVec.ofNat 64 E
+    flags := ⟨false, false, false, false⟩
+    memory := fun a => BitVec.ofNat 8 (a * 7 + 3)
+    low := E - 1024
+    high := E + 1024 }
+
+/-- Run until the machine stops, with a bound on the steps. -/
+def runToEnd (file : File) (s : Asm.State) : Nat → Option Asm.State
+  | 0 => none
+  | fuel + 1 =>
+    match Asm.step file s with
+    | none => some s
+    | some next => runToEnd file next fuel
+
+/-- The clauses of `Proof.AbiContract` for a stop with a returned value, on the registers and on the bytes
+from `E` up to `E + 1024`. -/
+def contractHolds (t0 t : Asm.State) (E : Nat) : Bool :=
+  t.sp == BitVec.ofNat 64 E && t.regs 29 == t0.regs 29 && t.regs 30 == t0.regs 30 &&
+  (List.range 10).all (fun i => t.regs (19 + i) == t0.regs (19 + i)) &&
+  (List.range 1024).all (fun i => t.memory (E + i) == t0.memory (E + i))
+
+def returnedValue (t : Asm.State) : Bool :=
+  match t.control with
+  | .halted (.ok _) => true
+  | _ => false
+
 def run : IO Unit := do
   -- Every frozen pilot module prints its actual text and is accepted.
   for name in ["doom-fixedmul", "musl-abs", "control", "pressure"] do
@@ -182,6 +213,27 @@ def run : IO Unit := do
   let smallHints := editHint file hints "wide" fun h => {h with size := 128}
   expect "contract: frame hint smaller than the text refused"
     (Check.checkAsm p file smallHints) false
+  -- The contract on a run. `wide` saves x19 to x28 and reads ten stack arguments; its run from a concrete
+  -- entry state satisfies the clauses. The semantics also runs the broken texts that the checker refuses, and
+  -- each of them breaks the clause that its test names.
+  let E := 0x10000
+  let entry := entryState file "wide" E
+  let outcome (f : File) : Option (Asm.State) := runToEnd f entry 10000
+  let obeys (f : File) : Option Bool := (outcome f).map fun t => returnedValue t && contractHolds entry t E
+  expect "contract: wide returns a value and obeys the clauses on a run"
+    (obeys file == some true) true
+  expect "contract: the run of wide without the restore of x19 breaks a clause"
+    (obeys (editLines file "wide" (ldr .x 19 .sp 56) []) == some false) true
+  expect "contract: the run of wide that releases 16 bytes too many breaks a clause"
+    (obeys (editLines file "wide" epilogueSp [.inst (.addSp 160)]) == some false) true
+  expect "contract: the run of wide that writes x29 after its restore breaks a clause"
+    (obeys (editLines file "wide" restoreRecord [restoreRecord, writeLine 29]) == some false) true
+  expect "contract: the run of wide that stores to the caller's first byte breaks a clause"
+    (obeys (editLines file "wide" (str .x 28 .sp 128) [str .x 28 .sp 128, str .x 0 .sp 160]) == some false)
+    true
+  expect "contract: the run of wide that writes x30 before ret breaks a clause"
+    (obeys (editLines file "wide" returnLine [.inst (.mov .x (.r 30) (.r 1)), returnLine]) == some false)
+    true
   let (q, privateFile, privateHints, privateText) ← load "machine-private"
   expect "machine-private prints the actual text" (printMatches privateFile privateText) true
   -- Private frame objects are outside the proved forms: the checker refuses them.
