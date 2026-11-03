@@ -824,14 +824,12 @@ fn unwind_tables_let_glibc_walk_through_evocc_frames() {
 }
 
 #[test]
-fn a_dynamic_frame_with_an_over_aligned_object_is_refused() {
+fn a_dynamic_frame_with_an_over_aligned_object_is_admitted() {
     let source = "int f(int n) { _Alignas(64) char fixed[64]; char *p = __builtin_alloca(n); p[0] = 1; fixed[0] = p[0]; return fixed[0]; }\n";
     let output = run(&[TARGET, "--emit=asm", "/dev/stdin"], source);
-    assert!(!output.status.success(), "{output:?}");
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("dynamic frame with an over-aligned object"),
-        "{output:?}"
-    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    // The prologue aligns %rsp and keeps it below %rbp for the slots.
+    assert!(text.contains("andq $-64, %rsp\n    movq %rsp, -8(%rbp)"), "{text}");
+    assert!(text.contains("movq -8(%rbp), %r11"), "{text}");
 }

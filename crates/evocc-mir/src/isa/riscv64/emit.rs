@@ -171,11 +171,61 @@ impl FrameFacts {
             .map_or(0, |named| (8 * u64::from(8 - named)).next_multiple_of(16))
     }
 
+    /// A dynamic frame with an over-aligned object finds its fixed objects at
+    /// `(s0 - total) & -alignment`, the value that `sp` holds after the
+    /// prologue and no later instruction can recover from `sp`.
+    fn aligned(&self) -> bool {
+        self.dynamic && self.over_aligned
+    }
+
+    /// `dst := ((s0 - total) & -alignment) + offset`. An offset that `addi`
+    /// cannot carry goes through `spare`.
+    fn aligned_address(&self, body: &mut Body, (dst, spare): (&str, &str), offset: u64) {
+        let below = -(self.total as i64);
+        if fits_i12(below) {
+            body.op(format_args!("addi {dst}, s0, {below}"));
+        } else {
+            materialize(body, dst, below as u64);
+            body.op(format_args!("add {dst}, s0, {dst}"));
+        }
+        let alignment = self.layout.alignment;
+        if alignment <= 2048 {
+            body.op(format_args!("andi {dst}, {dst}, -{alignment}"));
+        } else {
+            let shift = alignment.trailing_zeros();
+            body.op(format_args!("srli {dst}, {dst}, {shift}"));
+            body.op(format_args!("slli {dst}, {dst}, {shift}"));
+        }
+        if fits_i12(offset as i64) {
+            if offset != 0 {
+                body.op(format_args!("addi {dst}, {dst}, {offset}"));
+            }
+        } else {
+            materialize(body, spare, offset);
+            body.op(format_args!("add {dst}, {dst}, {spare}"));
+        }
+    }
+
     /// An access at `offset` bytes above `sp`, through `s0` when that is the
     /// one in range.
     pub(super) fn access(&self, body: &mut Body, op: &str, reg: &str, offset: u64) {
         let below = offset as i64 - self.total as i64;
-        if self.dynamic {
+        if self.aligned() {
+            // A load into a general register forms the address in that
+            // register; any other access forms it in `t0`, or in `t1` when
+            // `t0` is the value.
+            let base = match (op, reg) {
+                ("ld", _) => reg,
+                (_, "t0") => "t1",
+                _ => "t0",
+            };
+            let spare = ["t0", "t1", "t3"]
+                .into_iter()
+                .find(|spare| *spare != base && *spare != reg)
+                .unwrap_or("t3");
+            self.aligned_address(body, (base, spare), offset);
+            body.op(format_args!("{op} {reg}, 0({base})"));
+        } else if self.dynamic {
             memory_access(body, op, reg, "s0", below);
         } else if !self.over_aligned && !fits_i12(offset as i64) && fits_i12(below) {
             body.op(format_args!("{op} {reg}, {below}(s0)"));
@@ -186,6 +236,10 @@ impl FrameFacts {
 
     /// The address `offset` bytes above `sp`, written with `dst` alone.
     pub(super) fn address(&self, body: &mut Body, dst: &str, offset: u64) {
+        if self.aligned() {
+            let spare = if dst == "t0" { "t1" } else { "t0" };
+            return self.aligned_address(body, (dst, spare), offset);
+        }
         let (base, offset) = if self.dynamic {
             ("s0", offset as i64 - self.total as i64)
         } else {

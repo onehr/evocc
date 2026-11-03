@@ -23,9 +23,16 @@ fn dwarf_number(n: u8) -> u8 {
 impl Emitter<'_> {
     /// The operand for the byte `offset` above the bottom of the fixed frame.
     /// A dynamic allocation moves `%rsp`, so a dynamic frame addresses its
-    /// fixed objects from `%rbp`.
-    pub(super) fn frame_operand(&self, offset: u64) -> String {
-        if self.frame.dynamic {
+    /// fixed objects from `%rbp`. When the frame is also over-aligned, `%rbp`
+    /// is not a fixed distance from the aligned bottom: the prologue keeps the
+    /// aligned `%rsp` at `-8(%rbp)`, in the slack of the frame, and an access
+    /// loads it into `%r11` first. Only `mov` is used, so the flags that a
+    /// consumer reads are not disturbed.
+    pub(super) fn frame_operand(&mut self, offset: u64) -> String {
+        if self.frame.dynamic && self.frame.alignment > 16 {
+            self.line("movq -8(%rbp), %r11");
+            format!("{offset}(%r11)")
+        } else if self.frame.dynamic {
             format!("{}(%rbp)", offset as i64 - self.frame.size as i64)
         } else {
             format!("{offset}(%rsp)")
@@ -54,6 +61,9 @@ impl Emitter<'_> {
         let over_aligned = self.frame.alignment > 16;
         if over_aligned {
             self.line(format!("andq $-{}, %rsp", self.frame.alignment));
+            if self.frame.dynamic {
+                self.line("movq %rsp, -8(%rbp)");
+            }
         }
         for (number, offset) in self.frame.saved.clone() {
             let slot = self.frame_operand(offset);

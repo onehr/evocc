@@ -43,7 +43,7 @@ an implementation, not an ABI oracle and not a performance plan.
 | D6 | The C front end computes the SysV eightbyte classes of a record and writes them into the `byval`/`sret` mark, as it writes `hfa=` today. This is an EvoIR grammar change. | 4.12 |
 | D7 | `long double` is the x87 80-bit format in 16 bytes. EvoIR has the scalar type `f80`. An `f80` lives in an XMM register, and each x87 form runs on the x87 stack through scratch below `%rsp`. | 3.4 |
 | D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read and the scratch of an x87 form. | 3.6, 3.7 |
-| D9 | `_Float128`, vectors, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. Thread-local storage and inline assembly with operands are admitted (M5b). | 3.8, 3.11 |
+| D9 | `_Float128`, vectors, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. Thread-local storage, inline assembly with operands and register variables are admitted (M5b, M6a). | 3.8, 3.11 |
 | D10 | A trap is `ud1l CODE(%eax), %eax`. It keeps the diagnostic number in the instruction, as `brk #imm16` does, and raises SIGILL (exit 132). | 3.12 |
 | D11 | The proof-required path refuses x86-64 explicitly with exit 6, before any export. The Lean checkers stay AArch64-only. | 8 |
 | D12 | Tests run under Apple `container` with a sealed amd64 twin of `evo-nexlab:sealed`. FP-bit-exact and baseline-ISA lanes run under QEMU, because Rosetta is not a faithful x86 oracle for NaN signs and accepts AVX2. | 5 |
@@ -118,7 +118,7 @@ names, including `x86`, `x86_64` and `amd64`, out of `generic/`.
 | Predefined macros | `crates/evocc-cpp/src/lib.rs:750-789` accepts only the AArch64 triple; one 421-line GCC dump | An x86-64 profile |
 | `__has_builtin` | one global list with 140 `__builtin_aarch64_*` names | Per-target lists |
 | `__sync_synchronize` | the front end emits the EvoIR `asm` text `dmb ish` (`crates/evocc-lower/src/lib.rs:13002-13033`) | `mfence` |
-| Global register variables | `crates/evocc-lower/src/lib.rs:14673-14738` | Refused on x86-64 |
+| Global register variables | `crates/evocc-lower/src/lib.rs:14673-14738` | The templates `movq %reg, %0` and `movq %0, %reg` (M6a) |
 | Driver target | `DriverTarget` `main.rs:72-98`; `parse_target` 1203-1211; `host()` 85-93 picks the OS only, so an x86-64 Linux host becomes AArch64 | A third variant; host by `target_arch` |
 | Toolchain | `toolchain.rs:12` (`evo-nexlab:sealed`), `toolchain.rs:364` (`linux/arm64`), multiarch `aarch64-linux-gnu` | The amd64 image, platform and multiarch name |
 | Ladder | `tools/ladder/e0.py:50` (`TARGET`), `tools/ladder/subject.py:194` (`linux/arm64`) | A target parameter |
@@ -358,8 +358,14 @@ to 8. Every procedure uses existing EvoMIR forms (`ldr.w`, `cmp #imm`,
   same `frame_record_bytes` as AArch64. Callee-saved registers go to their
   generic save slots with `movq`.
 - Over-aligned frames add `andq $-A, %rsp`. Dynamic frames address slots from
-  `%rbp`; with both, the base is recomputed as `(%rbp - SIZE) & -A`, as
-  `emit_frame_address` does on AArch64 (`emit.rs:2046-2066`).
+  `%rbp`. With both, `%rbp` is not a fixed distance from the aligned bottom of
+  the frame, so the prologue stores the aligned `%rsp` at `-8(%rbp)`, in the
+  `A - 16` bytes of slack that the frame layout reserves above its content,
+  and each access to a slot loads it into `%r11`: `movq -8(%rbp), %r11` and
+  then `off(%r11)`. Only `mov` is used, so the flags that an adjacent
+  consumer reads stay intact. GCC 14 realigns with a dynamic realign argument
+  pointer (`leaq 8(%rsp), %r10; andq $-64, %rsp; pushq -8(%r10)`), which
+  EvoCC does not (M6a, `aligned_frames.rs`).
 - Epilogue: restore callee-saved registers, then `leave; ret`.
 - The red zone holds no value across an instruction of EvoMIR. The exceptions
   are the transient MXCSR read of Section 3.10 and the 64 bytes that one x87
@@ -500,13 +506,24 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   memory), the markers `=`, `+` and `&`, and the modifiers `b h w k q c`. A
   register is named by its x86-64 name in EvoIR (`=r@rax`; any width and `ah`
   to `dh` in a clobber). `asm goto`, a flag output, an x87 letter, a vector
-  operand, a register variable, another letter or modifier and a clobber of
-  `rbp` or `rsp` are refused with their code (E3021 or E4009) and a reason that
-  names them. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
+  operand, another letter or modifier and a clobber of `rbp` or `rsp` are
+  refused with their code (E3021 or E4009) and a reason that names them. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
   writes the width of every general-register reference into the template
   (`%B %H %W %K %Q`; EvoIR 3.11) and the emitter prints `%al`, `%ah`, `%ax`,
   `%eax` or `%rax`. The ISA audit reads the instructions of a template like the
   rest of an object; `cpuid` joined its allowlist.
+
+- **Built (M6a):** the register variable. `register long r __asm__("rax")` gives
+  its operand the binding `r@rax`, as the letter `a` does, and an `xmm`
+  variable gives `w@xmm1`. The name is any name that GCC 14 takes in any
+  width (`rax`, `eax`, `ax`, `al`, `xmm1`); the binding is to the whole
+  register. The high bytes `ah` to `dh`, a name of no register and a register
+  that allocation never assigns (`rsp`, `rbp`, `r10`, `r11`, `xmm14`,
+  `xmm15`) are refused with E3021 and the register named, and so is a binding
+  to a register that is also a clobber. A file-scope register variable is an
+  implicit `asm` that reads the register with `movq %%reg, %0` and writes it
+  with `movq %0, %%reg`; like the AArch64 form, it does not keep the register
+  out of allocation.
 
 ### 3.12 Traps
 

@@ -143,30 +143,6 @@ fn refused_options(options: &CodegenOptions) -> Vec<Refusal> {
 
 /// The first machine form of `function` that the backend does not expand.
 fn admit(function: &MFunction) -> Option<Refusal> {
-    // A dynamic allocation moves `sp`, and an over-aligned frame needs `sp`
-    // to find its objects, so one frame cannot have both.
-    let over_aligned = function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.insts)
-        .any(|inst| matches!(inst, MInst::FrameSlot { align, .. } if *align > 16));
-    let dynamic = function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.insts)
-        .any(|inst| matches!(inst, MInst::StackAlloc { .. }));
-    if over_aligned && dynamic {
-        let block = function.blocks.first().map_or(0, |block| block.id);
-        return Some(refusal(
-            function.name.clone(),
-            block,
-            0,
-            outside(
-                "dynamic stack allocation in a frame with an over-aligned object",
-                "",
-            ),
-        ));
-    }
     for block in &function.blocks {
         let at = |index, detail| Some(refusal(function.name.clone(), block.id, index, detail));
         if let Some(detail) = registers(block.args.iter().copied(), "a block argument", true) {

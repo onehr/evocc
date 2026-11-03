@@ -101,11 +101,6 @@ fn emit_function_in(allocated: &Allocated, env: FunctionEnv<'_>) -> Result<Strin
     {
         return Err("x86-64 emission does not admit this frame".into());
     }
-    if frame.dynamic && frame.alignment > 16 {
-        return Err(
-            "x86-64 emission does not admit a dynamic frame with an over-aligned object".into(),
-        );
-    }
     let mut emitter = Emitter {
         allocated,
         frame,
@@ -848,11 +843,10 @@ impl Emitter<'_> {
                 self.reg(*src, 64),
                 8 * u64::from(*slot)
             )),
-            MInst::FrameSlot { dst, origin, .. } => self.line(format!(
-                "leaq {}, {}",
-                self.frame_operand(self.frame.slots[origin]),
-                self.reg(*dst, 64)
-            )),
+            MInst::FrameSlot { dst, origin, .. } => {
+                let at = self.frame_operand(self.frame.slots[origin]);
+                self.line(format!("leaq {at}, {}", self.reg(*dst, 64)));
+            }
             MInst::FrameAddress { dst, place } => self.frame_address(*dst, *place)?,
             MInst::FpEnvCheck { .. } | MInst::VaSaveArea { .. } => {}
             MInst::Bl { .. } | MInst::Blr { .. } => self.call(inst),
@@ -1077,7 +1071,8 @@ impl Emitter<'_> {
                     .frame
                     .register_save
                     .ok_or("a frame address names the save area of a function without one")?;
-                self.line(format!("leaq {}, {d}", self.frame_operand(offset + 48)));
+                let at = self.frame_operand(offset + 48);
+                self.line(format!("leaq {at}, {d}"));
             }
         }
         Ok(())
