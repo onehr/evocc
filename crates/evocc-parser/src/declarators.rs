@@ -38,6 +38,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
     )> {
         let mut type_attributes = Vec::new();
         let specifier = self.parse_type_specifier_with_attributes(&mut type_attributes)?;
+        let specifier_attributes = type_attributes.len();
         let capture_typeof = vla_error_span.is_some()
             && self.in_function_scope()
             && self
@@ -73,7 +74,12 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         }
         let ty = self.apply_declarator(specifier.surface.type_id(), &derived);
         self.validate_alignment_specifiers(ty, &type_attributes, false);
-        let ty = self.apply_attributes_to_type(ty, &mut type_attributes);
+        let ty = self.apply_specifier_alignment_to_function(
+            ty,
+            &mut type_attributes,
+            false,
+            &|index, _| index < specifier_attributes,
+        );
         // A type name has no declaration carrying its written pointer layers.
         // Preserve those attributes separately, without applying their layout.
         for layer in &derived {

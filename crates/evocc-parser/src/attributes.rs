@@ -577,7 +577,9 @@ impl<'src, 'arena> Parser<'src, 'arena> {
     ) -> TypeId {
         if typedef {
             self.validate_alignment_specifiers(ty, attributes, false);
-            return self.apply_attributes_to_type(ty, attributes);
+            return self.apply_specifier_alignment_to_function(ty, attributes, true, &|_, a| {
+                a.placement == AttributePlacement::DeclarationSpecifiers
+            });
         }
         if matches!(
             self.types.get(ty).map(|ty| &ty.kind),
@@ -592,6 +594,58 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             } else {
                 ty = self.apply_attributes_to_type(ty, std::slice::from_mut(attribute));
             }
+        }
+        ty
+    }
+
+    /// GCC 14 gives an `aligned` attribute among the declaration specifiers to
+    /// the specifier type. A function type keeps the alignment of its target,
+    /// so the return type takes the attribute (`specifier` tells which
+    /// attributes were written among the specifiers). Apple clang keeps the
+    /// attribute on a typedef of a function type. Every other attribute and
+    /// every other type go to `apply_attributes_to_type`.
+    pub(super) fn apply_specifier_alignment_to_function(
+        &mut self,
+        ty: TypeId,
+        attributes: &mut [Attribute],
+        typedef: bool,
+        specifier: &dyn Fn(usize, &Attribute) -> bool,
+    ) -> TypeId {
+        let Some(canonical) = self.types.get(ty).cloned() else {
+            return self.apply_attributes_to_type(ty, attributes);
+        };
+        let TypeKind::Function {
+            return_type,
+            parameters,
+        } = canonical.kind
+        else {
+            return self.apply_attributes_to_type(ty, attributes);
+        };
+        let keeps = typedef
+            && self.target_layout.platform() == evocc_types::TargetPlatform::Aarch64AppleDarwin;
+        let mut returned = return_type;
+        let mut rest = Vec::new();
+        for (index, attribute) in attributes.iter_mut().enumerate() {
+            if attribute.semantic_name() == Some("aligned") && !keeps && specifier(index, attribute)
+            {
+                returned = self.apply_attributes_to_type(returned, std::slice::from_mut(attribute));
+            } else {
+                rest.push(index);
+            }
+        }
+        let mut ty = if returned == return_type {
+            ty
+        } else {
+            self.intern(
+                TypeKind::Function {
+                    return_type: returned,
+                    parameters,
+                },
+                canonical.qualifiers,
+            )
+        };
+        for index in rest {
+            ty = self.apply_attributes_to_type(ty, std::slice::from_mut(&mut attributes[index]));
         }
         ty
     }

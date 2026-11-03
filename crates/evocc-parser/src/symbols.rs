@@ -414,6 +414,22 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 }
             }
         }
+        // Apple clang gives a function declared through a typedef of an
+        // `aligned` function type the alignment of that typedef.
+        if self.target_layout.platform() == evocc_types::TargetPlatform::Aarch64AppleDarwin {
+            if let Some(bytes) = self
+                .symbols
+                .symbol(symbol)
+                .ok()
+                .filter(|entry| entry.kind() == SymbolKind::Function)
+                .and_then(|entry| self.types.get(entry.ty()))
+                .and_then(|ty| ty.qualifiers.aligned)
+            {
+                self.symbols
+                    .raise_declared_alignment(symbol, bytes)
+                    .expect("declared entity exists");
+            }
+        }
         if attributes.is_empty() {
             return;
         }
