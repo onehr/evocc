@@ -6,6 +6,8 @@ use crate::{BlockId, Value};
 
 #[path = "assembly_registers.rs"]
 mod registers;
+#[path = "assembly_riscv64.rs"]
+mod riscv64;
 #[path = "assembly_x86_64.rs"]
 mod x86_64;
 
@@ -74,6 +76,18 @@ pub fn assembly_register_binding(constraint: &str) -> Result<(&str, Option<u8>),
             Ok(number) if (number >= registers::SIMD_BASE) == simd && (simd || general) => {
                 Ok((base, Some(number)))
             }
+            _ => Err(format!(
+                "unsupported assembly register binding {constraint}"
+            )),
+        };
+    }
+    // A RISC-V64 register is bound by its ABI name: `r@a0`. Only a general
+    // register is bound, because RISC-V64 has no floating-point operand.
+    if let Some(bound) = riscv64::binding(register) {
+        let general = matches!(base, "r" | "=r" | "+r" | "=&r" | "+&r")
+            || (base.len() == 1 && base.as_bytes()[0].is_ascii_digit());
+        return match bound {
+            Ok(number) if number < registers::SIMD_BASE && general => Ok((base, Some(number))),
             _ => Err(format!(
                 "unsupported assembly register binding {constraint}"
             )),
@@ -456,6 +470,29 @@ pub fn assembly_x86_64_register(name: &str) -> Option<u8> {
     x86_64::register(name)
 }
 
+/// The name that an operand binds for a spelling of an x86-64 register in a
+/// register variable: the 64-bit name of a general register, `xmmN` for a
+/// vector register. The high bytes `ah` to `dh` and a name that is no
+/// register have none.
+#[must_use]
+pub fn assembly_x86_64_binding_name(name: &str) -> Option<String> {
+    x86_64::binding_name(name)
+}
+
+/// The register of an ABI name of RISC-V64, numbered as the register file
+/// numbers it (the SIMD bank starts at 64).
+#[must_use]
+pub fn assembly_riscv64_register(name: &str) -> Option<u8> {
+    riscv64::register(name)
+}
+
+/// The ABI name of a spelling that GCC 14 takes for a register of RISC-V64:
+/// the name itself, or `x0` to `x31` and `f0` to `f31` by number.
+#[must_use]
+pub fn assembly_riscv64_name(name: &str) -> Option<&'static str> {
+    riscv64::abi_name(name)
+}
+
 #[must_use]
 pub fn assembly_clobber(name: &str) -> bool {
     matches!(name, "memory" | "cc") || assembly_clobber_register(name).is_some()
@@ -465,7 +502,10 @@ fn assembly_clobber_register(name: &str) -> Option<u8> {
     if let Some(number) = x86_64::register(name) {
         return Some(number);
     }
-    if let Some(number) = name.strip_prefix(registers::SIMD_CLOBBER_PREFIXES) {
+    // `s1` to `s11` read as SIMD registers of AArch64 here; the backend of
+    // RISC-V64 reads them as its saved registers. The names that no AArch64
+    // register has (`a0`, `t0`, `ra`, `fa0`) follow.
+    let aarch64 = if let Some(number) = name.strip_prefix(registers::SIMD_CLOBBER_PREFIXES) {
         number
             .parse::<u8>()
             .ok()
@@ -475,5 +515,6 @@ fn assembly_clobber_register(name: &str) -> Option<u8> {
         name.strip_prefix(registers::GPR_CLOBBER_PREFIXES)
             .and_then(|number| number.parse::<u8>().ok())
             .filter(|number| *number <= registers::GPR_LAST_INDEX)
-    }
+    };
+    aarch64.or_else(|| riscv64::register(name))
 }

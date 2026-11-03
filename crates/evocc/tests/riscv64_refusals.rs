@@ -47,16 +47,6 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "vectors",
         ),
         (
-            "int clobber(int x) { __asm__ volatile(\"nop\" ::: \"x10\"); return x; }",
-            "E4009",
-            "inline assembly that clobbers a register",
-        ),
-        (
-            "int fixed(int x) { register int r __asm__(\"x10\") = x; __asm__ volatile(\"nop\" : \"+r\"(r)); return r; }",
-            "E4009",
-            "inline assembly with a register variable",
-        ),
-        (
             "double lane(double x) { __asm__ volatile(\"fmv.d %0, %0\" : \"+w\"(x)); return x; }",
             "E4009",
             "a floating-point or vector register in Asm",

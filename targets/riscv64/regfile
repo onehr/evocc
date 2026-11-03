@@ -1,6 +1,6 @@
 version regfile.v1
 target riscv64
-sha256 e217dc68b3ef07e8ed12f1b1042739c2c2aaca614c4443fcc1db760dd23dd151
+sha256 048ac5808ecc871f9809ac4c154616a0f3d09e62e8b686307dad9df8a805dd2a
 bank gpr 0 32
 bank simd 64 32
 view-names gpr32 gpr 32 zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6
@@ -19,9 +19,9 @@ set SIMD_CALL_CLOBBERS 64 65 66 67 68 69 70 71 74 75 76 77 78 79 80 81 92 93 94 
 set SIMD_ACROSS_CALL 72 73 82 83 84 85 86 87 88 89 90 91
 set SIMD_LOW64_PRESERVED none
 set RESERVED 0 1 2 3 4 5 6 7 8 28 94 95
-set FIXED_ASM_GPR none
+set FIXED_ASM_GPR @CALLER_SAVED @CALLEE_SAVED 1
 set FIXED_ASM_SIMD none
-set FIXED_ASM none
+set FIXED_ASM @FIXED_ASM_GPR @FIXED_ASM_SIMD
 role SCRATCH gpr 28
 role SCRATCH_UNIT gpr 5
 role SCRATCH_WORK gpr 6

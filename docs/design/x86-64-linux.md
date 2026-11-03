@@ -118,7 +118,7 @@ names, including `x86`, `x86_64` and `amd64`, out of `generic/`.
 | Predefined macros | `crates/evocc-cpp/src/lib.rs:750-789` accepts only the AArch64 triple; one 421-line GCC dump | An x86-64 profile |
 | `__has_builtin` | one global list with 140 `__builtin_aarch64_*` names | Per-target lists |
 | `__sync_synchronize` | the front end emits the EvoIR `asm` text `dmb ish` (`crates/evocc-lower/src/lib.rs:13002-13033`) | `mfence` |
-| Global register variables | `crates/evocc-lower/src/lib.rs:14673-14738` | The templates `movq %reg, %0` and `movq %0, %reg` (M6a) |
+| Global register variables | `crates/evocc-lower/src/lib.rs:14673-14738` | The templates `movq %%reg, %Q0` and `movq %Q0, %%reg` (M6a) |
 | Driver target | `DriverTarget` `main.rs:72-98`; `parse_target` 1203-1211; `host()` 85-93 picks the OS only, so an x86-64 Linux host becomes AArch64 | A third variant; host by `target_arch` |
 | Toolchain | `toolchain.rs:12` (`evo-nexlab:sealed`), `toolchain.rs:364` (`linux/arm64`), multiarch `aarch64-linux-gnu` | The amd64 image, platform and multiarch name |
 | Ladder | `tools/ladder/e0.py:50` (`TARGET`), `tools/ladder/subject.py:194` (`linux/arm64`) | A target parameter |
@@ -521,8 +521,8 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   that allocation never assigns (`rsp`, `rbp`, `r10`, `r11`, `xmm14`,
   `xmm15`) are refused with E3021 and the register named, and so is a binding
   to a register that is also a clobber. A file-scope register variable is an
-  implicit `asm` that reads the register with `movq %%reg, %0` and writes it
-  with `movq %0, %%reg`; like the AArch64 form, it does not keep the register
+  implicit `asm` that reads the register with `movq %%reg, %Q0` and writes it
+  with `movq %Q0, %%reg`; like the AArch64 form, it does not keep the register
   out of allocation.
 
 ### 3.12 Traps

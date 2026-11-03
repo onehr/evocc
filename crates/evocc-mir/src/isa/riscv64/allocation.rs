@@ -45,6 +45,6 @@ impl AllocationTarget<RegClass, MInst> for Riscv64Allocation {
         &[RegClass::Gpr32, RegClass::Gpr64]
     }
     fn fixed_binding_spelling(&self, number: u8) -> String {
-        format!("x{number}")
+        regfile::GPR64_VIEW.spell(number)
     }
 }

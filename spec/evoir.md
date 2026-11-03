@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.12.1** | **Pinned ground truth**
+**Revision 3.13.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1517,13 +1517,30 @@ letters of GCC and writes this table. `r` and `q` give `r`. `a`, `b`, `c`, `d`, 
 64-bit name, as in `=r@rax`. `m` gives `Q`. `x` gives `w` and takes a scalar `f32` or `f64`. `i`
 and `n` stay. The strings `rm`, `mr`, `ri`, `ir`, `rmi` and `g` give the immediate form for a
 constant that they admit, else `r`, else `Q`. A digit, `=`, `+` and `&` keep their meaning. A flag
-output (`=@cc`), an x87 letter (`t`, `u`, `f`), a vector operand, a register variable and any
-other letter or modifier are `E3021` with the letter named. A binding to `rsp`, `rbp`, `r10`,
-`r11`, `xmm14` or `xmm15` is `E3021`: allocation never assigns them.
+output (`=@cc`), an x87 letter (`t`, `u`, `f`), a vector operand and any other letter or
+modifier are `E3021` with the letter named. A binding to `rsp`, `rbp`, `r10`, `r11`, `xmm14` or
+`xmm15` is `E3021`: allocation never assigns them.
+
+A register variable binds its operand as the letters `a` to `D` do: `register long r asm("rax")`
+gives `r@rax`, and an `xmm` variable with `x` gives `w@xmm1`. C lowering writes the 64-bit name of
+the register (`eax`, `ax` and `al` name `rax`) or `xmmN`. The high bytes `ah` to `dh`, a name that
+is no register and a register that allocation never assigns are `E3021` with the name, and so is a
+binding to a register that is also a clobber.
 
 A clobber names a register in any width (`rax`, `eax`, `ax`, `al`, `ah`, `r8d`, `xmm3`) and
 stands for the whole register. A clobber of `rbp` is `E4009` in EvoMIR, as a clobber of `x29` is. No
 clobber names `rsp`: it is `E3021`, as `sp` is on AArch64. `asm goto` is `E4009` on x86-64.
+
+**RISC-V64 operands.** C lowering for `riscv64-unknown-linux-gnu` keeps the constraints of the
+table above and names a register by its ABI name: `zero ra sp gp tp`, `t0` to `t6`, `s0` to `s11`,
+`a0` to `a7`, `ft0` to `ft11`, `fs0` to `fs11` and `fa0` to `fa7`. It reads `x0` to `x31` and `f0`
+to `f31` as the ABI names of those registers; `fp` and the names of AArch64 (`w10`, `d0`, `v0`) and
+of x86-64 are `E3021`. A clobber names any of them but `sp`, which is `E3021` as on AArch64, and
+`s0`, which is `E4009` in EvoMIR as `x29` is. A register variable, or a binding by name, takes
+`ra`, `s1` to `s11`, `a0` to `a7` and `t4` to `t6`, as `x30` is bindable on AArch64; any other
+register, a floating-point register and a register that is also a clobber are `E3021` with the
+name. The register file of the target lists the registers that a binding can name
+(`FIXED_ASM`). Floating-point operands of `asm` are not admitted on RISC-V64 (`E4009`).
 
 The source modifiers are `b`, `h`, `w`, `k` and `q` (the register at 8 bits, the high byte of
 `a`, `b`, `c` or `d`, 16, 32 and 64 bits) and `c`. EvoMIR keeps only the class `gpr32` or `gpr64`
@@ -7397,7 +7414,9 @@ current value of the named machine register and a write sets it. EvoIR has
 no machine-register value, and does not need one: a read lowers to the
 `asm` instruction of Section 3.11 with the template `mov %0, reg`, one
 `=r` output of `T`'s lowered type, no inputs and the `volatile` qualifier;
-a write lowers to `asm volatile "mov reg, %0"` with one `r` input. The asm is *implicit*: it is a lowering artefact, not
+a write lowers to `asm volatile "mov reg, %0"` with one `r` input (on RISC-V64 the templates are
+`mv %0, reg` and `mv reg, %0`, and on x86-64 `movq %%reg, %Q0` and `movq %Q0, %%reg`, with the name
+of the register as for a register variable above). The asm is *implicit*: it is a lowering artefact, not
 source text, and it carries every property of Section 3.11, so the value
 is opaque to the equality database, ordered by the effect tokens, and
 executed only by the machine; both interpreters report `E3021` when they
@@ -9229,6 +9248,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.13.0, 2026-11-03.** Register names in inline assembly (3.11): the ABI names of RISC-V64 in bindings and clobbers, the register variable on RISC-V64 and on x86-64, and the templates of a file-scope register variable on both targets (10.1.18). No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.12.1, 2026-11-03.** No clobber names the stack pointer on x86-64: `rsp`, `esp`, `sp` and `spl` are `E3021` (3.11), as `sp` is on AArch64. No registry, row of the Section 6.3 table or proved Core domain changes.
 

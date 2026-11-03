@@ -191,7 +191,54 @@ fn the_register_file_reserves_the_registers_of_design_section_4_3() {
     // M3 keeps a floating-point value across a call in a callee-saved register.
     assert_eq!(regfile::SIMD_ACROSS_CALL, regfile::SIMD_CALLEE_SAVED);
     assert!(regfile::SIMD_LOW64_PRESERVED.is_empty());
-    assert!(regfile::FIXED_ASM.is_empty());
+    // An `asm` operand can be bound to the registers that allocation assigns
+    // and to `ra`, which every prologue saves (EvoIR 3.11, M6a).
+    assert_eq!(
+        names(&regfile::FIXED_ASM),
+        spelled(&[
+            "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6", "s1", "s2", "s3",
+            "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "ra"
+        ])
+    );
+    assert!(regfile::FIXED_ASM_SIMD.is_empty());
+}
+
+/// The register names of EvoIR (hand-written, like those of x86-64) spell the
+/// register file: an ABI name stands for its number, a numeric spelling
+/// stands for the ABI name of its register, and a binding exists for the
+/// fixed registers of the table and for no other.
+#[test]
+fn the_names_of_evoir_spell_the_register_file_of_riscv64() {
+    use evocc_evoir::{assembly_clobber, assembly_register_binding, assembly_riscv64_name, assembly_riscv64_register};
+    for number in 0..32_u8 {
+        let general = regfile::GPR64_VIEW.names[usize::from(number)];
+        let floating = regfile::SIMD64_VIEW.names[usize::from(number)];
+        assert_eq!(assembly_riscv64_name(general), Some(general));
+        assert_eq!(assembly_riscv64_name(&format!("x{number}")), Some(general));
+        assert_eq!(assembly_riscv64_name(floating), Some(floating));
+        assert_eq!(assembly_riscv64_name(&format!("f{number}")), Some(floating));
+        // `sp` is the one register that no clobber names.
+        assert_eq!(
+            assembly_riscv64_register(general),
+            (number != regfile::STACK_POINTER).then_some(number),
+            "{general}"
+        );
+        assert_eq!(assembly_riscv64_register(floating), Some(64 + number), "{floating}");
+        let constraint = format!("r@{general}");
+        let binding = assembly_register_binding(&constraint);
+        assert_eq!(binding.is_ok(), regfile::FIXED_ASM.contains(&number), "{general}");
+        if let Ok(bound) = binding {
+            assert_eq!(bound, ("r", Some(number)));
+        }
+        // No floating-point register is bound: RISC-V64 has no such operand.
+        assert!(assembly_register_binding(&format!("w@{floating}")).is_err(), "{floating}");
+        assert!(assembly_register_binding(&format!("r@{floating}")).is_err(), "{floating}");
+        assert_eq!(assembly_clobber(general), number != regfile::STACK_POINTER, "{general}");
+        assert!(assembly_clobber(floating), "{floating}");
+    }
+    for name in ["fp", "x32", "f32", "x00", "x+1", "w10", "d0", "q0", "xzr", "s12", "a8"] {
+        assert_eq!(assembly_riscv64_name(name), None, "{name}");
+    }
 }
 
 #[test]

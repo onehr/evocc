@@ -271,10 +271,6 @@ fn inst_refusal(inst: &MInst) -> Option<String> {
         {
             ("a floating-point atomic access", "")
         }
-        MInst::Asm(body) => (
-            super::atomics::unsupported_assembly(body)?,
-            "not implemented",
-        ),
         _ => return None,
     };
     Some(outside(subject, admitted))

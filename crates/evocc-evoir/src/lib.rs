@@ -67,8 +67,9 @@ pub use vector::{floating_vector_shape, integer_vector_shape, vector_shape, Vect
 pub use assembly::AssemblyEdge as Edge;
 pub use assembly::{
     assembly_address_type, assembly_clobber, assembly_memory_constraint, assembly_register_binding,
-    assembly_register_type, assembly_x86_64_register, AssemblyEdge, AssemblyInput, AssemblyLabel,
-    AssemblyOutput, InlineAssembly,
+    assembly_register_type, assembly_riscv64_name, assembly_riscv64_register,
+    assembly_x86_64_binding_name, assembly_x86_64_register, AssemblyEdge, AssemblyInput,
+    AssemblyLabel, AssemblyOutput, InlineAssembly,
 };
 pub use text::{
     render_global, render_module, render_pre_fenv_module, render_target_module,

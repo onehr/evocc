@@ -14,7 +14,7 @@ use evocc_memory::{AtomicOrder, AtomicRmwOp};
 
 use super::emit::{memory_access, zero_upper, Body, Regs};
 use super::memory;
-use crate::{AsmBody, AsmClobber, AsmConstraint, AsmOperand, AsmValue, LoadKind, MInst, RegClass};
+use crate::{AsmBody, AsmConstraint, AsmOperand, AsmValue, LoadKind, MInst, RegClass};
 
 pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>) {
     match inst {
@@ -253,28 +253,5 @@ fn assembly(body: &mut Body, assembly: &AsmBody, regs: &Regs<'_>) {
         if !line.is_empty() {
             body.op(line);
         }
-    }
-}
-
-/// Why `assembly` is outside the backend, or `None` when it is inside: the
-/// backend takes general-register, immediate and memory operands, and it
-/// refuses a register clobber and a register variable by name; the generic
-/// admission refuses a floating-point operand.
-#[must_use]
-pub fn unsupported_assembly(assembly: &AsmBody) -> Option<&'static str> {
-    if assembly
-        .clobbers
-        .iter()
-        .any(|clobber| !matches!(clobber, AsmClobber::Memory | AsmClobber::Flags))
-    {
-        Some("inline assembly that clobbers a register")
-    } else if assembly
-        .numbered()
-        .iter()
-        .any(|operand| operand.fixed_register.is_some())
-    {
-        Some("inline assembly with a register variable")
-    } else {
-        None
     }
 }

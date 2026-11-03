@@ -49,13 +49,20 @@ pub(crate) fn assembly_literal_definitions(block: &Block) -> HashSet<u32> {
     literals
 }
 
-/// Whether the binding of a constraint is spelled with an x86-64 register
-/// name rather than with the `xN` and `vN` of AArch64.
-fn binding_is_x86_64(constraint: &str) -> bool {
-    constraint.split_once('@').is_some_and(|(_, register)| {
-        !(register.starts_with(['x', 'v'])
-            && register.len() > 1
-            && register[1..].bytes().all(|byte| byte.is_ascii_digit()))
+/// The target whose names spell the binding of a constraint: `xN` and `vN` are
+/// those of AArch64, a register name is x86-64's, and an ABI name that is no
+/// x86-64 register is RISC-V64's.
+fn binding_isa(constraint: &str) -> Option<Isa> {
+    let (_, register) = constraint.split_once('@')?;
+    let aarch64 = register.starts_with(['x', 'v'])
+        && register.len() > 1
+        && register[1..].bytes().all(|byte| byte.is_ascii_digit());
+    Some(if aarch64 {
+        Isa::Aarch64
+    } else if evocc_evoir::assembly_x86_64_register(register).is_some() {
+        Isa::X86_64
+    } else {
+        Isa::Riscv64
     })
 }
 
@@ -92,7 +99,7 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
     {
         let (constraint, role) = operand;
         if AsmConstraint::parse(evocc_evoir::assembly_register_binding(constraint)?.0).is_none()
-            || (binding_is_x86_64(constraint) != x86 && constraint.contains('@'))
+            || binding_isa(constraint).is_some_and(|spelled| spelled != isa)
         {
             return Err(format!("an assembly {role} constraint '{constraint}'"));
         }
@@ -105,7 +112,7 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
             // Section 6.7: the frame record and every frame address use the
             // frame register after the prologue, so no `asm` may write it.
             AsmClobber::Register(number)
-                if !x86 && number == crate::isa::aarch64::regfile::FRAME_POINTER =>
+                if isa == Isa::Aarch64 && number == crate::isa::aarch64::regfile::FRAME_POINTER =>
             {
                 return Err(format!(
                     "an assembly clobber '{clobber}' of the frame register"
@@ -114,6 +121,14 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
             // The same holds for `rbp`. EvoIR names no clobber of `rsp`.
             AsmClobber::Register(number)
                 if x86 && number == crate::isa::x86_64::regfile::FRAME_POINTER =>
+            {
+                return Err(format!(
+                    "an assembly clobber '{clobber}' of the frame register"
+                ));
+            }
+            // And for `s0` on RISC-V64.
+            AsmClobber::Register(number)
+                if isa == Isa::Riscv64 && number == crate::isa::riscv64::regfile::FRAME_POINTER =>
             {
                 return Err(format!(
                     "an assembly clobber '{clobber}' of the frame register"
@@ -129,10 +144,33 @@ pub(crate) fn assembly_vocabulary(assembly: &InlineAssembly, isa: Isa) -> Result
 pub(crate) fn clobber_of(isa: Isa, name: &str) -> Result<AsmClobber, String> {
     if isa == Isa::X86_64 {
         crate::isa::x86_64::assembly::clobber(name)
+    } else if isa == Isa::Riscv64 {
+        match name {
+            "cc" => Some(AsmClobber::Flags),
+            "memory" => Some(AsmClobber::Memory),
+            _ => evocc_evoir::assembly_riscv64_register(name).map(|number| {
+                if number >= crate::isa::riscv64::regfile::SIMD_BASE {
+                    AsmClobber::VectorRegister(number - crate::isa::riscv64::regfile::SIMD_BASE)
+                } else {
+                    AsmClobber::Register(number)
+                }
+            }),
+        }
     } else {
         AsmClobber::parse(name)
     }
     .ok_or_else(|| format!("an assembly clobber '{name}'"))
+}
+
+/// The target whose register names an `asm` of this lowering spells. RISC-V64
+/// lowers through the AArch64 value of the ABI, so the scope of its lowering
+/// says which it is.
+fn register_names(lowerer: &Lowerer) -> Isa {
+    if crate::isa::riscv64::quad::in_general_registers() {
+        Isa::Riscv64
+    } else {
+        lowerer.abi.register_names()
+    }
 }
 
 /// Carry one EvoIR `asm` into its EvoMIR body.
@@ -282,7 +320,7 @@ pub(crate) fn lower_assembly(
     let clobbers = assembly
         .clobbers
         .iter()
-        .map(|clobber| clobber_of(lowerer.abi.register_names(), clobber))
+        .map(|clobber| clobber_of(register_names(lowerer), clobber))
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(AsmBody {

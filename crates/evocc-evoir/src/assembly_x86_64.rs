@@ -52,6 +52,21 @@ pub(super) fn register(name: &str) -> Option<u8> {
         .filter(|number| *number != STACK_POINTER)
 }
 
+/// The name that a register variable binds: the 64-bit name of a general
+/// register, `xmmN` for a vector register. The high bytes name no register
+/// that an operand can hold.
+pub(super) fn binding_name(name: &str) -> Option<String> {
+    if HIGH8.contains(&name) {
+        return None;
+    }
+    let number = register(name)?;
+    Some(if number >= SIMD_BASE {
+        format!("xmm{}", number - SIMD_BASE)
+    } else {
+        GPR64[usize::from(number)].to_owned()
+    })
+}
+
 /// The register that an operand binds by name: a 64-bit register that
 /// allocation can assign, or an `xmm` register below `xmm14`. The error says
 /// why a name that exists is refused.

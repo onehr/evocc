@@ -18,12 +18,6 @@ impl<'a> FunctionLowerer<'a> {
         let Some(register) = self.local_registers.get(symbol) else {
             return Ok(constraint.to_owned());
         };
-        if self.target.isa() == evocc_types::Isa::X86_64 {
-            return Err(LowerError::AsmOperand {
-                span,
-                reason: "x86-64 inline assembly does not admit a register variable".to_owned(),
-            });
-        }
         // Memory/immediate constraints do not request the object's register.
         if !(matches!(
             constraint,
@@ -32,18 +26,91 @@ impl<'a> FunctionLowerer<'a> {
         {
             return Ok(constraint.to_owned());
         }
-        let register = if let Some(n) = register.strip_prefix(['d', 's']) {
-            format!("v{n}")
-        } else {
-            register
-                .strip_prefix(['w', 'r'])
-                .map_or_else(|| register.clone(), |n| format!("x{n}"))
-        };
+        let register = self.register_variable_name(register, span)?;
         let base = if constraint == "rZ" { "r" } else { constraint };
         let bound = format!("{base}@{register}");
         evocc_evoir::assembly_register_binding(&bound)
             .map_err(|reason| LowerError::AsmOperand { span, reason })?;
         Ok(bound)
+    }
+
+    /// The register that a register variable binds, spelled as EvoIR spells
+    /// it for this target: `xN` on AArch64, the 64-bit name on x86-64 and the
+    /// ABI name on RISC-V64.
+    pub(super) fn register_variable_name(
+        &self,
+        register: &str,
+        span: SourceSpan,
+    ) -> Result<String, LowerError> {
+        let refuse = |reason: String| LowerError::AsmOperand { span, reason };
+        Ok(match self.target.isa() {
+            evocc_types::Isa::X86_64 => evocc_evoir::assembly_x86_64_binding_name(register)
+                .ok_or_else(|| {
+                    refuse(format!(
+                        "x86-64 inline assembly does not bind the register '{register}'"
+                    ))
+                })?,
+            evocc_types::Isa::Riscv64 => evocc_evoir::assembly_riscv64_name(register)
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    refuse(format!(
+                        "RISC-V64 inline assembly does not bind the register '{register}'"
+                    ))
+                })?,
+            evocc_types::Isa::Aarch64 => {
+                if let Some(n) = register.strip_prefix(['d', 's']) {
+                    format!("v{n}")
+                } else {
+                    register
+                        .strip_prefix(['w', 'r'])
+                        .map_or_else(|| register.to_owned(), |n| format!("x{n}"))
+                }
+            }
+        })
+    }
+
+    /// The clobber names of an `asm` as EvoIR spells them for this target:
+    /// RISC-V64 takes the ABI name, or `x0` to `x31` and `f0` to `f31`. EvoIR
+    /// reads `s1` to `s11` as registers of AArch64 when it looks for a binding
+    /// that is also a clobber, so RISC-V64 makes that check here.
+    fn assembly_clobbers(
+        &self,
+        source: &AsmStmt<'_>,
+        outputs: &[AssemblyOutput],
+        inputs: &[AssemblyInput],
+    ) -> Result<Vec<String>, LowerError> {
+        if self.target.isa() != evocc_types::Isa::Riscv64 {
+            return Ok(source.clobbers.clone());
+        }
+        let refuse = |reason: String| LowerError::AsmOperand {
+            span: source.span,
+            reason,
+        };
+        let names = source
+            .clobbers
+            .iter()
+            .map(|name| match name.as_str() {
+                "cc" | "memory" => Ok(name.clone()),
+                _ => evocc_evoir::assembly_riscv64_name(name)
+                    .filter(|abi| evocc_evoir::assembly_clobber(abi))
+                    .map(str::to_owned)
+                    .ok_or_else(|| refuse(format!("unsupported assembly clobber {name}"))),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let constraints = outputs
+            .iter()
+            .map(|output| &output.constraint)
+            .chain(inputs.iter().map(|input| &input.constraint));
+        for constraint in constraints {
+            if let Some((_, register)) = constraint.split_once('@') {
+                if names.iter().any(|name| name == register) {
+                    return Err(refuse(format!(
+                        "assembly register binding {constraint} is clobbered"
+                    )));
+                }
+            }
+        }
+        Ok(names)
     }
 
     pub(super) fn assembly_constant(
@@ -436,30 +503,22 @@ impl<'a> FunctionLowerer<'a> {
         } else {
             source_assembly_template(source)?
         };
+        let clobbers = self.assembly_clobbers(source, &outputs, &inputs)?;
         let assembly = InlineAssembly {
             template,
             volatile: source.volatile_span.is_some(),
             outputs,
             inputs,
-            clobbers: source.clobbers.clone(),
+            clobbers,
             results,
             mem_in: self.token(&state, EnvKey::Memory)?.value,
             world_in: self.token(&state, EnvKey::World)?.value,
             mem_out: self.fresh_value(EvoIRType::Mem(Region::All)),
             world_out: self.fresh_value(EvoIRType::World),
         };
-        let labels = source
-            .labels
-            .iter()
-            .map(|label| AssemblyLabel {
-                name: label.spelling.clone(),
-                edge: AssemblyEdge {
-                    target: 0,
-                    arguments: vec![],
-                },
-            })
-            .collect::<Vec<_>>();
-        assembly.validate(&labels).map_err(refuse)?;
+        assembly
+            .validate(&placeholder_labels(source))
+            .map_err(refuse)?;
         self.replace_effect_tokens(
             &mut state,
             assembly.mem_out.clone(),
@@ -646,7 +705,32 @@ impl<'a> FunctionLowerer<'a> {
         span: SourceSpan,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        let register = &self.global_registers[&symbol];
+        let label = &self.global_registers[&symbol];
+        let register = if self.target.isa() == evocc_types::Isa::Aarch64 {
+            label.clone()
+        } else {
+            self.register_variable_name(label, span)?
+        };
+        let (read, write) = match self.target.isa() {
+            evocc_types::Isa::Aarch64 => (
+                format!("mov %0, {register}"),
+                format!("mov {register}, %0"),
+            ),
+            evocc_types::Isa::Riscv64 => (
+                format!("mv %0, {register}"),
+                format!("mv {register}, %0"),
+            ),
+            // `%Q0` is the 64-bit name of the register of the operand, whatever
+            // its width: a value of 32 bits or less keeps zero upper bits.
+            evocc_types::Isa::X86_64 => (
+                format!("movq %%{register}, %Q0"),
+                format!("movq %Q0, %%{register}"),
+            ),
+        };
+        if self.target.isa() != evocc_types::Isa::Aarch64 {
+            evocc_evoir::assembly_register_binding(&format!("r@{register}"))
+                .map_err(|reason| LowerError::AsmOperand { span, reason })?;
+        }
         let declaration = self
             .unit
             .symbols()
@@ -655,7 +739,7 @@ impl<'a> FunctionLowerer<'a> {
         let (ty, integer) = self.c_value_type(declaration.ty(), span)?;
         let (template, outputs, inputs, results, value) = if let Some(value) = assigned {
             (
-                format!("mov {register}, %0"),
+                write,
                 vec![],
                 vec![AssemblyInput {
                     constraint: "r".into(),
@@ -668,7 +752,7 @@ impl<'a> FunctionLowerer<'a> {
         } else {
             let result = self.fresh_value(ty.clone());
             (
-                format!("mov %0, {register}"),
+                read,
                 vec![AssemblyOutput {
                     constraint: "=r".into(),
                     name: String::new(),
@@ -706,4 +790,20 @@ impl<'a> FunctionLowerer<'a> {
         self.emit(state, Inst::Asm(assembly))?;
         Ok(value)
     }
+}
+
+/// The labels of an `asm goto` for validation, before its successor blocks
+/// exist.
+fn placeholder_labels(source: &AsmStmt<'_>) -> Vec<AssemblyLabel> {
+    source
+        .labels
+        .iter()
+        .map(|label| AssemblyLabel {
+            name: label.spelling.clone(),
+            edge: AssemblyEdge {
+                target: 0,
+                arguments: vec![],
+            },
+        })
+        .collect()
 }
