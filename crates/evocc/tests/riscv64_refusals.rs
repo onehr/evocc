@@ -47,11 +47,6 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "vectors",
         ),
         (
-            "double lane(double x) { __asm__ volatile(\"fmv.d %0, %0\" : \"+w\"(x)); return x; }",
-            "E4009",
-            "a floating-point or vector register in Asm",
-        ),
-        (
             "char byte(char *p) { return __atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST); }",
             "E4009",
             "atomic read-modify-write of fewer than four bytes",

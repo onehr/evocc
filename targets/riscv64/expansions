@@ -1,6 +1,6 @@
 version expansions.v1
 target riscv64
-sha256 fc1dc8bdf8b55747eb2f6b3b548d03173c1a0541f7bcc0173d5b6b92f6205d3e
+sha256 36bc42f19ccfaec5e662f1193d12a9f5d0842c4cadd7686ee1b5c475f1901b0b
 march rv64gc
 mabi lp64d
 emit i,m,a,f,d
@@ -52,7 +52,7 @@ inst FrameAddress exits=c admit=general scratch=SCRATCH_UNIT flags=none
 inst IndirectResult exits=c admit=none scratch=- flags=none
 inst FpEnvCheck exits=d admit=general scratch=SCRATCH_UNIT flags=none
 inst VaSaveArea exits=d admit=general scratch=- flags=none
-inst Asm exits=c,e admit=general scratch=- flags=none
+inst Asm exits=c,e admit=floating scratch=- flags=none
 term Indirect exits=c admit=floating scratch=- flags=none
 term B exits=b admit=floating scratch=SCRATCH_UNIT flags=none
 term BCond exits=b admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK flags=use

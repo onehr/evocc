@@ -1538,10 +1538,15 @@ table above and names a register by its ABI name: `zero ra sp gp tp`, `t0` to `t
 to `f31` as the ABI names of those registers; `fp` and the names of AArch64 (`w10`, `d0`, `v0`) and
 of x86-64 are `E3021`. A clobber names any of them but `sp`, which is `E3021` as on AArch64, and
 `s0`, which is `E4009` in EvoMIR as `x29` is. A register variable, or a binding by name, takes
-`ra`, `s1` to `s11`, `a0` to `a7` and `t4` to `t6`, as `x30` is bindable on AArch64; any other
-register, a floating-point register and a register that is also a clobber are `E3021` with the
-name. The register file of the target lists the registers that a binding can name
-(`FIXED_ASM`). Floating-point operands of `asm` are not admitted on RISC-V64 (`E4009`).
+`ra`, `s1` to `s11`, `a0` to `a7` and `t4` to `t6`, as `x30` is bindable on AArch64, and, for a
+floating-point operand, `fa0` to `fa7`, `ft0` to `ft9` and `fs0` to `fs11`; any other register, a
+register of the other bank and a register that is also a clobber are `E3021` with the name. The
+register file of the target lists the registers that a binding can name (`FIXED_ASM`).
+
+The constraint `f` takes a `float` or a `double` and gives `w` (`=f`, `+f` and `=&f` give `=w`,
+`+w` and `=&w`), and a template reference prints the ABI name of the register (`fa1`). The letter
+`w` is no letter of GCC for RISC-V64, and so are a `long double`, a `_Float16` and a vector under
+`f`: they are `E3021` with the constraint named.
 
 The source modifiers are `b`, `h`, `w`, `k` and `q` (the register at 8 bits, the high byte of
 `a`, `b`, `c` or `d`, 16, 32 and 64 bits) and `c`. EvoMIR keeps only the class `gpr32` or `gpr64`
@@ -9275,7 +9280,7 @@ to the signature spelling.
 
 ## Revision
 
-**Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. The `lp64d=` piece `f16@N` (9.3, 10.1.3): a record of at most two scalars with a `_Float16` member travels NaN-boxed in a floating-point register on RISC-V64. No registry, row of the Section 6.3 table or proved Core domain changes.
+**Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. The `lp64d=` piece `f16@N` (9.3, 10.1.3): a record of at most two scalars with a `_Float16` member travels NaN-boxed in a floating-point register on RISC-V64. The `f` constraint of an `asm` operand on RISC-V64 (3.11): it gives `w`, and a binding names `fa0` to `fa7`, `ft0` to `ft9` or `fs0` to `fs11`. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.13.1, 2026-11-03.** An integer piece of the `lp64d=` mark may run past the end of its record (9.3, 10.1.3), because GCC 14 flattens a bit-field of a packed record into a scalar of its declared type; a call transfers only the bytes inside the record. No registry, row of the Section 6.3 table or proved Core domain changes.
 

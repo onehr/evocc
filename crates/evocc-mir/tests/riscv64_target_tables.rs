@@ -79,8 +79,9 @@ const D_INSTRUCTIONS: [&str; 3] = ["Floating", "FpEnvCheck", "VaSaveArea"];
 const D_TERMINATORS: [&str; 0] = [];
 
 /// The forms that may carry a scalar floating-point register.
-const FLOATING_INSTRUCTIONS: [&str; 9] = [
+const FLOATING_INSTRUCTIONS: [&str; 10] = [
     "Floating",
+    "Asm",
     "Mov",
     "MovImm",
     "Load",
@@ -194,13 +195,26 @@ fn the_register_file_reserves_the_registers_of_design_section_4_3() {
     // An `asm` operand can be bound to the registers that allocation assigns
     // and to `ra`, which every prologue saves (EvoIR 3.11, M6a).
     assert_eq!(
-        names(&regfile::FIXED_ASM),
+        names(&regfile::FIXED_ASM_GPR),
         spelled(&[
             "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6", "s1", "s2", "s3",
             "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "ra"
         ])
     );
-    assert!(regfile::FIXED_ASM_SIMD.is_empty());
+    // A floating-point operand (the letter `f`) can be bound to every register
+    // that allocation assigns: all but `ft10` and `ft11`, the scratch.
+    assert_eq!(
+        names(&regfile::FIXED_ASM_SIMD),
+        spelled(&[
+            "fa0", "fa1", "fa2", "fa3", "fa4", "fa5", "fa6", "fa7", "ft0", "ft1", "ft2", "ft3",
+            "ft4", "ft5", "ft6", "ft7", "ft8", "ft9", "fs0", "fs1", "fs2", "fs3", "fs4", "fs5",
+            "fs6", "fs7", "fs8", "fs9", "fs10", "fs11"
+        ])
+    );
+    assert_eq!(
+        regfile::FIXED_ASM.len(),
+        regfile::FIXED_ASM_GPR.len() + regfile::FIXED_ASM_SIMD.len()
+    );
 }
 
 /// The register names of EvoIR (hand-written, like those of x86-64) spell the
@@ -241,11 +255,18 @@ fn the_names_of_evoir_spell_the_register_file_of_riscv64() {
         if let Ok(bound) = binding {
             assert_eq!(bound, ("r", Some(number)));
         }
-        // No floating-point register is bound: RISC-V64 has no such operand.
-        assert!(
-            assembly_register_binding(&format!("w@{floating}")).is_err(),
+        // A floating-point register is bound by the letter `f` (EvoIR `w`), and
+        // by no general letter.
+        let float_constraint = format!("w@{floating}");
+        let float_binding = assembly_register_binding(&float_constraint);
+        assert_eq!(
+            float_binding.is_ok(),
+            regfile::FIXED_ASM_SIMD.contains(&(64 + number)),
             "{floating}"
         );
+        if let Ok(bound) = float_binding {
+            assert_eq!(bound, ("w", Some(64 + number)));
+        }
         assert!(
             assembly_register_binding(&format!("r@{floating}")).is_err(),
             "{floating}"

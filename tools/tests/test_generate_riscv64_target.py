@@ -51,7 +51,7 @@ M2_TERMINATORS = {"Indirect"}
 M3_INSTRUCTIONS = {"Floating", "FpEnvCheck", "VaSaveArea"}
 M3_TERMINATORS = set()
 # The forms that carry a scalar floating-point register.
-FLOATING_INSTRUCTIONS = {"Floating", "Mov", "MovImm", "Load", "Store", "Bl", "Blr", "SpillStore",
+FLOATING_INSTRUCTIONS = {"Floating", "Asm", "Mov", "MovImm", "Load", "Store", "Bl", "Blr", "SpillStore",
                          "SpillReload"}
 FLOATING_TERMINATORS = {"Indirect", "B", "BCond", "Cb", "Tb", "Ret"}
 

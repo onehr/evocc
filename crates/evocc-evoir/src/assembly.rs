@@ -81,13 +81,16 @@ pub fn assembly_register_binding(constraint: &str) -> Result<(&str, Option<u8>),
             )),
         };
     }
-    // A RISC-V64 register is bound by its ABI name: `r@a0`. Only a general
-    // register is bound, because RISC-V64 has no floating-point operand.
+    // A RISC-V64 register is bound by its ABI name: `r@a0`, `w@fa1`. A
+    // floating-point register serves the `w` family, as on x86-64.
     if let Some(bound) = riscv64::binding(register) {
+        let simd = matches!(base, "w" | "=w" | "+w" | "=&w" | "+&w");
         let general = matches!(base, "r" | "=r" | "+r" | "=&r" | "+&r")
             || (base.len() == 1 && base.as_bytes()[0].is_ascii_digit());
         return match bound {
-            Ok(number) if number < registers::SIMD_BASE && general => Ok((base, Some(number))),
+            Ok(number) if (number >= registers::SIMD_BASE) == simd && (simd || general) => {
+                Ok((base, Some(number)))
+            }
             _ => Err(format!(
                 "unsupported assembly register binding {constraint}"
             )),

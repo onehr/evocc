@@ -61,7 +61,7 @@ fn record_marks_admit_the_lp64d_key_where_they_admit_hfa() {
         "\" [size=\" integer \", align=\" integer [hva_mark | hfa_mark | sysv_mark | lp64d_mark | abi_mark] \"]\"",
         "abi_mark := \", abi_align=8\"",
         "lp64d_mark := \", lp64d=\" lp64d_piece [\"+\" lp64d_piece]",
-        "lp64d_piece := (\"f32\" | \"f64\" | \"i8\" | \"i16\" | \"i32\" | \"i64\") \"@\" integer",
+        "lp64d_piece := (\"f16\" | \"f32\" | \"f64\" | \"i8\" | \"i16\" | \"i32\" | \"i64\") \"@\" integer",
     ] {
         assert!(body.contains(fragment), "missing lp64d grammar: {fragment}");
     }

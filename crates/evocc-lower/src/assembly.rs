@@ -272,6 +272,7 @@ impl<'a> FunctionLowerer<'a> {
             reason,
         };
         let x86 = self.target.isa() == evocc_types::Isa::X86_64;
+        let riscv = self.target.isa() == evocc_types::Isa::Riscv64;
         let mut outputs = Vec::new();
         let mut inputs = Vec::new();
         let mut effective_inputs = Vec::new();
@@ -289,6 +290,15 @@ impl<'a> FunctionLowerer<'a> {
                 chosen.as_str()
             } else {
                 match operand.constraint.as_str() {
+                    // RISC-V64 spells the floating-point register `f`; EvoIR
+                    // spells it `w`, the letter that is none of RISC-V64's.
+                    "=f" if riscv => "=w",
+                    "+f" if riscv => "+w",
+                    "=&f" if riscv => "=&w",
+                    "+&f" if riscv => "+&w",
+                    "=w" | "+w" | "=&w" | "+&w" if riscv => {
+                        return Err(refuse(operand.constraint.clone()))
+                    }
                     "=rm" | "=mr" | "=g" => "=r",
                     "+rm" | "+mr" | "+g" => "+r",
                     "=&rm" | "=&mr" | "=&g" => "=&r",
@@ -701,10 +711,17 @@ impl<'a> FunctionLowerer<'a> {
         x86: bool,
         span: SourceSpan,
     ) -> Result<String, LowerError> {
+        let refuse = |reason: String| LowerError::AsmOperand { span, reason };
+        if self.target.isa() == evocc_types::Isa::Riscv64 {
+            return match operand.constraint.as_str() {
+                "f" => Ok("w".to_owned()),
+                "w" => Err(refuse(operand.constraint.clone())),
+                constraint => Ok(constraint.to_owned()),
+            };
+        }
         if !x86 {
             return Ok(operand.constraint.clone());
         }
-        let refuse = |reason: String| LowerError::AsmOperand { span, reason };
         let constant = x86_64::takes_immediate(&operand.constraint)
             .map_err(&refuse)?
             .is_some_and(|letter| {
