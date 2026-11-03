@@ -164,7 +164,7 @@ through x86-64 and RISC-V, apart from named fixes.
   - [x] **R07d — Floating point and variadic calls** — `DONE`, P1. `fab8f5ed`, `71fb9701`, `3f8b3e36`, `2dd4d284`.
   - [x] **R07e — Run the corpus on RISC-V** — `DONE`, P1. `b330135b`, `5998a0dd`.
   - [x] **R07f — PIE, shared objects, TLS and inline assembly on RISC-V** — `DONE`, P1. `f50db861`, `36f5fd7c`, `e81aa0c5`, `5200e1f6`, `ce650213`, `acc49636`, `140503d1`, `77d7a82c`.
-  - [x] **R07g — Forms that R07f still refused on RISC-V** — `DONE`, P2. `7eda7b26`, `966dc8e0`, `d2ed713e`, `891ffa6f`, `f5f94727`, `7fd0a1c3`, `274b913d`, `a80e83b2`, `2ee2ebb5`, `7db87dd5`, `3f529000`, `61b9e916`, `88aff7c4`, `f663dd79`, `887d9d7e`, `8edd0566`, `321e2c27`.
+  - [x] **R07g — Forms that R07f still refused on RISC-V** — `DONE`, P2. `7eda7b26`, `966dc8e0`, `d2ed713e`, `891ffa6f`, `f5f94727`, `7fd0a1c3`, `274b913d`, `a80e83b2`, `2ee2ebb5`, `7db87dd5`, `3f529000`, `61b9e916`, `88aff7c4`, `f663dd79`, `887d9d7e`, `8edd0566`, `321e2c27`, `13b4b68f`, `f7376db2`, `09f40db0`, `dcefcce5`, `a548bfbf`.
 - [x] **V09 — Propose loop cutpoints automatically** — `DONE`, P1. `e53fb43e`.
 - [x] **V10a — Close the gaps of `core-v1` that the reach run found** — `DONE`, P1. `c41ff134`.
 - [x] **V10c — Close four refusals of V10b: a widened comparison in a loop, a conditional of constants, a constant pair and a shifted product** — `DONE`, P1. `ac09727e`.
@@ -1157,7 +1157,7 @@ Reopening any of them needs a new owner decision after the N03 slices land.
 
   - [x] **R04g — Thread-local storage and inline assembly with operands on x86-64 and Darwin** — `DONE`, P1; `75817ea0`, `cf47bca2`, `aedc7b3d`, `1937d53d`, `93b9d3ae`, `d760cce7`, `f8bcf34f`, `33dff6b4`, `582b1c05`, `6b6aa328`, `6bc4053e`, `63ae333a`, `3c71d7a4`, `9f4933c4`, `d3e1487d`.
 
-  - [x] **R04h — Register variables and an over-aligned object next to a VLA on x86-64** — `DONE`, P1; `7eda7b26`, `d2ed713e`, `a80e83b2`, `3f529000`, `88aff7c4`, `f663dd79`.
+  - [x] **R04h — Register variables and an over-aligned object next to a VLA on x86-64** — `DONE`, P1; `7eda7b26`, `d2ed713e`, `a80e83b2`, `3f529000`, `88aff7c4`, `f663dd79`, `f7376db2`.
 
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
