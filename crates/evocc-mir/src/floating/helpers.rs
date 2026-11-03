@@ -204,6 +204,10 @@ pub(crate) fn qualified(symbol: &str) -> Option<Helper> {
             "__extendhfsf2" => (Convert, vec![EvoIRType::F16], F32),
             "__truncsfhf2" => (Convert, vec![F32], EvoIRType::F16),
             "__truncdfhf2" => (Convert, vec![F64], EvoIRType::F16),
+            // The x86-64 conversions with a `long double` and with a double.
+            "__extendhfdf2" => (Convert, vec![EvoIRType::F16], F64),
+            "__extendhfxf2" => (Convert, vec![EvoIRType::F16], EvoIRType::F80),
+            "__truncxfhf2" => (Convert, vec![EvoIRType::F80], EvoIRType::F16),
             "__floatsitf" => (FromSigned, vec![Bits(32)], F128),
             "__floatditf" => (FromSigned, vec![Bits(64)], F128),
             "__floattitf" => (FromSigned, vec![Bits(128)], F128),

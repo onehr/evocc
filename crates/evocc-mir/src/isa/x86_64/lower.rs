@@ -19,6 +19,7 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                 | EvoIRType::Ptr(_)
                 | EvoIRType::FnPtr { .. }
                 | EvoIRType::Vec(..)
+                | EvoIRType::F16
         ) || !crate::lane::is_register_type(ty)
     };
     let mut errors = Vec::new();
@@ -34,7 +35,7 @@ pub(crate) fn scan(module: &evocc_evoir::Module) -> Result<(), Vec<crate::Refusa
                 &function.name,
                 0,
                 0,
-                "x86-64 lowering requires a signature of integers, pointers, float, double, long double and vectors",
+                "x86-64 lowering requires a signature of integers, pointers, float, double, long double, half and vectors",
             ));
         }
         for block in &function.blocks {

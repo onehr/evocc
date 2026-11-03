@@ -48,7 +48,7 @@ fn unpack(lowerer: &mut Lowerer, insts: &mut Vec<MInst>, value: VReg) -> [VReg; 
 }
 
 /// The call of a libgcc helper that takes an `f80` in memory.
-fn call(
+pub(crate) fn call(
     insts: &mut Vec<MInst>,
     (symbol, strict): (&str, bool),
     (args, results): (Vec<VReg>, Vec<VReg>),
@@ -150,7 +150,22 @@ fn lower_wide(
     Ok(())
 }
 
-/// Lower one floating operation that has an `f80` operand or result.
+/// Lower one floating operation that has an `f80` operand or result. A
+/// conversion between an `f80` and a half calls a libgcc helper.
+pub(super) fn lower_operation(
+    lowerer: &mut Lowerer,
+    insts: &mut Vec<MInst>,
+    operation: &evocc_evoir::FloatingInst,
+    strict: bool,
+) -> Result<(), String> {
+    let half = |value: &Value| evocc_evoir::is_half_type(&value.ty);
+    if operation.arguments.iter().any(half) || half(&operation.result) {
+        return crate::isa::x86_64::half::lower_conversion(lowerer, insts, operation, strict);
+    }
+    lower(lowerer, insts, operation, strict)
+}
+
+/// Lower one floating operation on an `f80`.
 pub(super) fn lower(
     lowerer: &mut Lowerer,
     insts: &mut Vec<MInst>,

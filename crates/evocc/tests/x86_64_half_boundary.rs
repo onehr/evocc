@@ -20,6 +20,8 @@ h h_add(h a, h b) { return (h)((float)a + (float)b); }
 float h_tof(h x) { return (float)x; }
 h h_fromf(float x) { return (h)x; }
 h h_fromd(double x) { return (h)x; }
+long double h_tol(h x) { return (long double)x; }
+h h_froml(long double x) { return (h)x; }
 h h_mix(int i, h a, double d, h b) { return (h)((float)a * 2.0f + (float)b + (float)d + (float)i); }
 h h_many(h a, h b, h c, h d, h e, h f, h g, h q, h i, h j)
 {
@@ -58,6 +60,8 @@ extern h h_add(h, h);
 extern float h_tof(h);
 extern h h_fromf(float);
 extern h h_fromd(double);
+extern long double h_tol(h);
+extern h h_froml(long double);
 extern h h_mix(int, h, double, h);
 extern h h_many(h, h, h, h, h, h, h, h, h, h);
 extern h h_ints(long, long, long, long, long, long, long, long, h, h);
@@ -70,6 +74,14 @@ extern unsigned h_va(int, ...);
 static h from_bits(unsigned b) { unsigned short s = (unsigned short)b; h x; memcpy(&x, &s, 2); return x; }
 static unsigned bits(h x) { unsigned short s; memcpy(&s, &x, 2); return s; }
 static unsigned fbits(float f) { unsigned u; memcpy(&u, &f, 4); return u; }
+static unsigned long long lbits(long double v)
+{
+    unsigned char b[16] = { 0 };
+    unsigned long long a = 0;
+    memcpy(b, &v, 10);
+    for (int i = 0; i < 10; i++) a = a * 131 + b[i];
+    return a;
+}
 static unsigned long long mix(unsigned long long acc, unsigned v) { return (acc ^ v) * 1099511628211ULL; }
 h h_back(h a, h b, h c, h d, h e, h f, h g, h q, h i, h j)
 {
@@ -78,7 +90,7 @@ h h_back(h a, h b, h c, h d, h e, h f, h g, h q, h i, h j)
 static h sub(h a, h b) { return (h)((float)a - 3 * (float)b); }
 int main(void)
 {
-    enum { N = 14 };
+    enum { N = 16 };
     unsigned long long acc[N];
     for (int k = 0; k < N; k++) acc[k] = 14695981039346656037ULL;
     for (unsigned i = 0; i < 65536; i++) {
@@ -97,8 +109,10 @@ int main(void)
         acc[11] = mix(acc[11], bits(h_calls_back(x, y)));
         acc[12] = mix(acc[12], bits(h_chain(x)));
         acc[13] = mix(acc[13], h_va(3, x, y, z));
+        acc[14] = mix(acc[14], (unsigned)lbits(h_tol(x)));
+        acc[15] = mix(acc[15], bits(h_froml((long double)((int)i * 37 - 500000) * 0.01L)));
     }
-    const char *names[N] = { "id", "add", "tof", "fromf", "fromd", "mix", "many", "ints", "floats", "stack", "call", "back", "chain", "va" };
+    const char *names[N] = { "id", "add", "tof", "fromf", "fromd", "mix", "many", "ints", "floats", "stack", "call", "back", "chain", "va", "tol", "froml" };
     for (int k = 0; k < N; k++) printf("%s %016llx\n", names[k], acc[k]);
     return 0;
 }
@@ -227,7 +241,7 @@ fn a_half_crosses_a_call_on_x86_64_as_gcc_14_and_clang_19_pass_it() {
     lane::expect_success("x86-64 build", &lane::amd64(&directory, &build), &directory);
     lane::expect_success("x86-64 QEMU", &lane::qemu(&directory, &run), &directory);
     let oracle = lane::printed(&directory, "pair.gcc0.gcc0.out");
-    assert_eq!(oracle.lines().count(), 14, "{oracle}");
+    assert_eq!(oracle.lines().count(), 16, "{oracle}");
     for driver in BUILDS {
         for callee in BUILDS {
             assert_eq!(

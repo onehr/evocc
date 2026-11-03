@@ -8,6 +8,7 @@ pub mod conditions;
 pub mod emit;
 pub mod encodings;
 pub mod expansions;
+pub(crate) mod half;
 pub(crate) mod lower;
 pub(crate) mod module;
 pub mod regfile;

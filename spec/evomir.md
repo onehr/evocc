@@ -342,6 +342,21 @@ aligned to 16. A vector of more than 16 bytes, and a vector with one `float` or
 `fp_offset`, which must be at most 160, and otherwise takes the overflow area
 aligned to 16. The count of SSE registers in `%al` includes the vectors.
 
+#### Half values
+
+An `f16` is the low 16 bits of the next SSE register as an argument or a
+result, counted with the other SSE arguments, and the low two bytes of an
+8-byte stack slot once those are used. A variadic half is not promoted; it
+travels in an SSE register, and the count in `%al` includes it. In the body a
+half is its bits in a `gpr32` (Section 2.6). A record of halves is one `sse`
+eightbyte of 2, 4, 6 or 8 bytes, which a load and a store move through a
+general register, so that no access reaches beyond the record. A conversion is
+a call of the libgcc helper that GCC 14 and Clang 19 call: `__extendhfsf2`,
+`__extendhfdf2` or `__extendhfxf2` for a half, and `__truncsfhf2`, `__truncdfhf2`
+or `__truncxfhf2` for the result. The `long double` of `__truncxfhf2` is in
+memory, and the one of `__extendhfxf2` is in `%st(0)`. An integer of at most 32
+bits converts to binary64 first, which holds it exactly.
+
 #### Variadic functions
 
 A variadic callee stores `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8` and `%r9` and
@@ -414,14 +429,14 @@ The producer note is `.ident "EvoCC VERSION x86_64-unknown-linux-gnu"`.
 
 #### Limits
 
-This target admits signatures of integers, pointers, `float`, `double` and
-`long double`, variadic functions, integer and SSE2 scalar operations, scalar loads and
+This target admits signatures of integers, pointers, `float`, `double`,
+`long double`, `_Float16` and vectors, variadic functions, integer and SSE2 scalar operations, scalar loads and
 stores, register pairs, fixed and dynamic frame objects, spills, branches,
 calls, records that SysV passes in registers or in memory, globals, block
 addresses, `mem.copy`, atomics of one to eight bytes, inline assembly,
 thread-local storage and symbol metadata.
-It refuses more than two integer or two SSE results, binary128, the half
-formats, vectors, `asm goto` and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
+It refuses more than two integer or two SSE results, binary128, bfloat16,
+`asm goto` and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -2389,7 +2404,7 @@ and the checked UB-check profile; each exporter refuses other forms.
 
 ## Revision
 
-**Revision 1.29.0, 2026-11-03.** GNU vectors on x86-64 and RISC-V64. The class `vec128` holds a 16-byte vector on x86-64, which a call passes in an SSE register and returns in `%xmm0` with no x87 form; a pack and an extract go through the 16 bytes below `%rsp` (Section 1.5). On RISC-V64 a vector is its bits in `gpr32` or `gpr64` registers, a pack is shifts and `or`, and `vec.extract` is the form `Vector`, which checks its index and shifts the lane down (Section 2.7). The AArch64 forms do not change; no AArch64 emitted byte changes.
+**Revision 1.29.0, 2026-11-03.** GNU vectors on x86-64 and RISC-V64, and `_Float16` on x86-64. The class `vec128` holds a 16-byte vector on x86-64, which a call passes in an SSE register and returns in `%xmm0` with no x87 form; a pack and an extract go through the 16 bytes below `%rsp` (Section 1.5). On RISC-V64 a vector is its bits in `gpr32` or `gpr64` registers, a pack is shifts and `or`, and `vec.extract` is the form `Vector`, which checks its index and shifts the lane down (Section 2.7). On x86-64 a half crosses a call in the low 16 bits of an SSE register and converts through the libgcc helpers (Section 1.5). The AArch64 forms do not change; no AArch64 emitted byte changes.
 
 **Revision 1.28.0, 2026-11-03.** A dynamic frame with an over-aligned fixed object on x86-64 Linux (Section 1.5) and on RISC-V64, where a fixed object lies at `(s0 - total) & -A`. On RISC-V64 a volatile pair access reads and writes its low half first, a half value crosses a call NaN-boxed in a floating-point register (`fa0` to `fa7`, then an integer position), the product and the quotient of binary128 complex values call `__multc3` and `__divtc3` with the result in a frame slot, and an `asm` clobbers or binds a register by name (EvoIR 3.11). No AArch64 rule or emitted byte changes.
 

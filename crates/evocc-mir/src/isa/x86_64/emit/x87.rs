@@ -482,6 +482,8 @@ pub(super) fn touches_x87(inst: &MInst) -> bool {
                 | "__floatuntixf"
                 | "__mulxc3"
                 | "__divxc3"
+                | "__extendhfxf2"
+                | "__truncxfhf2"
         ),
         _ => false,
     }

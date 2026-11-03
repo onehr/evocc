@@ -20,7 +20,7 @@ mod integer_width;
 mod private_arguments;
 mod quad;
 mod vector;
-mod x87;
+pub(crate) mod x87;
 mod zero_test;
 
 pub(crate) use complex::{lower_complex_parts, lower_darwin_product};
@@ -2798,7 +2798,7 @@ pub(crate) fn lower_floating(
     let op = operation.op;
     let values = || operation.arguments.iter().chain(std::iter::once(result));
     if values().any(|v| v.ty == EvoIRType::F80) {
-        return x87::lower(lowerer, insts, operation, strict);
+        return x87::lower_operation(lowerer, insts, operation, strict);
     }
     if values().any(|v| v.ty == EvoIRType::F128) {
         return quad::lower_for_target(lowerer, insts, operation, strict);

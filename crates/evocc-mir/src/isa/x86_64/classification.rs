@@ -87,12 +87,13 @@ pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<Piece>, String> {
             })
         })
         .collect();
-    // An SSE eightbyte holds a float or a double, or two floats.
+    // An SSE eightbyte holds a float or a double, two floats, or one to four
+    // halves, and a half in a record is 2 bytes.
     if parts
         .iter()
-        .any(|piece| piece.sse && !matches!(piece.size, 4 | 8))
+        .any(|piece| piece.sse && !matches!(piece.size, 2 | 4 | 6 | 8))
     {
-        return Err("an SSE eightbyte of a record holds four or eight bytes".into());
+        return Err("an SSE eightbyte of a record holds two, four, six or eight bytes".into());
     }
     Ok(parts)
 }
@@ -192,8 +193,9 @@ fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
                     placement.place(&mut cursor, class.spill_words(), facts.stack_slot_bytes)?;
                     plan.placements.push(placement);
                 } else {
-                    let _ =
-                        cursor.place_checked(usize::from(class.is_simd()), class.spill_words())?;
+                    // A half travels in the low 16 bits of an SSE register.
+                    let simd = class.is_simd() || *ty == EvoIRType::F16;
+                    let _ = cursor.place_checked(usize::from(simd), class.spill_words())?;
                 }
                 plan.flattened += if pair { 2 } else { 1 };
                 ArgumentKind::Scalar

@@ -102,7 +102,9 @@ pub(crate) fn lower_for_target(
         FloatingOp::FromSigned | FloatingOp::FromUnsigned => true,
         _ => false,
     };
-    if conversion && super::quad::in_general_registers() {
+    if conversion && matches!(l.abi, LoweringAbi::X86_64(_)) {
+        crate::isa::x86_64::half::lower_conversion(l, out, operation, strict)
+    } else if conversion && super::quad::in_general_registers() {
         lower_operation(l, out, operation, strict)
     } else {
         lower_half(l, out, operation, strict)

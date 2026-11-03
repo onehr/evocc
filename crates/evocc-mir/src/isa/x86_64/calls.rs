@@ -1,16 +1,22 @@
 use super::classification::{pieces, x87_offsets, ArgumentKind, Piece, Plan};
 use crate::lower::*;
-use evocc_types::SysvClasses;
+use evocc_types::{FloatKind, SysvClasses};
 
-/// The class of the register that carries `piece`: a general register, or the
-/// low four or eight bytes of an SSE register.
+/// The class of the register that carries `piece`: a general register, the
+/// low two to eight bytes of an SSE register, or all of one.
 fn piece_class(piece: Piece) -> RegClass {
     match (piece.sse, piece.size) {
         (false, _) => RegClass::Gpr64,
-        (true, 4) => RegClass::Simd32,
+        (true, 2 | 4) => RegClass::Simd32,
         (true, 16) => RegClass::Vec128,
         (true, _) => RegClass::Simd64,
     }
+}
+
+/// Whether the bytes of `piece` are halves: 2 or 6 bytes, which no SSE load
+/// moves without a byte beyond the record.
+fn half_bytes(piece: Piece) -> bool {
+    piece.sse && matches!(piece.size, 2 | 6)
 }
 
 /// Load `piece` of the record at `base` into a fresh register.
@@ -23,6 +29,29 @@ fn load_piece(
 ) -> VReg {
     if !piece.sse {
         return load_chunk(lowerer, insts, base, align, piece.offset, piece.size);
+    }
+    if half_bytes(piece) {
+        let bits = load_chunk(lowerer, insts, base, align, piece.offset, piece.size);
+        let (kind, source) = if piece.size == 2 {
+            let narrow = lowerer.fresh(RegClass::Gpr32);
+            insts.push(MInst::Mov {
+                dst: narrow,
+                src: bits,
+            });
+            (FloatKind::F32, narrow)
+        } else {
+            (FloatKind::F64, bits)
+        };
+        let dst = lowerer.fresh(piece_class(piece));
+        insts.push(MInst::Floating {
+            strict: false,
+            integer_bits: 0,
+            dst,
+            op: evocc_evoir::FloatingOp::FromBits,
+            kind,
+            args: vec![source],
+        });
+        return dst;
     }
     let dst = lowerer.fresh(piece_class(piece));
     insts.push(MInst::Load {
@@ -52,6 +81,33 @@ fn store_piece(
 ) {
     if !piece.sse {
         return store_chunk(lowerer, insts, src, base, align, piece.offset, piece.size);
+    }
+    if half_bytes(piece) {
+        let (kind, class) = if piece.size == 2 {
+            (FloatKind::F32, RegClass::Gpr32)
+        } else {
+            (FloatKind::F64, RegClass::Gpr64)
+        };
+        let bits = lowerer.fresh(class);
+        insts.push(MInst::Floating {
+            strict: false,
+            integer_bits: 0,
+            dst: bits,
+            op: evocc_evoir::FloatingOp::ToBits,
+            kind,
+            args: vec![src],
+        });
+        let wide = if piece.size == 2 {
+            let wide = lowerer.fresh(RegClass::Gpr64);
+            insts.push(MInst::Mov {
+                dst: wide,
+                src: bits,
+            });
+            wide
+        } else {
+            bits
+        };
+        return store_chunk(lowerer, insts, wide, base, align, piece.offset, piece.size);
     }
     insts.push(MInst::Store {
         align: 0,
@@ -120,6 +176,13 @@ pub(crate) fn entry(
                 lowerer.bind_pair(value, lo, hi);
                 registers.extend([lo, hi]);
             }
+            // A half arrives in the low 16 bits of an SSE register.
+            ArgumentKind::Scalar if evocc_evoir::is_half_type(&value.ty) => {
+                let transport = lowerer.fresh(RegClass::Simd32);
+                registers.push(transport);
+                let half = half_from_transport(lowerer, &mut insts, transport);
+                lowerer.bind(value, half);
+            }
             ArgumentKind::Scalar | ArgumentKind::Memory(_) => {
                 let reg = lowerer.fresh(class_of(&value.ty).map_err(|(_, detail)| detail)?);
                 registers.push(reg);
@@ -174,6 +237,10 @@ pub(crate) fn arguments(
     for argument in &plan.arguments {
         let value = values[argument.index];
         match argument.kind {
+            ArgumentKind::Scalar if evocc_evoir::is_half_type(&value.ty) => {
+                let half = lowerer.reg(value)?;
+                registers.push(half_to_transport(lowerer, insts, half));
+            }
             ArgumentKind::Scalar => {
                 if let EvoIRType::Bits(bits @ 1..32) = value.ty {
                     if extend {

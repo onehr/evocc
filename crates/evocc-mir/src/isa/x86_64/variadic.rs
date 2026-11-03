@@ -30,7 +30,7 @@ fn need(access: &evocc_evoir::VariadicAccess) -> Result<Need, String> {
     let (general, vector, slot, alignment, parts) = match &access.op {
         VariadicOp::Arg(result) => match &result.ty {
             EvoIRType::Bits(128) => (2, 0, 16, 16, Vec::new()),
-            EvoIRType::F64 => (0, 1, 8, 8, Vec::new()),
+            EvoIRType::F64 | EvoIRType::F16 => (0, 1, 8, 8, Vec::new()),
             // An x87 value is always in memory: 16 bytes, aligned to 16.
             EvoIRType::F80 => (0, 0, 16, 16, Vec::new()),
             EvoIRType::Ptr(_) | EvoIRType::FnPtr { .. } | EvoIRType::Bits(32 | 64) => {

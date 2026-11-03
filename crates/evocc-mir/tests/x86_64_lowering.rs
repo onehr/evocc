@@ -85,19 +85,19 @@ fn integer_pairs_use_aligned_stack_slots_without_exhausting_registers() {
     }
 }
 
-/// M3 admits `float` and `double`. Binary128, the half formats and the
-/// vectors stay refused by name.
+/// M3 admits `float` and `double`, and M6b binary16. Binary128 and bfloat16
+/// stay refused by name.
 #[test]
 fn floating_boundaries_beyond_sse2_remain_refused() {
     let with = |format: &str| {
         let text = evocc_evoir::render_module(&identity(&[64], 0)).replace("bits<64>", format);
         evocc_evoir::parse_section9_module(text.as_bytes()).unwrap()
     };
-    for admitted in ["f32", "f64"] {
+    for admitted in ["f32", "f64", "f16"] {
         let source = with(admitted);
         lower_module_for(Target::LinuxX86_64, &source, &|_| false).unwrap();
     }
-    for refused in ["f128", "f16", "bf16"] {
+    for refused in ["f128", "bf16"] {
         let source = with(refused);
         let errors = lower_module_for(Target::LinuxX86_64, &source, &|_| false).unwrap_err();
         assert!(errors.iter().all(|e| e.code == "E4009"), "{refused}");
