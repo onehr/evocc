@@ -838,9 +838,9 @@ table in the first slice.
   never applies AAPCS64 even-register rounding.
 - SysV `va_start`/`va_arg` lowering (Section 3.3), built from existing forms.
 - Legalization: explicit FMA becomes an `fma`/`fmaf` helper call.
-- Refusals on x86-64: `f128`, vectors, AES, global register variables,
-  `asm goto`, more than two integer or two SSE results (E4013), and a record
-  of at most 16 bytes without a `sysv` mark.
+- Refusals on x86-64: `f128`, vectors, AES, `asm goto`, more than two integer
+  or two SSE results (E4013), and a record of at most 16 bytes without a
+  `sysv` mark.
 
 ### 4.12 Front end and driver changes
 
