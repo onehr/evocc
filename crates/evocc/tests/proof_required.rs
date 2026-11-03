@@ -963,8 +963,8 @@ fn a_bool_result_may_come_from_a_loop() {
 #[test]
 fn a_caller_may_widen_a_narrow_result() {
     accept_text(
-        "short g(int x) { return x * 3; }\nlong f(int x) { return g(x) + 1L; }\nunsigned char u(int x) { return x; }\nunsigned long w(int x) { return u(x); }\nsigned char s(int x) { return x; }\nlong v(int x) { return s(x); }\n_Bool b(int x) { return x; }\nint z(int x) { return b(x) + 1; }\nstatic unsigned char t(int n) { unsigned char c = 0; for (int i = 0; i < n; i++) c += i; return c; }\nint y(int n) { return t(n) + t(n + 1); }\nstatic signed char r(int n) { signed char c = 0; for (int i = 0; i < n; i++) c -= i; return c; }\nlong q(int n) { return r(n) + r(n + 1); }\n",
-        &["g", "f", "u", "w", "s", "v", "b", "z", "t", "y", "r", "q"],
+        "short g(int x) { return x * 3; }\nlong f(int x) { return g(x) + 1L; }\nunsigned char u(int x) { return x; }\nunsigned long w(int x) { return u(x); }\nsigned char s(int x) { return x; }\nlong v(int x) { return s(x); }\n_Bool b(int x) { return x; }\nint z(int x) { return b(x) + 1; }\nstatic unsigned char t(int n) { unsigned char c = 0; for (int i = 0; i < n; i++) c += i; return c; }\nint y(int n) { return t(n) + t(n + 1); }\nstatic signed char r(int n) { signed char c = 0; for (int i = 0; i < n; i++) c -= i; return c; }\nlong q(int n) { return r(n) + r(n + 1); }\nint lp(int n) { int c = 0; for (int i = 0; i < n; i++) c += u(i) + b(i); return c; }\n",
+        &["g", "f", "u", "w", "s", "v", "b", "z", "t", "y", "r", "q", "lp"],
     );
 }
 
