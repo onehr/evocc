@@ -442,7 +442,7 @@ impl<'a> FunctionLowerer<'a> {
     }
 
     pub(super) fn is_aggregate_type(&self, ty: TypeId) -> bool {
-        is_aggregate_type(self.unit.types(), ty)
+        is_aggregate_type(self.unit.types(), self.target, ty)
     }
 
     pub(super) fn record_value_type(&self, expression: &CHirExpr<'_>) -> Option<TypeId> {

@@ -227,6 +227,7 @@ fn lower_module_with_guard_control(
     exact_joins: bool,
 ) -> Result<MModule, Vec<Refusal>> {
     let _quad = crate::isa::riscv64::quad::scope(target);
+    let _vector = vector::scope(target);
     let mut refusals = Vec::new();
     if target.isa() == crate::Isa::X86_64 {
         crate::isa::x86_64::lower::scan(module)?;
@@ -353,12 +354,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
         EvoIRType::F64 => Ok(RegClass::Simd64),
         EvoIRType::F128 if crate::isa::riscv64::quad::in_general_registers() => Ok(RegClass::Gpr64),
         EvoIRType::F128 | EvoIRType::F80 => Ok(RegClass::Simd128),
-        EvoIRType::Vec { .. } => match vector_bytes(ty) {
-            Some(1 | 2 | 4) => Ok(RegClass::Gpr32),
-            Some(8) => Ok(RegClass::Simd64),
-            Some(16) => Ok(RegClass::Simd128),
-            _ => Err(E4002),
-        },
+        EvoIRType::Vec { .. } => vector::class(ty),
         EvoIRType::Tuple(_) => Err(E4004),
         _ => Err(E4009),
     }
@@ -366,7 +362,7 @@ pub(crate) fn class_of(ty: &EvoIRType) -> Result<RegClass, (&'static str, &'stat
 
 /// Whether a type is the one Section 2 represents as a register pair.
 pub(crate) fn is_pair(ty: &EvoIRType) -> bool {
-    matches!(ty, EvoIRType::Bits(128)) || crate::isa::riscv64::quad::pair(ty)
+    matches!(ty, EvoIRType::Bits(128)) || crate::isa::riscv64::quad::pair(ty) || vector::pair(ty)
 }
 
 pub(crate) fn vector_bytes(ty: &EvoIRType) -> Option<u64> {
@@ -2744,7 +2740,7 @@ pub(crate) fn load_kind(ty: &EvoIRType) -> Result<LoadKind, String> {
             Some(1) => LoadKind::B,
             Some(2) => LoadKind::H,
             Some(4) => LoadKind::W,
-            Some(8) => LoadKind::D,
+            Some(8) => vector::eight_bytes().0,
             Some(16) => LoadKind::Q,
             _ => return Err("unsupported vector load width".into()),
         },
@@ -2772,7 +2768,7 @@ fn store_kind(ty: &EvoIRType) -> Result<StoreKind, String> {
             Some(1) => StoreKind::B,
             Some(2) => StoreKind::H,
             Some(4) => StoreKind::W,
-            Some(8) => StoreKind::D,
+            Some(8) => vector::eight_bytes().1,
             Some(16) => StoreKind::Q,
             _ => return Err("unsupported vector store width".into()),
         },

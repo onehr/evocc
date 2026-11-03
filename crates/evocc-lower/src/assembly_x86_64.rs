@@ -305,8 +305,8 @@ pub(super) fn template(
     Ok(text)
 }
 
-/// An `x` operand is a scalar `float` or `double`; a vector is outside the
-/// subset.
+/// An `x` operand is a scalar `float` or `double`, or a vector of 8 or 16
+/// bytes.
 pub(super) fn check_types(
     outputs: &[AssemblyOutput],
     inputs: &[AssemblyInput],
@@ -326,10 +326,16 @@ pub(super) fn check_types(
         }
         match ty {
             EvoIRType::F32 | EvoIRType::F64 => {}
-            EvoIRType::Vec(..) => {
-                return Err("x86-64 inline assembly does not admit a vector operand".to_owned())
+            EvoIRType::Vec(..)
+                if evocc_evoir::vector_shape(ty).is_some_and(|(lanes, bits)| {
+                    matches!(u32::from(lanes) * u32::from(bits), 64 | 128)
+                }) => {}
+            _ => {
+                return Err(
+                    "x86-64 constraint 'x' takes a float, a double or a vector of 8 or 16 bytes"
+                        .to_owned(),
+                )
             }
-            _ => return Err("x86-64 constraint 'x' takes a float or a double".to_owned()),
         }
     }
     Ok(())

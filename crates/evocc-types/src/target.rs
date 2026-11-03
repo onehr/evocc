@@ -276,6 +276,18 @@ impl TargetDataLayout {
         ByteOrder::Little
     }
 
+    /// The alignment of a GNU vector of `bytes` bytes: GCC 14 aligns it to its
+    /// size on x86-64, and to at most 16 bytes on AArch64 and RISC-V64.
+    #[must_use]
+    pub fn vector_alignment(&self, bytes: u64) -> u32 {
+        let natural = u32::try_from(bytes).unwrap_or(u32::MAX);
+        if self.isa() == Isa::X86_64 {
+            natural
+        } else {
+            natural.min(16)
+        }
+    }
+
     /// Layout of an object pointer in the target ABI.
     #[must_use]
     pub const fn pointer_layout(&self) -> TypeLayout {
@@ -393,6 +405,16 @@ impl TargetDataLayout {
         }
     }
 
+    /// `_Alignof` of a type. GCC 14 caps the alignment of a type that no
+    /// attribute raised at 16 bytes on x86-64 (`BIGGEST_ALIGNMENT`), so a
+    /// vector of 32 bytes, and a record that holds one, give 16 where
+    /// `__alignof__` gives 32.
+    pub fn c11_alignof_type(&self, types: &TypeInterner, ty: TypeId) -> Result<u32, LayoutError> {
+        let natural = self.alignof_type(types, ty)?;
+        let capped = self.isa() == Isa::X86_64 && natural > 16 && !declares_alignment(types, ty);
+        Ok(if capped { 16 } else { natural })
+    }
+
     /// Compute source-order field placement and padding for a struct or union.
     pub fn record_layout(
         &self,
@@ -400,6 +422,34 @@ impl TargetDataLayout {
         tag: TagId,
     ) -> Result<RecordLayout, LayoutError> {
         LayoutContext::new(self, types).layout_record(tag)
+    }
+}
+
+/// Whether an `aligned` attribute raised `ty`, or an element or a member of it.
+fn declares_alignment(types: &TypeInterner, ty: TypeId) -> bool {
+    let Some(canonical) = types.get(ty) else {
+        return false;
+    };
+    if canonical.qualifiers.aligned.is_some() {
+        return true;
+    }
+    match &canonical.kind {
+        TypeKind::Array { element, .. } => declares_alignment(types, *element),
+        TypeKind::Struct(tag) | TypeKind::Union(tag) => {
+            let Some(info) = types.tag(*tag) else {
+                return false;
+            };
+            let TagState::Complete(TagDefinition::Struct(fields) | TagDefinition::Union(fields)) =
+                &info.state
+            else {
+                return false;
+            };
+            info.layout.aligned.is_some()
+                || fields.iter().any(|field| {
+                    field.layout.aligned.is_some() || declares_alignment(types, field.ty)
+                })
+        }
+        _ => false,
     }
 }
 
@@ -651,6 +701,9 @@ pub enum SysvClass {
     NoClass,
     Integer,
     Sse,
+    /// The upper eightbyte of a 16-byte vector: it follows `Sse` and travels
+    /// in the same register.
+    SseUp,
 }
 
 impl SysvClass {
@@ -659,6 +712,7 @@ impl SysvClass {
             Self::NoClass => "none",
             Self::Integer => "integer",
             Self::Sse => "sse",
+            Self::SseUp => "sseup",
         }
     }
 }
@@ -684,9 +738,15 @@ impl SysvClasses {
             Self::Memory => size > 0,
             Self::X87 => size == 16,
             Self::ComplexX87 => size == 32,
-            Self::One(class) => (1..=8).contains(&size) && class != SysvClass::NoClass,
+            Self::One(class) => {
+                (1..=8).contains(&size) && !matches!(class, SysvClass::NoClass | SysvClass::SseUp)
+            }
+            // SSEUP follows SSE, and nothing else follows or precedes it.
             Self::Two(a, b) => {
-                (9..=16).contains(&size) && (a != SysvClass::NoClass || b != SysvClass::NoClass)
+                (9..=16).contains(&size)
+                    && a != SysvClass::SseUp
+                    && (b != SysvClass::SseUp || a == SysvClass::Sse)
+                    && (a != SysvClass::NoClass || b != SysvClass::NoClass)
             }
         }
     }
@@ -712,6 +772,7 @@ impl std::str::FromStr for SysvClasses {
             "none" => Ok(SysvClass::NoClass),
             "integer" => Ok(SysvClass::Integer),
             "sse" => Ok(SysvClass::Sse),
+            "sseup" => Ok(SysvClass::SseUp),
             _ => Err("unknown SysV eightbyte class".to_owned()),
         };
         match text {

@@ -33,6 +33,7 @@ mod assembly;
 mod floating;
 mod frame;
 mod memory;
+mod vector;
 mod x87;
 
 /// What the unit emitter knows about one function besides its code: the
@@ -402,6 +403,7 @@ impl Emitter<'_> {
                 bits,
                 width,
             } => self.bit_field_extract(signed, (dst, src), (lsb, bits), width),
+            MInst::Vector { .. } => self.vector(inst)?,
             _ => self.memory_or_call(inst)?,
         }
         Ok(())
@@ -987,7 +989,7 @@ impl Emitter<'_> {
         match reg.class {
             RegClass::Simd32 => Ok("movss"),
             RegClass::Simd64 => Ok("movsd"),
-            RegClass::Simd128 => Ok("movups"),
+            RegClass::Simd128 | RegClass::Vec128 => Ok("movups"),
             _ => Err("x86-64 moves only a float, a double or a long double through memory".into()),
         }
     }
@@ -1007,6 +1009,7 @@ impl Emitter<'_> {
             let mnemonic = match (kind, dst.class) {
                 (LoadKind::S, RegClass::Simd32) => "movss",
                 (LoadKind::D, RegClass::Simd64) => "movsd",
+                (LoadKind::Q, RegClass::Vec128) => "movups",
                 _ => return Err("x86-64 loads a float or a double into an SSE register".into()),
             };
             self.line(format!("{mnemonic} {address}, {}", self.xmm(dst)));
@@ -1032,6 +1035,7 @@ impl Emitter<'_> {
             let mnemonic = match (kind, src.class) {
                 (StoreKind::S, RegClass::Simd32) => "movss",
                 (StoreKind::D, RegClass::Simd64) => "movsd",
+                (StoreKind::Q, RegClass::Vec128) => "movups",
                 _ => return Err("x86-64 stores a float or a double from an SSE register".into()),
             };
             self.line(format!("{mnemonic} {}, {address}", self.xmm(src)));

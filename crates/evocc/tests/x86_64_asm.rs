@@ -313,12 +313,6 @@ fn a_form_outside_the_subset_is_refused_with_a_code_and_a_reason() {
             "x87",
         ),
         (
-            "vector operand",
-            "typedef int v4 __attribute__((vector_size(16)));\nv4 f(v4 a) { __asm__(\"\" : \"+x\"(a)); return a; }",
-            "E3021",
-            "vector",
-        ),
-        (
             "unknown letter",
             "int f(int a) { int r; __asm__(\"movl %1, %0\" : \"=r\"(r) : \"I\"(5)); return r + a; }",
             "E3021",

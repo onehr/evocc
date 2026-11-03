@@ -166,6 +166,40 @@ fn unsupported(function: Option<&evocc_evoir::Function>, detail: &str) -> Native
     }])
 }
 
+/// Whether the function `name` of `module` has a value of a floating-vector
+/// or a half type.
+fn holds_floating_vector(module: &evocc_evoir::Module, name: &str) -> bool {
+    module
+        .functions
+        .iter()
+        .find(|source| source.name == name)
+        .is_some_and(|source| {
+            source
+                .params
+                .iter()
+                .map(|param| &param.ty)
+                .chain(&source.ret_tys)
+                .chain(source.blocks.iter().flat_map(|block| {
+                    block.args.iter().map(|arg| &arg.value.ty).chain(
+                        block
+                            .insts
+                            .iter()
+                            .chain(std::iter::once(&block.terminator))
+                            .flat_map(|inst| {
+                                evocc_evoir::inst_results(inst)
+                                    .into_iter()
+                                    .chain(evocc_evoir::inst_uses(inst))
+                                    .map(|value| &value.ty)
+                            }),
+                    )
+                }))
+                .any(|ty| {
+                    evocc_evoir::floating_vector_shape(ty).is_some()
+                        || evocc_evoir::is_half_type(ty)
+                })
+        })
+}
+
 fn compile_module_with_guard_control(
     target: Target,
     module: &Module,
@@ -262,36 +296,8 @@ fn compile_module_with_guard_control(
         // EvoMIR 2.7: a floating vector is refused under this option even
         // where no SIMD class holds it, as a 4-byte vector copy is. EvoMIR
         // 2.6: so is a half value, which a `gpr32` register holds.
-        let floating_vector = options.general_registers_only
-            && module
-                .functions
-                .iter()
-                .find(|source| source.name == function.name)
-                .is_some_and(|source| {
-                    source
-                        .params
-                        .iter()
-                        .map(|param| &param.ty)
-                        .chain(&source.ret_tys)
-                        .chain(source.blocks.iter().flat_map(|block| {
-                            block.args.iter().map(|arg| &arg.value.ty).chain(
-                                block
-                                    .insts
-                                    .iter()
-                                    .chain(std::iter::once(&block.terminator))
-                                    .flat_map(|inst| {
-                                        evocc_evoir::inst_results(inst)
-                                            .into_iter()
-                                            .chain(evocc_evoir::inst_uses(inst))
-                                            .map(|value| &value.ty)
-                                    }),
-                            )
-                        }))
-                        .any(|ty| {
-                            evocc_evoir::floating_vector_shape(ty).is_some()
-                                || evocc_evoir::is_half_type(ty)
-                        })
-                });
+        let floating_vector =
+            options.general_registers_only && holds_floating_vector(module, &function.name);
         if floating_vector
             || options.general_registers_only
                 && function.blocks.iter().any(|block| {

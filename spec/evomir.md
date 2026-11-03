@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.28.0** | **Pinned ground truth**
+**Revision 1.29.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -322,6 +322,26 @@ moves. The four arguments of an `f80` helper are in memory and its two parts
 return in `%st(0)` and `%st(1)`. A conversion between an `f80` and an integer
 of 128 bits calls `__floattixf`, `__floatuntixf`, `__fixxfti` or `__fixunsxfti`.
 
+#### Vectors
+
+A vector of 1, 2 or 4 bytes is a `gpr32`, one of 8 bytes a `simd64` and one of
+16 bytes a `vec128`. A pack stores each lane to the 16 bytes below `%rsp` with
+`movb`, `movw`, `movl` or `movq`, and loads the register with `movzbl`,
+`movzwl`, `movl`, `movq` or `movups`. An extract compares the index with the
+count of lanes (`cmpq $N, idx; jb ok; ud1l 3011(%eax), %eax`), stores the
+register to the same bytes and loads the lane through the index, scaled by the
+width of a lane. No call comes between the stores and the loads.
+
+A vector of 1, 2 or 4 bytes is an `integer` eightbyte, one of 8 bytes is an
+`sse` eightbyte in the low half of the next SSE register, and one of 16 bytes
+is the next SSE register whole (`sse` and `sseup`). With no SSE register left,
+a vector of 8 bytes takes an 8-byte stack slot and one of 16 bytes a slot
+aligned to 16. A vector of more than 16 bytes, and a vector with one `float` or
+`double` lane, is a record of class `memory` aligned to its size (EvoIR
+10.1.14). A variadic `va_arg` of a vector of 16 bytes reads 16 bytes at
+`fp_offset`, which must be at most 160, and otherwise takes the overflow area
+aligned to 16. The count of SSE registers in `%al` includes the vectors.
+
 #### Variadic functions
 
 A variadic callee stores `%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8` and `%r9` and
@@ -419,10 +439,11 @@ physical registers, spill slots and frame offsets.
 | Class | Holds | View |
 |---|---|---|
 | `gpr32` | `bits<N>` with `1 <= N <= 32`; an integer vector of 1, 2 or 4 bytes; a 4-byte floating vector; an `f16` or `bf16` value in its low 16 bits | `w` |
-| `gpr64` | `bits<N>` with `33 <= N <= 64`; every pointer; each half of a `bits<128>` | `x` |
+| `gpr64` | `bits<N>` with `33 <= N <= 64`; every pointer; each half of a `bits<128>`; on RISC-V64 a vector of 8 bytes, and each half of one of 16 bytes | `x` |
 | `simd32` | `f32` | `s` |
-| `simd64` | `f64`; an 8-byte integer or floating vector | `d` |
-| `simd128` | `f128` (Linux ABI profile only); an `f80` on x86-64, where bits 0 to 79 hold the value and the others are zero; a 16-byte integer or floating vector; AES operands | `q` |
+| `simd64` | `f64`; an 8-byte integer or floating vector on AArch64 and x86-64 | `d` |
+| `simd128` | `f128` (Linux ABI profile only); an `f80` on x86-64, where bits 0 to 79 hold the value and the others are zero; a 16-byte integer or floating vector on AArch64; AES operands | `q` |
+| `vec128` | A 16-byte integer or floating vector on x86-64 | `q` |
 | `flags` | The NZCV result of a comparison or a flag-setting form | none |
 
 The general classes and the SIMD classes are views of two register files.
@@ -586,6 +607,18 @@ integer lanes, and an extract selects the integer lane and moves it back with
 `fp.from_bits`. No lane move is a numerical operation, so a signaling NaN keeps
 its bits. Lane arithmetic is the scalar code of Section 2.6.
 Wider vectors are local objects with scalarized operations.
+
+On x86-64 a vector of 16 bytes is a `vec128`. It lives in the same registers
+as a `simd128`, but no x87 form takes it: a call that returns a `simd128`
+pops the x87 stack, and a call that returns a `vec128` does not. Lowering
+joins the lanes of a pack into words of 32 or 64 bits in general registers
+(shifts and `or`), and then moves a word to the `simd64` of an 8-byte vector
+or two words to the `vec128` of a 16-byte one. Emission expands a pack and an
+extract through the 16 bytes below `%rsp` (Section 1.5). On RISC-V64 a vector
+is its bits in `gpr32` or `gpr64` registers, a vector of 16 bytes as the pair
+of a `bits<128>`; a pack and a bitcast are shifts and `or`, and an extract
+shifts the lane down (`docs/design/riscv64-linux.md` Section 3.3 gives the call
+convention).
 `crypto.aese`, `crypto.aesd`, `crypto.aesmc` and `crypto.aesimc` operate on
 `simd128`. SIMD classes are refused under `-mgeneral-regs-only` (`E4002`), and
 so is every function with a floating vector value, also when the value is a
@@ -2170,7 +2203,7 @@ this table, not a withdrawn code or the allocation verifier's separate E4020.
 | Code | Name | Meaning |
 |---|---|---|
 | `E4001` | `not-lowered: floating-point` | Withdrawn: scalar `f32`/`f64` are admitted (Section 2.6); other formats remain front-end refusals. |
-| `E4002` | `not-lowered: vector` | An unsupported vector execution or external vector ABI, a 4-byte floating vector at a call boundary, or a SIMD class, a floating vector or a half value under `-mgeneral-regs-only`, including an Apple tiny-vector result in `v0` (Sections 2.6, 2.7 and 6.2). On the RISC-V64 target, any vector value. |
+| `E4002` | `not-lowered: vector` | An unsupported vector execution or external vector ABI, a 4-byte floating vector at a call boundary, or a SIMD class, a floating vector or a half value under `-mgeneral-regs-only`, including an Apple tiny-vector result in `v0` (Sections 2.6, 2.7 and 6.2). On the RISC-V64 target, an AES form. |
 | `E4003` | `not-lowered: wide-integer` | `bits<N>` with `64 < N < 128` or `N > 128`. Width 128 is admitted, including the UB predicates and hosted division. |
 | `E4004` | `not-lowered: tuple` | A tuple-typed value. |
 | `E4005` | `not-lowered: static-pointer-data` | Withdrawn: static relocations are emitted (Section 8.2). |
@@ -2200,7 +2233,7 @@ block           := label "(" [def ("," " " def)*] "):" newline
 label           := "^entry" | "^b" int          ; the first block is ^entry
 def             := "%v" int ":" class
 use             := "%v" int
-class           := "gpr32" | "gpr64" | "simd32" | "simd64" | "simd128" | "flags"
+class           := "gpr32" | "gpr64" | "simd32" | "simd64" | "simd128" | "vec128" | "flags"
 W               := ".w" | ".x"
 instruction     := def " = " value-form
                  | def " = frame.slot [origin=" int ", size=" int ", align=" int "]"
@@ -2355,6 +2388,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.29.0, 2026-11-03.** GNU vectors on x86-64 and RISC-V64. The class `vec128` holds a 16-byte vector on x86-64, which a call passes in an SSE register and returns in `%xmm0` with no x87 form; a pack and an extract go through the 16 bytes below `%rsp` (Section 1.5). On RISC-V64 a vector is its bits in `gpr32` or `gpr64` registers, a pack is shifts and `or`, and `vec.extract` is the form `Vector`, which checks its index and shifts the lane down (Section 2.7). The AArch64 forms do not change; no AArch64 emitted byte changes.
 
 **Revision 1.28.0, 2026-11-03.** A dynamic frame with an over-aligned fixed object on x86-64 Linux (Section 1.5) and on RISC-V64, where a fixed object lies at `(s0 - total) & -A`. On RISC-V64 a volatile pair access reads and writes its low half first, a half value crosses a call NaN-boxed in a floating-point register (`fa0` to `fa7`, then an integer position), the product and the quotient of binary128 complex values call `__multc3` and `__divtc3` with the result in a frame slot, and an `asm` clobbers or binds a register by name (EvoIR 3.11). No AArch64 rule or emitted byte changes.
 

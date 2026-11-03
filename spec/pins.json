@@ -7,11 +7,11 @@
     },
     "spec/evoir.md": {
       "revision": "3.14.0",
-      "sha256": "10241080b6cca0ca7ab4f5e71083c6ad89b6e19a31a3bea3d5f4dd4c202a2887"
+      "sha256": "b3dcbc5324306d3f885eda32acd4e7c84bfe642bcc6f8ba4cf4ab2afe4bd2f2b"
     },
     "spec/evomir.md": {
-      "revision": "1.28.0",
-      "sha256": "18bf36a89de00b022b19a53eb74608612525c9d9f7ca246cea042b143fe1e46f"
+      "revision": "1.29.0",
+      "sha256": "2a267b2ed477d2848d65899306e4226a2d9d7803cb75adaf45f250f70bb26ad8"
     },
     "spec/target.md": {
       "revision": "2.3.0",

@@ -264,7 +264,7 @@ impl<'a> FunctionLowerer<'a> {
                 Ok(())
             }
             TypeKind::Vector { element, lanes, .. } => {
-                if !is_wide_vector(self.unit.types(), ty) {
+                if !is_wide_vector(self.unit.types(), self.target, ty) {
                     // A short vector is one access of its size.
                     let value = self.emit_memory_load(source, ty, volatile.reads(), span, state)?;
                     self.emit_memory_store(destination, value, ty, volatile.writes(), span, state)?;

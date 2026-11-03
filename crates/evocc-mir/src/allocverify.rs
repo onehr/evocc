@@ -39,21 +39,19 @@ pub fn verify_allocation_for_reserved(
             detail: "a ten-byte access is an x86-64 form".to_owned(),
         });
     }
+    crate::generic::allocverify::verify_reserved(allocated, reserved)?;
     match target.isa() {
-        crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation_reserved(
+        crate::Isa::Aarch64 => crate::generic::allocverify::verify_allocation(
             &crate::isa::aarch64::allocation::Aarch64Allocation::for_target(target),
             allocated,
-            reserved,
         ),
-        crate::Isa::Riscv64 => crate::generic::allocverify::verify_allocation_reserved(
+        crate::Isa::Riscv64 => crate::generic::allocverify::verify_allocation(
             &crate::isa::riscv64::allocation::Riscv64Allocation,
             allocated,
-            reserved,
         ),
-        crate::Isa::X86_64 => crate::generic::allocverify::verify_allocation_reserved(
+        crate::Isa::X86_64 => crate::generic::allocverify::verify_allocation(
             &crate::isa::x86_64::allocation::X86_64Allocation,
             allocated,
-            reserved,
         ),
     }
 }

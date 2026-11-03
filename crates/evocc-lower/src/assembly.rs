@@ -261,6 +261,28 @@ impl<'a> FunctionLowerer<'a> {
         Ok(result)
     }
 
+    /// The EvoIR constraint of an output: the register alternative of the
+    /// written constraint, `w` for the `f` of RISC-V64 (EvoIR spells the
+    /// floating-point register with the letter that is none of RISC-V64's),
+    /// and `Q` for memory.
+    fn output_constraint(&self, written: &str) -> Result<String, String> {
+        if self.target.isa() == evocc_types::Isa::X86_64 {
+            return x86_64::output(written);
+        }
+        let riscv = self.target.isa() == evocc_types::Isa::Riscv64;
+        Ok(match written {
+            "=f" | "+f" | "=&f" | "+&f" if riscv => written.replace('f', "w"),
+            "=w" | "+w" | "=&w" | "+&w" if riscv => return Err(written.to_owned()),
+            "=rm" | "=mr" | "=g" => "=r".to_owned(),
+            "+rm" | "+mr" | "+g" => "+r".to_owned(),
+            "=&rm" | "=&mr" | "=&g" => "=&r".to_owned(),
+            "+&rm" | "+&mr" | "+&g" => "+&r".to_owned(),
+            "=m" => "=Q".to_owned(),
+            "+m" => "+Q".to_owned(),
+            other => other.to_owned(),
+        })
+    }
+
     pub(super) fn lower_assembly(
         &mut self,
         source: &'a AsmStmt<'a>,
@@ -272,7 +294,6 @@ impl<'a> FunctionLowerer<'a> {
             reason,
         };
         let x86 = self.target.isa() == evocc_types::Isa::X86_64;
-        let riscv = self.target.isa() == evocc_types::Isa::Riscv64;
         let mut outputs = Vec::new();
         let mut inputs = Vec::new();
         let mut effective_inputs = Vec::new();
@@ -284,30 +305,10 @@ impl<'a> FunctionLowerer<'a> {
         for operand in &source.outputs {
             // Select the register alternative before binding the place. The
             // source keeps its written constraint; IR has no alternatives.
-            let chosen;
-            let constraint = if x86 {
-                chosen = x86_64::output(&operand.constraint).map_err(&refuse)?;
-                chosen.as_str()
-            } else {
-                match operand.constraint.as_str() {
-                    // RISC-V64 spells the floating-point register `f`; EvoIR
-                    // spells it `w`, the letter that is none of RISC-V64's.
-                    "=f" if riscv => "=w",
-                    "+f" if riscv => "+w",
-                    "=&f" if riscv => "=&w",
-                    "+&f" if riscv => "+&w",
-                    "=w" | "+w" | "=&w" | "+&w" if riscv => {
-                        return Err(refuse(operand.constraint.clone()))
-                    }
-                    "=rm" | "=mr" | "=g" => "=r",
-                    "+rm" | "+mr" | "+g" => "+r",
-                    "=&rm" | "=&mr" | "=&g" => "=&r",
-                    "+&rm" | "+&mr" | "+&g" => "+&r",
-                    "=m" => "=Q",
-                    "+m" => "+Q",
-                    constraint => constraint,
-                }
-            };
+            let chosen = self
+                .output_constraint(&operand.constraint)
+                .map_err(&refuse)?;
+            let constraint = chosen.as_str();
             if !matches!(
                 constraint.split('@').next().unwrap_or(constraint),
                 "=r" | "+r" | "=&r" | "+&r" | "=w" | "+w" | "=&w" | "+&w" | "=Q" | "+Q"

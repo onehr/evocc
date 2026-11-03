@@ -3,27 +3,7 @@
 use super::*;
 
 pub fn validate_module(module: &Module) -> Result<(), String> {
-    if module
-        .extern_objects
-        .iter()
-        .any(|object| object.visibility == GlobalVisibility::Internal)
-        || module
-            .declares
-            .iter()
-            .any(|function| function.visibility == GlobalVisibility::Internal)
-    {
-        return Err("an external declaration cannot have internal linkage".into());
-    }
-    let mut reserved = HashSet::new();
-    for register in &module.reserved_registers {
-        let general = crate::assembly_register_binding(&format!("r@{register}"))
-            .is_ok_and(|(_, number)| number.is_some());
-        if !general || !reserved.insert(register.as_str()) {
-            return Err(format!(
-                "a reserved register '{register}' is not one general register, or repeats"
-            ));
-        }
-    }
+    validate_header(module)?;
     let mut functions = HashMap::new();
     let mut symbols = HashSet::new();
     for name in module
@@ -635,6 +615,33 @@ pub(super) fn validate_embedded_instruction_types(
             target,
             &format!("target type of instruction {index} in block {block}"),
         )?;
+    }
+    Ok(())
+}
+
+/// The linkage of the declarations, and the reservation table: each register
+/// of it is one general register, once.
+fn validate_header(module: &Module) -> Result<(), String> {
+    if module
+        .extern_objects
+        .iter()
+        .any(|object| object.visibility == GlobalVisibility::Internal)
+        || module
+            .declares
+            .iter()
+            .any(|function| function.visibility == GlobalVisibility::Internal)
+    {
+        return Err("an external declaration cannot have internal linkage".into());
+    }
+    let mut reserved = HashSet::new();
+    for register in &module.reserved_registers {
+        let general = crate::assembly_register_binding(&format!("r@{register}"))
+            .is_ok_and(|(_, number)| number.is_some());
+        if !general || !reserved.insert(register.as_str()) {
+            return Err(format!(
+                "a reserved register '{register}' is not one general register, or repeats"
+            ));
+        }
     }
     Ok(())
 }

@@ -186,47 +186,7 @@ fn place<C: AllocClass>(cursor: &mut ArgumentCursor<'_>, class: C) -> Result<u8,
 
 const FRESH_BASE: u32 = SCRATCH_LIMIT;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct AllocationOptions {
-    pub copy_hints: bool,
-    pub reload_reuse: bool,
-    /// General registers (bit `n` is register `n`) that no value may take: the
-    /// registers that the reservation table of the module lists (EvoIR 10.1.18).
-    /// They are no variant, so they are not part of the name of the options.
-    pub reserved: u32,
-}
-
-impl AllocationOptions {
-    pub fn parse(value: &str) -> Result<Self, String> {
-        let mut options = Self::default();
-        for name in value.split(',') {
-            let enabled = match name {
-                "copy-hints" => &mut options.copy_hints,
-                "reload-reuse" => &mut options.reload_reuse,
-                _ => {
-                    return Err(format!(
-                        "unknown allocation variant {name:?}; supported: copy-hints,reload-reuse"
-                    ))
-                }
-            };
-            if *enabled {
-                return Err(format!("duplicate allocation variant {name:?}"));
-            }
-            *enabled = true;
-        }
-        Ok(options)
-    }
-
-    #[must_use]
-    pub const fn name(self) -> Option<&'static str> {
-        match (self.copy_hints, self.reload_reuse) {
-            (false, false) => None,
-            (true, false) => Some("copy-hints"),
-            (false, true) => Some("reload-reuse"),
-            (true, true) => Some("copy-hints,reload-reuse"),
-        }
-    }
-}
+pub use super::options::AllocationOptions;
 
 pub fn allocate<I, T, C, A>(
     target: &A,
@@ -1503,6 +1463,22 @@ where
     scan_with_options(target, function, pins, AllocationOptions::default())
 }
 
+/// Sort the fixed ranges of each register and join those that touch.
+fn merge_fixed_ranges(reserved: &mut BTreeMap<u8, Vec<(usize, usize)>>) {
+    for ranges in reserved.values_mut() {
+        ranges.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (start, end) in ranges.drain(..) {
+            if let Some(last) = merged.last_mut().filter(|last| start <= last.1) {
+                last.1 = last.1.max(end);
+            } else {
+                merged.push((start, end));
+            }
+        }
+        *ranges = merged;
+    }
+}
+
 fn scan_with_options<I, T, C, A>(
     target: &A,
     function: &MachineFunction<I, T, C>,
@@ -1559,18 +1535,7 @@ where
             .or_default()
             .extend(interval.segments);
     }
-    for ranges in reserved.values_mut() {
-        ranges.sort_unstable();
-        let mut merged: Vec<(usize, usize)> = Vec::new();
-        for (start, end) in ranges.drain(..) {
-            if let Some(last) = merged.last_mut().filter(|last| start <= last.1) {
-                last.1 = last.1.max(end);
-            } else {
-                merged.push((start, end));
-            }
-        }
-        *ranges = merged;
-    }
+    merge_fixed_ranges(&mut reserved);
 
     for interval in &all {
         if interval.class.is_flags() || pins.contains_key(&interval.value) {

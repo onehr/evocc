@@ -66,7 +66,7 @@ const fn register_bytes(class: RegClass) -> u64 {
     match class {
         RegClass::Gpr32 | RegClass::Simd32 => 4,
         RegClass::Gpr64 | RegClass::Simd64 | RegClass::Flags => 8,
-        RegClass::Simd128 => 16,
+        RegClass::Simd128 | RegClass::Vec128 => 16,
     }
 }
 

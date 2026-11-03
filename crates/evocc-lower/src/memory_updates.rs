@@ -65,7 +65,7 @@ impl<'a> FunctionLowerer<'a> {
         {
             let right = self.lower_expr(assigned, state)?;
             let address = state.env[&address_key].value.clone();
-            let left = if is_wide_vector(self.unit.types(), place.value_ty()) {
+            let left = if is_wide_vector(self.unit.types(), self.target, place.value_ty()) {
                 ExprValue {
                     value: address.clone(),
                     integer: CIntegerType::ULONG,
@@ -94,7 +94,7 @@ impl<'a> FunctionLowerer<'a> {
                 state,
             )?;
             let address = state.env.remove(&address_key).unwrap().value;
-            if is_wide_vector(self.unit.types(), place.value_ty()) {
+            if is_wide_vector(self.unit.types(), self.target, place.value_ty()) {
                 self.emit_aggregate_transfer(
                     address.clone(),
                     result.value,

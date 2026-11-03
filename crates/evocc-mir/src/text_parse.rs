@@ -217,16 +217,7 @@ fn parse_definition(text: &str) -> Result<VReg, String> {
 
 /// The register class with this Appendix A spelling.
 fn register_class(text: &str) -> Option<RegClass> {
-    [
-        RegClass::Gpr32,
-        RegClass::Gpr64,
-        RegClass::Simd32,
-        RegClass::Simd64,
-        RegClass::Simd128,
-        RegClass::Flags,
-    ]
-    .into_iter()
-    .find(|class| class.mnemonic() == text)
+    RegClass::parse(text)
 }
 
 enum Parsed {

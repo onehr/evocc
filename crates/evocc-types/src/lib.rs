@@ -1991,7 +1991,7 @@ impl<'a> LayoutContext<'a> {
                     .checked_mul(u64::from(lanes))
                     .filter(|size| *size != 0 && size.is_power_of_two())
                     .ok_or(LayoutError::ArithmeticOverflow)?;
-                Ok(TypeLayout::new(bytes, bytes.min(16) as u32))
+                Ok(TypeLayout::new(bytes, self.target.vector_alignment(bytes)))
             }
             TypeKind::Pointer(_) => Ok(self.target.pointer_layout()),
             TypeKind::Array { element, bound } => match bound {

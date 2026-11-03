@@ -109,7 +109,7 @@ pub fn physical(class: RegClass, number: u8) -> String {
         RegClass::Gpr64 => regfile::GPR64_VIEW.spell(number),
         RegClass::Simd32 => regfile::SIMD32_VIEW.spell(number),
         RegClass::Simd64 => regfile::SIMD64_VIEW.spell(number),
-        RegClass::Simd128 => regfile::SIMD128_VIEW.spell(number),
+        RegClass::Simd128 | RegClass::Vec128 => regfile::SIMD128_VIEW.spell(number),
         RegClass::Flags => regfile::FLAGS_SPELLING.to_owned(),
     }
 }

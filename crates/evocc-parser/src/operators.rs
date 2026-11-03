@@ -3,6 +3,27 @@
 use super::*;
 
 impl<'src, 'arena> Parser<'src, 'arena> {
+    /// `_Alignof` or `__alignof__` of `ty`. They differ for a type of more
+    /// than 16 bytes that nothing aligned on x86-64: the constant is the
+    /// result of `_Alignof` there.
+    fn alignof_node(&self, ty: TypeId, span: SourceSpan, gnu: bool) -> &'arena CHirExpr<'arena> {
+        let sizes = (
+            self.target_layout.c11_alignof_type(&self.types, ty),
+            self.target_layout.alignof_type(&self.types, ty),
+        );
+        if let (false, (Ok(c11), Ok(gnu_alignment))) = (gnu, sizes) {
+            if c11 != gnu_alignment {
+                let literal = IntLit {
+                    value: u64::from(c11),
+                    suffix: IntSuffix::UL,
+                    base: IntBase::Dec,
+                };
+                return self.alloc_node(CHirExpr::Lit(literal, span));
+            }
+        }
+        self.alloc_node(CHirExpr::AlignOf(ty, span))
+    }
+
     pub(super) fn parse_conditional(&mut self) -> Option<&'arena CHirExpr<'arena>> {
         let condition = self.parse_binary(1)?;
         if !self.match_kind(TokenKind::Question) {
@@ -447,7 +468,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 self.side_declarations.push(declaration);
             }
             self.note_pointer_arithmetic_type(ty, span);
-            return Some(self.alloc_node(CHirExpr::AlignOf(ty, span)));
+            return Some(self.alignof_node(ty, span, is_gnu));
         }
 
         if self.looks_like_parenthesized_type() {

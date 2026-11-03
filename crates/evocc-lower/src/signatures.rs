@@ -442,7 +442,7 @@ pub(super) fn function_value_type(
         return Err(LowerError::FloatingCallInterface { span });
     }
     if target.isa() == evocc_types::Isa::Riscv64
-        && is_aggregate_type(types, ty)
+        && is_aggregate_type(types, target, ty)
         && classify(types, target, ty) == Class::Unsupported
     {
         return Err(LowerError::FloatingCallInterface { span });
@@ -473,7 +473,7 @@ pub(super) fn function_value_type(
             if evocc_chir::vector::floating(types, ty).is_some() =>
         {
             let (kind, _) = evocc_chir::vector::floating(types, ty).unwrap();
-            let ir = if is_wide_vector(types, ty) {
+            let ir = if is_wide_vector(types, target, ty) {
                 EvoIRType::Ptr(AddressSpace::Generic)
             } else {
                 EvoIRType::Vec(*lanes, Box::new(floating::ir_type(kind).unwrap()))
@@ -486,7 +486,7 @@ pub(super) fn function_value_type(
         }
         Some(TypeKind::Vector { element, lanes, .. }) => {
             let integer = canonical_integer(types, target, *element, span)?;
-            let ir = if is_wide_vector(types, ty) {
+            let ir = if is_wide_vector(types, target, ty) {
                 EvoIRType::Ptr(AddressSpace::Generic)
             } else {
                 EvoIRType::Vec(*lanes, Box::new(bits(integer)))
@@ -631,14 +631,14 @@ pub(super) fn function_pointer_interface(
     };
     if returned
         .as_ref()
-        .is_some_and(|value_type| is_aggregate_type(types, value_type.source))
+        .is_some_and(|value_type| is_aggregate_type(types, target, value_type.source))
     {
         params.push(EvoIRType::Ptr(AddressSpace::Generic));
     }
     params.push(EvoIRType::Mem(Region::All));
     params.push(EvoIRType::World);
     let mut results = returned
-        .filter(|value_type| !is_aggregate_type(types, value_type.source))
+        .filter(|value_type| !is_aggregate_type(types, target, value_type.source))
         .map(|value_type| vec![value_type.ir])
         .unwrap_or_default();
     results.push(EvoIRType::Mem(Region::All));
@@ -761,7 +761,7 @@ pub(super) fn record_signature_marks(
     let mut marks = parameters
         .iter()
         .map(|ty| {
-            if is_aggregate_type(types, *ty) {
+            if is_aggregate_type(types, target, *ty) {
                 shape(*ty).map(ParamMark::ByVal)
             } else if signed_narrow_integer(types, target, *ty, span) {
                 // EvoIR 10.1.3: on the Darwin target the caller extends a
@@ -772,14 +772,18 @@ pub(super) fn record_signature_marks(
             }
         })
         .collect::<Result<Vec<_>, LowerError>>()?;
-    if let Some(ty) = return_type.filter(|ty| is_aggregate_type(types, *ty)) {
+    if let Some(ty) = return_type.filter(|ty| is_aggregate_type(types, target, *ty)) {
         marks.push(ParamMark::Sret(shape(ty)?));
     }
     Ok(canonical_marks(marks, parameter_count))
 }
 
-pub(super) fn is_aggregate_type(types: &TypeInterner, ty: TypeId) -> bool {
-    is_wide_vector(types, ty)
+pub(super) fn is_aggregate_type(
+    types: &TypeInterner,
+    target: &TargetDataLayout,
+    ty: TypeId,
+) -> bool {
+    is_wide_vector(types, target, ty)
         || evocc_chir::complex::admitted(types, ty)
         || matches!(
             types.get(ty).map(|canonical| &canonical.kind),
@@ -787,20 +791,23 @@ pub(super) fn is_aggregate_type(types: &TypeInterner, ty: TypeId) -> bool {
         )
 }
 
-pub(super) fn is_wide_vector(types: &TypeInterner, ty: TypeId) -> bool {
+/// Whether a GNU vector is an object in memory, not a `vec<L, T>` value: one
+/// of more than 16 bytes, and on x86-64 one `double` lane, which GCC 14 passes
+/// in memory (EvoIR 10.1.14).
+pub(super) fn is_wide_vector(types: &TypeInterner, target: &TargetDataLayout, ty: TypeId) -> bool {
     let Some(TypeKind::Vector { element, lanes, .. }) = types.get(ty).map(|ty| &ty.kind) else {
         return false;
     };
-    let bits = match types.get(*element).map(|ty| &ty.kind) {
-        Some(TypeKind::Int(rank)) => u32::from(integer_type_for_rank(*rank).bits()),
-        Some(TypeKind::GnuInt128(_)) => 128,
+    let (bits, one_double) = match types.get(*element).map(|ty| &ty.kind) {
+        Some(TypeKind::Int(rank)) => (u32::from(integer_type_for_rank(*rank).bits()), false),
+        Some(TypeKind::GnuInt128(_)) => (128, false),
         _ => match evocc_chir::vector::floating(types, ty) {
-            Some((evocc_types::FloatKind::F32, _)) => 32,
-            Some(_) => 64,
+            Some((evocc_types::FloatKind::F32, _)) => (32, false),
+            Some(_) => (64, target.isa() == evocc_types::Isa::X86_64 && *lanes == 1),
             None => return false,
         },
     };
-    u32::from(*lanes) * bits > 128
+    u32::from(*lanes) * bits > 128 || one_double
 }
 
 /// EvoIR 10.1.3: on a target whose calls extend narrow integers, a signed

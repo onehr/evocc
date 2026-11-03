@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod lp64d;
+mod quoted;
 mod symbols;
 use symbols::{parse_alias, parse_linkage, parse_visibility};
 
@@ -324,34 +325,8 @@ impl ModuleParser<'_> {
             }
             functions.push(self.function()?);
         }
-        let mut assembly = Vec::new();
-        while let Some(line) = self.lines.get(self.position) {
-            if !line.starts_with("asm ") {
-                break;
-            }
-            let mut cursor = Cursor::new(line);
-            cursor.expect("asm ")?;
-            assembly.push(cursor.quoted()?);
-            cursor.finish()?;
-            self.position += 1;
-        }
-        if self.lines.get(self.position) == Some(&"") {
-            self.position += 1;
-        }
-        let mut reserved_registers = Vec::new();
-        while let Some(line) = self.lines.get(self.position) {
-            if !line.starts_with("reserve ") {
-                break;
-            }
-            let mut cursor = Cursor::new(line);
-            cursor.expect("reserve ")?;
-            reserved_registers.push(cursor.quoted()?);
-            cursor.finish()?;
-            self.position += 1;
-        }
-        if self.lines.get(self.position) == Some(&"") {
-            self.position += 1;
-        }
+        let assembly = self.quoted_lines("asm ")?;
+        let reserved_registers = self.quoted_lines("reserve ")?;
         let mut tls = Vec::new();
         while let Some(line) = self
             .lines

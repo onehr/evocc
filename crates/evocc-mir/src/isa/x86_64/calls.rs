@@ -8,6 +8,7 @@ fn piece_class(piece: Piece) -> RegClass {
     match (piece.sse, piece.size) {
         (false, _) => RegClass::Gpr64,
         (true, 4) => RegClass::Simd32,
+        (true, 16) => RegClass::Vec128,
         (true, _) => RegClass::Simd64,
     }
 }
@@ -29,10 +30,10 @@ fn load_piece(
         dst,
         base,
         offset: piece.offset as i64,
-        kind: if piece.size == 4 {
-            LoadKind::S
-        } else {
-            LoadKind::D
+        kind: match piece.size {
+            4 => LoadKind::S,
+            16 => LoadKind::Q,
+            _ => LoadKind::D,
         },
         volatile: false,
         mask: None,
@@ -57,10 +58,10 @@ fn store_piece(
         src,
         base,
         offset: piece.offset as i64,
-        kind: if piece.size == 4 {
-            StoreKind::S
-        } else {
-            StoreKind::D
+        kind: match piece.size {
+            4 => StoreKind::S,
+            16 => StoreKind::Q,
+            _ => StoreKind::D,
         },
         volatile: false,
         mask: None,

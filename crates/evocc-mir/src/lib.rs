@@ -31,6 +31,7 @@ pub mod linscan;
 pub mod lower;
 pub mod native;
 pub mod regalloc;
+mod regclass;
 pub mod reserved;
 pub mod strict_alignment;
 pub mod text;
@@ -65,23 +66,10 @@ pub use native::{
     NativeStop, Toolchain,
 };
 pub use regalloc::out_of_ssa;
+pub use regclass::RegClass;
 pub use text::render_module;
 pub use text_parse::parse_module;
 pub use validate::validate_module;
-
-/// A register class of EvoMIR Section 2.
-///
-/// `gpr32` and `gpr64` name the same physical register file viewed at two
-/// widths; `flags` is the single condition-code register.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum RegClass {
-    Gpr32,
-    Gpr64,
-    Simd32,
-    Simd64,
-    Simd128,
-    Flags,
-}
 
 /// Distinguish compiler numerical helpers from ordinary runtime calls. Fixed
 /// helpers implement pure IR under admitted RNE; strict helpers carry fenv.
@@ -89,39 +77,6 @@ pub enum RegClass {
 pub enum FpCallMode {
     Fixed,
     Strict,
-}
-
-impl RegClass {
-    /// The canonical spelling of Appendix A.
-    #[must_use]
-    pub const fn mnemonic(self) -> &'static str {
-        match self {
-            Self::Gpr32 => "gpr32",
-            Self::Gpr64 => "gpr64",
-            Self::Simd32 => "simd32",
-            Self::Simd64 => "simd64",
-            Self::Simd128 => "simd128",
-            Self::Flags => "flags",
-        }
-    }
-
-    /// The register width in bits, for the two general classes.
-    #[must_use]
-    pub const fn bit_width(self) -> Option<u16> {
-        match self {
-            Self::Gpr32 => Some(32),
-            Self::Gpr64 => Some(64),
-            Self::Simd32 => Some(32),
-            Self::Simd64 => Some(64),
-            Self::Simd128 => Some(128),
-            Self::Flags => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn is_simd(self) -> bool {
-        matches!(self, Self::Simd32 | Self::Simd64 | Self::Simd128)
-    }
 }
 
 /// A virtual register: the pre-allocation operand form of Section 2.
@@ -193,7 +148,11 @@ impl Width {
         match class {
             RegClass::Gpr32 => Some(Self::W),
             RegClass::Gpr64 => Some(Self::X),
-            RegClass::Simd32 | RegClass::Simd64 | RegClass::Simd128 | RegClass::Flags => None,
+            RegClass::Simd32
+            | RegClass::Simd64
+            | RegClass::Simd128
+            | RegClass::Vec128
+            | RegClass::Flags => None,
         }
     }
 }

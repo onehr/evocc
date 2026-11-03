@@ -4125,7 +4125,7 @@ hfa_mark        := ", hfa=" integer "x" ("f16" | "f32" | "f64" | "f128") [", abi
 abi_mark        := ", abi_align=8"
 hva_mark        := ", hva=" positive_int "xvec<" positive_int ", bits<" positive_int ">>"
 sysv_mark       := ", sysv=" ("empty" | "memory" | "x87" | "cx87" | sysv_class ["." sysv_class])
-sysv_class      := "none" | "integer" | "sse"
+sysv_class      := "none" | "integer" | "sse" | "sseup"
 lp64d_mark      := ", lp64d=" lp64d_piece ["+" lp64d_piece]
 lp64d_piece     := ("f16" | "f32" | "f64" | "i8" | "i16" | "i32" | "i64") "@" integer
 address_space   := "generic" | "global" | "stack" | "threadlocal"
@@ -4951,16 +4951,22 @@ requires size zero. `memory` requires nonzero size. `x87` requires size 16 and
 `cx87` size 32. Otherwise one class
 describes bytes 0 to 7 for sizes 1 to 8, and two
 classes describe successive eightbytes for sizes 9 to 16. `none` denotes
-padding only; at least one class must differ from `none`. These requirements
+padding only; at least one class must differ from `none`. `sseup` is the second
+class of size 16 after `sse`, and no other place admits it: `sysv=sse.sseup` is
+a record that one SSE register carries whole. These requirements
 apply to definitions, declarations, function-pointer signatures, anonymous
 record arguments and `va_arg.byval`.
 
 The C front end computes the classes from the target record layout. A record
 larger than 16 bytes or with an unaligned member is `memory`. Otherwise each
 eightbyte starts at `none`. Integer and pointer members contribute `integer`;
-binary floating members contribute `sse`. A `long double` member contributes
+binary floating members contribute `sse`. A vector member contributes by its size, as GCC 14
+classifies it: `integer` for 1, 2 or 4 bytes, `sse` for 8 bytes, and `sse` then `sseup` for 16
+bytes. A vector of one `float` or `double` lane makes the record `memory`, and so does a vector
+of more than 16 bytes. A `long double` member contributes
 the classes X87 and X87UP of the psABI to its two eightbytes. `integer` wins
-over `sse`, which wins over `none`. An x87 class meets `none` or itself and
+over `sse`, which wins over `sseup` and `none`; an `sseup` that does not follow an `sse`
+becomes `sse`. An x87 class meets `none` or itself and
 nothing else: a record where it meets `integer` or `sse`, or where X87UP does
 not follow X87, is `memory`. A record of exactly X87 and X87UP has the class
 `x87`, which GCC 14 passes in memory and returns in `%st(0)`. A bare
@@ -6447,7 +6453,11 @@ follows the GCC target headers.
 **Integer-vector profile.**
 `vector_size(B)` creates a canonical vector of B / sizeof(element) lanes,
 not a layout annotation on a scalar. Integer lane count is a positive power
-of two; layout is B bytes with alignment min(B,16). Qualifiers and vector
+of two; layout is B bytes, aligned to B on x86-64 and to min(B,16) on the other targets, as GCC 14
+lays it out. `__alignof__` gives that alignment. `_Alignof` of a type that no attribute
+aligned gives at most 16 on x86-64, so it differs from `__alignof__` for a vector of more than 16
+bytes and for a record that holds one. A vector of more than 16 bytes, and on x86-64 a vector of
+one `double` lane, is an object in memory that a call passes as a record. Qualifiers and vector
 identity survive typedefs, arrays, records and signatures. GNU vectors and
 GCC's nominal `__Int8x8_t`/`__Uint32x4_t` family are distinct source types
 even when their representations match; the latter admits all 64/128-bit
@@ -6493,6 +6503,10 @@ unspecified.
   lanes, two lanes as 32-bit lanes, and one lane in lane 0. The caller reads
   only the low bits of each widened lane. Under `-mgeneral-regs-only` a
   function or call with a tiny-vector result is E4002.
+- `x86_64-unknown-linux-gnu` and `riscv64-unknown-linux-gnu` follow GCC 14. A
+  parameter, a result and an anonymous argument are the unsigned integer image
+  of the same size: the next general register or an 8-byte stack slot, and a
+  result in `eax` or `a0`.
 
 A record that contains a tiny vector follows the ordinary composite rules; a
 tiny vector is never an HVA member (EvoMIR 6.2 and 6.6).

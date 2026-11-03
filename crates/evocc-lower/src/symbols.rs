@@ -67,6 +67,26 @@ pub(super) fn has_linked_object_storage(unit: &CHirUnit<'_>, symbol: SymbolId) -
     })
 }
 
+/// The aggregate parameters: each arrives as the address of its object.
+pub(super) fn aggregate_parameter_symbols(
+    unit: &CHirUnit<'_>,
+    target: &TargetDataLayout,
+) -> BTreeSet<SymbolId> {
+    unit.iter()
+        .filter_map(|declaration| match declaration {
+            CHirDecl::Function(function) => Some(function),
+            _ => None,
+        })
+        .flat_map(|function| match &function.parameters {
+            ParameterSyntax::Prototype { parameters, .. }
+            | ParameterSyntax::IdentifierList { parameters } => parameters.as_slice(),
+            _ => &[],
+        })
+        .filter(|parameter| is_aggregate_type(unit.types(), target, parameter.ty))
+        .filter_map(|parameter| parameter.symbol)
+        .collect()
+}
+
 pub(super) fn collect_memory_symbols(unit: &CHirUnit<'_>) -> BTreeSet<SymbolId> {
     fn declaration(unit: &CHirUnit<'_>, declaration: &CHirDecl<'_>, out: &mut BTreeSet<SymbolId>) {
         if let CHirDecl::Object(object) = declaration {
@@ -114,11 +134,11 @@ pub(super) fn collect_memory_symbols(unit: &CHirUnit<'_>) -> BTreeSet<SymbolId> 
             | ParameterSyntax::IdentifierList { parameters } = &function.parameters
             {
                 for parameter in parameters {
-                    if unit.types().get(parameter.ty).is_some_and(|ty| {
-                        ty.qualifiers.is_volatile
-                            || ty.qualifiers.is_atomic
-                            || is_aggregate_type(unit.types(), parameter.ty)
-                    }) {
+                    if unit
+                        .types()
+                        .get(parameter.ty)
+                        .is_some_and(|ty| ty.qualifiers.is_volatile || ty.qualifiers.is_atomic)
+                    {
                         if let Some(symbol) = parameter.symbol {
                             out.insert(symbol);
                         }

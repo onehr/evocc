@@ -13,8 +13,17 @@ mod x86_64_lane;
 
 use std::path::Path;
 
-/// The types: a name, the element and the size in bytes.
-const TYPES: &[(&str, &str, u32)] = &[
+/// A type: a name, the element and the size in bytes.
+type VectorType = (&'static str, &'static str, u32);
+
+/// A group of types, its label, and whether Clang 19 takes part in its pairs.
+type Group = (&'static str, Vec<VectorType>, bool);
+
+/// The compiler of the lane for EvoCC: the directory, the unit, the options and the source.
+type Compile = dyn Fn(&Path, &str, &[&str], &str);
+
+/// The types of the program.
+const TYPES: &[VectorType] = &[
     ("c1", "signed char", 1),
     ("c2", "signed char", 2),
     ("s2", "short", 2),
@@ -50,9 +59,16 @@ fn clang_differs(name: &str, bytes: u32, riscv: bool) -> bool {
     }
 }
 
-const EXTRA: &[(&str, &str, u32)] = &[("d8", "double", 8)];
+const EXTRA: &[VectorType] = &[("d8", "double", 8)];
 
-fn declarations(types: &[(&str, &str, u32)]) -> String {
+/// GCC 14 at -O0 loses the upper eightbyte of a record that holds one
+/// `__int128` vector, as an argument and as a result; -O2 and Clang 19 keep
+/// it. The record of that one type is not part of the program.
+fn has_single_member_record(name: &str) -> bool {
+    name != "q16"
+}
+
+fn declarations(types: &[VectorType]) -> String {
     let mut text = String::from("#include <stdarg.h>\n");
     for (name, element, bytes) in types {
         text.push_str(&format!(
@@ -67,10 +83,15 @@ fn declarations(types: &[(&str, &str, u32)]) -> String {
 
 /// The callee: a shape returns one of its arguments, picked by a number, so
 /// that the driver reads every position and no vector operation takes part.
-fn callee(types: &[(&str, &str, u32)]) -> String {
+fn callee(types: &[VectorType]) -> String {
     let mut text = declarations(types);
     for (name, _, _) in types {
         let t = name;
+        let r1_callee = if has_single_member_record(name) {
+            format!("struct R1_{t} r1_{t}(struct R1_{t} r) {{ return r; }}")
+        } else {
+            String::new()
+        };
         text.push_str(&format!(
             "{t} id_{t}({t} a) {{ return a; }}\n\
              {t} two_{t}(int i, {t} a, double d, {t} b, long l) {{ return d > 5.0 || l == 8 ? (i & 1 ? a : b) : (i & 1 ? b : a); }}\n\
@@ -78,7 +99,7 @@ fn callee(types: &[(&str, &str, u32)]) -> String {
              {{ switch (k) {{ case 0: return a1; case 1: return a2; case 2: return a3; case 3: return a4; case 4: return a5; case 5: return a6;\n\
              case 6: return a7; case 7: return a8; case 8: return a9; case 9: return a10; default: return a11; }} }}\n\
              {t} stk_{t}(long l1, long l2, long l3, long l4, long l5, long l6, long l7, {t} a, long x, {t} b) {{ return x & 1 ? a : b; }}\n\
-             struct R1_{t} r1_{t}(struct R1_{t} r) {{ return r; }}\n\
+             {r1_callee}\n\
              struct R2_{t} r2_{t}(struct R2_{t} r) {{ r.x += 1; return r; }}\n\
              struct R3_{t} r3_{t}(struct R3_{t} r) {{ r.x += 2; return r; }}\n\
              struct R4_{t} r4_{t}(struct R4_{t} r) {{ {t} s = r.a; r.a = r.b; r.b = s; return r; }}\n\
@@ -94,7 +115,7 @@ fn callee(types: &[(&str, &str, u32)]) -> String {
 
 /// The driver: it fills the values from a generator, calls every shape and
 /// prints a hash for each type.
-fn driver(types: &[(&str, &str, u32)]) -> String {
+fn driver(types: &[VectorType]) -> String {
     let mut text = declarations(types);
     text.push_str(
         "#include <stdio.h>\n#include <string.h>\n\
@@ -102,7 +123,7 @@ fn driver(types: &[(&str, &str, u32)]) -> String {
          static unsigned next(void) { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (unsigned)(seed >> 24); }\n\
          static unsigned long long mix(unsigned long long acc, const void *p, unsigned n)\n\
          { const unsigned char *q = p; for (unsigned i = 0; i < n; i++) acc = (acc ^ q[i]) * 1099511628211ULL; return acc; }\n\
-         #define FILL(x) do { unsigned char b[sizeof x]; for (unsigned k = 0; k < sizeof b; k++) b[k] = (unsigned char)next(); memcpy(&x, b, sizeof b); } while (0)\n",
+         #define FILL(x) do { unsigned char fill_bytes[sizeof x]; for (unsigned fill_k = 0; fill_k < sizeof fill_bytes; fill_k++) fill_bytes[fill_k] = (unsigned char)next(); memcpy(&x, fill_bytes, sizeof fill_bytes); } while (0)\n",
     );
     for (name, _, _) in types {
         let t = name;
@@ -122,6 +143,11 @@ fn driver(types: &[(&str, &str, u32)]) -> String {
     text.push_str("int main(void)\n{\n    unsigned long long h;\n");
     for (name, _, _) in types {
         let t = name;
+        let r1_driver = if has_single_member_record(name) {
+            format!("{{ struct R1_{t} x = {{a}}; x = r1_{t}(x); h = mix(h, &x.m, sizeof x.m); }}")
+        } else {
+            String::new()
+        };
         text.push_str(&format!(
             "    h = 14695981039346656037ULL;\n    for (int i = 0; i < 300; i++) {{\n\
              {t} a, b, c, d, e, f, g, p, q, r1v, r2v; FILL(a); FILL(b); FILL(c); FILL(d); FILL(e); FILL(f); FILL(g); FILL(p); FILL(q); FILL(r1v); FILL(r2v); {t} r;\n\
@@ -129,7 +155,7 @@ fn driver(types: &[(&str, &str, u32)]) -> String {
              r = two_{t}(i, a, i % 3 ? 2.5 : 9.0, b, 7 + (i & 1)); h = mix(h, &r, sizeof r);\n\
              r = ten_{t}(i % 11, a, b, c, d, e, f, g, p, q, r1v, r2v); h = mix(h, &r, sizeof r);\n\
              r = stk_{t}(1, 2, 3, 4, 5, 6, 7, a, i, b); h = mix(h, &r, sizeof r);\n\
-             {{ struct R1_{t} x = {{a}}; x = r1_{t}(x); h = mix(h, &x.m, sizeof x.m); }}\n\
+             {r1_driver}\n\
              {{ struct R2_{t} x = {{a, i}}; x = r2_{t}(x); h = mix(h, &x.m, sizeof x.m); h = mix(h, &x.x, sizeof x.x); }}\n\
              {{ struct R3_{t} x = {{i, b}}; x = r3_{t}(x); h = mix(h, &x.m, sizeof x.m); h = mix(h, &x.x, sizeof x.x); }}\n\
              {{ struct R4_{t} x = {{a, b}}; x = r4_{t}(x); h = mix(h, &x.a, sizeof x.a); h = mix(h, &x.b, sizeof x.b); }}\n\
@@ -196,19 +222,14 @@ fn expect_group(pairs: &Pairs, all: bool, group: &str, directory: &Path) {
     }
 }
 
-fn compile_unit(
-    compile: &dyn Fn(&Path, &str, &[&str], &str),
-    directory: &Path,
-    unit: &str,
-    source: &str,
-) {
+fn compile_unit(compile: &Compile, directory: &Path, unit: &str, source: &str) {
     std::fs::write(directory.join(format!("{unit}.c")), source).unwrap();
     for (suffix, level) in [("evo0", "-O0"), ("evo2", "-O2")] {
         compile(directory, &format!("{unit}-{suffix}"), &[level], source);
     }
 }
 
-fn group_sources(riscv: bool) -> [(&'static str, Vec<(&'static str, &'static str, u32)>, bool); 2] {
+fn group_sources(riscv: bool) -> [Group; 2] {
     let mut agree = Vec::new();
     let mut differ = Vec::new();
     for entry in TYPES.iter().chain(EXTRA) {

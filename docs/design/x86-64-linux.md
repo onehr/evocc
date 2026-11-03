@@ -43,7 +43,7 @@ an implementation, not an ABI oracle and not a performance plan.
 | D6 | The C front end computes the SysV eightbyte classes of a record and writes them into the `byval`/`sret` mark, as it writes `hfa=` today. This is an EvoIR grammar change. | 4.12 |
 | D7 | `long double` is the x87 80-bit format in 16 bytes. EvoIR has the scalar type `f80`. An `f80` lives in an XMM register, and each x87 form runs on the x87 stack through scratch below `%rsp`. | 3.4 |
 | D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read and the scratch of an x87 form. | 3.6, 3.7 |
-| D9 | `_Float128`, vectors, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. Thread-local storage, inline assembly with operands and register variables are admitted (M5b, M6a). | 3.8, 3.11 |
+| D9 | `_Float128`, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. GNU vectors, thread-local storage, inline assembly with operands and register variables are admitted (M5b, M6a, M6b). | 3.3, 3.8, 3.11 |
 | D10 | A trap is `ud1l CODE(%eax), %eax`. It keeps the diagnostic number in the instruction, as `brk #imm16` does, and raises SIGILL (exit 132). | 3.12 |
 | D11 | The proof-required path refuses x86-64 explicitly with exit 6, before any export. The Lean checkers stay AArch64-only. | 8 |
 | D12 | Tests run under Apple `container` with a sealed amd64 twin of `evo-nexlab:sealed`. FP-bit-exact and baseline-ISA lanes run under QEMU, because Rosetta is not a faithful x86 oracle for NaN signs and accepts AVX2. | 5 |
@@ -157,8 +157,10 @@ Measured with GCC 14.2.0 in Debian 13 amd64 (Appendix A.1):
 `pointer_va_list` flag becomes `VaListKind { Aapcs64Record, Pointer,
 SysvArray }`. It gains a wide-character signedness and a long-double format
 (`Binary128` today; `X87` for x86-64). `FloatKind` gains `X87` with layout
-16/16 for storage. GNU vectors are refused on x86-64 (E4002), so the vector
-alignment rule (`lib.rs:1988`) does not change.
+16/16 for storage. A GNU vector is aligned to its size on x86-64
+(`TargetDataLayout::vector_alignment`), and to at most 16 bytes elsewhere. GCC 14
+gives `_Alignof` at most 16 for a type that nothing aligned, so the two
+spellings of alignof differ for a vector of more than 16 bytes (M6b).
 
 ### 3.3 Calling convention (SysV AMD64)
 
@@ -194,6 +196,23 @@ declared type; GNU empty records are ignored. **Measured (M3):** GCC 14 ignores
 an unnamed zero-width bit-field in a struct, and in a union it makes the first
 eightbyte of the union INTEGER (`union { float f; int : 0; }` travels in
 `%edi`). Clang 19 ignores it in both. EvoCC follows GCC 14.
+
+**Vectors (M6b).** A GNU vector of 1, 2 or 4 bytes is INTEGER, one of 8 bytes is
+SSE, and one of 16 bytes is SSE and SSEUP: the next of `%xmm0` to `%xmm7`, whole.
+A vector of 32 bytes or more is MEMORY, aligned to its size, and so is a vector
+with one `float` or `double` lane. SSEUP is the second class of a 16-byte
+record, and a union that overlays a vector with narrower members keeps it
+when no INTEGER meets it. A vector of 16 bytes that finds no SSE register takes a
+16-byte aligned stack slot. `va_arg` reads 16 bytes at `fp_offset`, which is at
+most 160. Clang 19 returns a vector of 32 or 64 bytes in `%xmm0` to `%xmm3`,
+where GCC 14 uses the hidden pointer; EvoCC follows GCC 14. GCC 14 at -O0 loses
+the upper eightbyte of a record that holds one `__int128` vector, and EvoCC
+does not (`vector_abi.rs` leaves that record out).
+
+**Half (M6b).** `_Float16` is the low 16 bits of an SSE register as an argument
+or a result, counted with the SSE registers, and an 8-byte stack slot when
+they are used. A variadic half is not promoted. A record of halves takes one SSE
+eightbyte of 2, 4, 6 or 8 bytes.
 
 **All or nothing.** When the registers that an argument needs are not all free,
 the whole argument goes to the stack, and **later arguments still use the
@@ -443,7 +462,11 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
 
 ### 3.10 Floating point and the environment
 
-- Scalar `f32`/`f64` use SSE2. `f128` and every vector form are refused.
+- Scalar `f32`/`f64` use SSE2. `f128` is refused. A vector is computed lane by
+  lane in general registers: a pack joins the lanes into words, and a pack or an
+  extract goes through the 16 bytes below `%rsp` (EvoMIR 1.5). A conversion of a
+  `_Float16` calls libgcc (`__extendhfsf2`, `__extendhfdf2`, `__extendhfxf2`,
+  `__truncsfhf2`, `__truncdfhf2`, `__truncxfhf2`).
 - **FMA**: baseline x86-64 has none. Lowering legalizes an explicit FMA to a call
   of `fma`/`fmaf` through the existing FP-helper calls (`bl.fixed_fp`,
   `bl.strict_fp`). Emission never makes a call. The software `fma` of glibc
@@ -501,12 +524,13 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   program that reads the time stamp counter or `cpuid` with `asm`.
 
 - **Built (M5b):** the subset above, with the letter `g`, `x` for a scalar
-  `float` or `double` (`=x`, `+x`, `x`), the alternatives `rm`, `mr`, `ri`, `ir`,
+  `float` or `double`, or a vector of 8 or 16 bytes with integer lanes (`=x`,
+  `+x`, `x`), the alternatives `rm`, `mr`, `ri`, `ir`,
   `rmi` and `g` (the immediate form for a constant, else a register, else
   memory), the markers `=`, `+` and `&`, and the modifiers `b h w k q c`. A
   register is named by its x86-64 name in EvoIR (`=r@rax`; any width and `ah`
-  to `dh` in a clobber). `asm goto`, a flag output, an x87 letter, a vector
-  operand, another letter or modifier and a clobber of `rbp` or `rsp` are
+  to `dh` in a clobber). `asm goto`, a flag output, an x87 letter, a vector of
+  floating lanes, another letter or modifier and a clobber of `rbp` or `rsp` are
   refused with their code (E3021 or E4009) and a reason that names them. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
   writes the width of every general-register reference into the template
   (`%B %H %W %K %Q`; EvoIR 3.11) and the emitter prints `%al`, `%ah`, `%ax`,
@@ -838,7 +862,7 @@ table in the first slice.
   never applies AAPCS64 even-register rounding.
 - SysV `va_start`/`va_arg` lowering (Section 3.3), built from existing forms.
 - Legalization: explicit FMA becomes an `fma`/`fmaf` helper call.
-- Refusals on x86-64: `f128`, vectors, AES, `asm goto`, more than two integer
+- Refusals on x86-64: `f128`, AES, `asm goto`, more than two integer
   or two SSE results (E4013), and a record of at most 16 bytes without a
   `sysv` mark.
 
@@ -1202,7 +1226,7 @@ interfaces first. Tests belong to the slice that owns the code under test.
 - The x86-64 kernel (a separately declared stretch, as `TODO.md` states).
 - `_Float128` on x86-64 (later: the AArch64 Linux helper path applies).
 - SSE3 and later, AVX, AVX-512, BMI, POPCNT and LZCNT; x86 intrinsics and
-  GNU vectors.
+  an SSE instruction for the operation on a GNU vector.
 - Every optional selection, allocation and frame variant; a tied-operand
   allocator; LEA and memory-operand selection.
 - Darwin x86-64 and 32-bit x86.

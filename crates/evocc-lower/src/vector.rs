@@ -35,7 +35,7 @@ impl<'a> FunctionLowerer<'a> {
         span: SourceSpan,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        if let Some(ty) = ty.filter(|ty| is_wide_vector(self.unit.types(), *ty)) {
+        if let Some(ty) = ty.filter(|ty| is_wide_vector(self.unit.types(), self.target, *ty)) {
             let (element, _) = evocc_chir::vector::shape(self.unit.types(), ty).unwrap();
             let address = self.offset_for_type(
                 vector.value.clone(),
@@ -92,7 +92,7 @@ impl<'a> FunctionLowerer<'a> {
         } else {
             canonical_integer(self.unit.types(), self.target, element, span)?
         };
-        if is_wide_vector(self.unit.types(), ty) {
+        if is_wide_vector(self.unit.types(), self.target, ty) {
             let origin = self.synthetic_origin()?;
             let destination = self.emit_alloca(ty, span, origin, state)?;
             let layout = self.access_layout(element, span)?;
@@ -186,8 +186,42 @@ impl<'a> FunctionLowerer<'a> {
             return self.vector_lane(&arguments[0], types[0], arguments[1].clone(), span, state);
         }
         if *op == VectorOp::Reinterpret {
-            if is_wide_vector(self.unit.types(), ty) {
-                return Ok(arguments[0].clone());
+            let wide = |ty| is_wide_vector(self.unit.types(), self.target, ty);
+            match (wide(ty), types[0].is_some_and(wide)) {
+                (true, true) => return Ok(arguments[0].clone()),
+                // A vector of one `double` lane is an object on x86-64, and
+                // a vector of eight bytes with integer lanes is a value.
+                (true, false) => {
+                    let source = types[0].ok_or(LowerError::UnsupportedExpression {
+                        span,
+                        feature: "invalid vector reinterpretation",
+                    })?;
+                    let origin = self.synthetic_origin()?;
+                    let object = self.emit_alloca(ty, span, origin, state)?;
+                    self.emit_memory_store(
+                        object.clone(),
+                        arguments[0].clone(),
+                        source,
+                        false,
+                        span,
+                        state,
+                    )?;
+                    let (_, integer) = self.c_value_type(ty, span)?;
+                    return Ok(ExprValue {
+                        value: object,
+                        integer,
+                    });
+                }
+                (false, true) => {
+                    return self.emit_memory_load(
+                        arguments[0].value.clone(),
+                        ty,
+                        false,
+                        span,
+                        state,
+                    )
+                }
+                (false, false) => {}
             }
             let (output, integer) = self.c_value_type(ty, span)?;
             return self.vector_instruction(
@@ -277,7 +311,7 @@ impl<'a> FunctionLowerer<'a> {
                 feature: "invalid floating vector update",
             },
         )?;
-        let wide = is_wide_vector(self.unit.types(), ty);
+        let wide = is_wide_vector(self.unit.types(), self.target, ty);
         let original = if wide {
             // A wide vector is an object: the old value is a copy of it.
             let origin = self.synthetic_origin()?;

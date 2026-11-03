@@ -36,6 +36,13 @@ fn need(access: &evocc_evoir::VariadicAccess) -> Result<Need, String> {
             EvoIRType::Ptr(_) | EvoIRType::FnPtr { .. } | EvoIRType::Bits(32 | 64) => {
                 (1, 0, 8, 8, Vec::new())
             }
+            // An integer vector of 1, 2 or 4 bytes is INTEGER, one of 8 bytes
+            // SSE, and one of 16 bytes SSE and SSEUP: a whole save slot.
+            vector @ EvoIRType::Vec(..) => match vector_bytes(vector) {
+                Some(1 | 2 | 4) => (1, 0, 8, 8, Vec::new()),
+                Some(8) => (0, 1, 8, 8, Vec::new()),
+                _ => (0, 1, 16, 16, Vec::new()),
+            },
             other => return Err(format!("a va_arg of {other:?} has no x86-64 procedure")),
         },
         VariadicOp::ArgRecord { shape, .. } => {

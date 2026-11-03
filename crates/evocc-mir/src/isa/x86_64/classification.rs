@@ -1,6 +1,7 @@
 use crate::generic::abi::{ArgumentCursor, ArgumentPlacement};
 use crate::generic::allocation::AllocClass;
 use crate::lower::{class_of, EvoIRType, ParamMark, RecordPlan, RecordShape};
+use crate::RegClass;
 use evocc_types::{SysvClass, SysvClasses};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,14 @@ pub(crate) fn pieces(shape: RecordShape) -> Result<Vec<Piece>, String> {
     let classes = match shape.sysv.ok_or("an x86-64 record requires a sysv mark")? {
         SysvClasses::Empty | SysvClasses::Memory | SysvClasses::X87 | SysvClasses::ComplexX87 => {
             return Ok(Vec::new())
+        }
+        // A 16-byte vector: one SSE register holds both eightbytes.
+        SysvClasses::Two(SysvClass::Sse, SysvClass::SseUp) if shape.size == 16 => {
+            return Ok(vec![Piece {
+                offset: 0,
+                size: 16,
+                sse: true,
+            }])
         }
         SysvClasses::One(a) => vec![a],
         SysvClasses::Two(a, b) => vec![a, b],
@@ -154,7 +163,16 @@ fn classify(arguments: &[(EvoIRType, ParamMark)]) -> Result<Plan, String> {
             ParamMark::None | ParamMark::SignExtend => {
                 let pair = *ty == EvoIRType::Bits(128);
                 let class = class_of(ty).map_err(|(_, detail)| detail)?;
-                if pair && cursor.used(0) + 2 > limits[0].count() {
+                if class == RegClass::Vec128 && cursor.used(1) >= limits[1].count() {
+                    // A 16-byte vector that finds no SSE register takes a
+                    // stack slot aligned to 16.
+                    let placement = ArgumentPlacement::Stack {
+                        argument: start,
+                        align: 16,
+                    };
+                    placement.place(&mut cursor, class.spill_words(), facts.stack_slot_bytes)?;
+                    plan.placements.push(placement);
+                } else if pair && cursor.used(0) + 2 > limits[0].count() {
                     let halves = [(start, 16), (start + 1, 8)]
                         .map(|(argument, align)| ArgumentPlacement::Stack { argument, align });
                     for half in halves {

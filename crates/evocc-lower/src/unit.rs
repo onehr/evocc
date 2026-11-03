@@ -28,6 +28,7 @@ pub(super) fn lower_resolved_unit(
         })
         .collect::<BTreeMap<_, _>>();
     let mut memory_symbols = collect_memory_symbols(unit);
+    memory_symbols.extend(aggregate_parameter_symbols(unit, target));
     memory_symbols.retain(|symbol| !global_register_symbols.contains(symbol));
     let manifest = AllocationSiteManifest::for_target(unit, target).map_err(|error| {
         LowerError::InvalidGeneratedSsa {
@@ -116,16 +117,7 @@ pub(super) fn lower_resolved_unit(
             })
         });
     let functions = index_functions(unit, target, memory_profile, &lifecycle)?;
-    let size_symbols = unit
-        .types()
-        .captured_array_bounds()
-        .filter_map(|raw| {
-            unit.symbols()
-                .symbols_in_source_order()
-                .get(raw as usize)
-                .map(|symbol| symbol.id())
-        })
-        .collect::<BTreeSet<_>>();
+    let size_symbols = captured_bound_symbols(unit);
     prevalidate_unit_for_lowering(unit, target, &global_register_symbols)?;
     let mut globals = Vec::new();
     let mut string_origins = BTreeMap::new();
@@ -331,7 +323,7 @@ pub(super) fn lower_resolved_unit(
         let aggregate_return = info
             .return_type
             .as_ref()
-            .is_some_and(|value| is_aggregate_type(unit.types(), value.source));
+            .is_some_and(|value| is_aggregate_type(unit.types(), target, value.source));
         let mut params = info
             .parameter_types
             .iter()
@@ -446,20 +438,8 @@ pub(super) fn lower_resolved_unit(
             }));
         }
     }
-    // Every file-scope register variable reserves its register in each function
-    // of the unit, also when no function reads it (EvoIR 10.1.18).
-    let mut reserved_registers: Vec<String> = Vec::new();
-    for label in global_registers.values() {
-        if let Ok(name) = assembly::canonical_register_name(target.isa(), label) {
-            let general = evocc_evoir::assembly_register_binding(&format!("r@{name}"))
-                .is_ok_and(|(_, number)| number.is_some());
-            if general && !reserved_registers.contains(&name) {
-                reserved_registers.push(name);
-            }
-        }
-    }
     let mut module = Module {
-        reserved_registers,
+        reserved_registers: reserved_registers(&global_registers, target.isa()),
         tls: Vec::new(),
         lifecycle: lifecycle
             .into_iter()
@@ -658,4 +638,36 @@ pub(super) fn lower_resolved_unit(
     module.recompute_effect_summaries();
     validate_module(&module).map_err(|message| LowerError::InvalidGeneratedSsa { message })?;
     Ok(module)
+}
+
+/// The symbols that hold the captured bounds of variable-length arrays.
+fn captured_bound_symbols(unit: &CHirUnit<'_>) -> BTreeSet<SymbolId> {
+    unit.types()
+        .captured_array_bounds()
+        .filter_map(|raw| {
+            unit.symbols()
+                .symbols_in_source_order()
+                .get(raw as usize)
+                .map(|symbol| symbol.id())
+        })
+        .collect()
+}
+
+/// Every file-scope register variable reserves its register in each function
+/// of the unit, also when no function reads it (EvoIR 10.1.18).
+fn reserved_registers(
+    global_registers: &BTreeMap<SymbolId, String>,
+    isa: evocc_types::Isa,
+) -> Vec<String> {
+    let mut reserved: Vec<String> = Vec::new();
+    for label in global_registers.values() {
+        if let Ok(name) = assembly::canonical_register_name(isa, label) {
+            let general = evocc_evoir::assembly_register_binding(&format!("r@{name}"))
+                .is_ok_and(|(_, number)| number.is_some());
+            if general && !reserved.contains(&name) {
+                reserved.push(name);
+            }
+        }
+    }
+    reserved
 }

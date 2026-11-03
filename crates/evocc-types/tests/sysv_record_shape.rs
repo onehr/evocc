@@ -82,7 +82,7 @@ fn class_spelling_has_no_aliases_or_extra_pieces() {
         ".sse",
         "integer.sse.integer",
         "integer sse",
-        "sseup",
+        "sse.sseup.sseup",
     ] {
         assert!(text.parse::<SysvClasses>().is_err(), "{text}");
     }

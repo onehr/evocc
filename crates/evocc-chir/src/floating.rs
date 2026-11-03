@@ -15,6 +15,7 @@ enum Eightbyte {
     NoClass,
     Integer,
     Sse,
+    SseUp,
     X87,
     X87Up,
     Memory,
@@ -39,6 +40,7 @@ impl Eightbyte {
         match self {
             Self::Integer => SysvClass::Integer,
             Self::Sse => SysvClass::Sse,
+            Self::SseUp => SysvClass::SseUp,
             _ => SysvClass::NoClass,
         }
     }
@@ -72,7 +74,11 @@ pub fn sysv_record_classes(
     if layout.size_bytes > 16 || !classifier.classify(ty, 0)? {
         return Ok(SysvClasses::Memory);
     }
-    let [first, second] = classifier.classes;
+    // psABI 3.2.3: an SSEUP that does not follow an SSE becomes SSE.
+    let [first, mut second] = classifier.classes;
+    if second == Eightbyte::SseUp && first != Eightbyte::Sse {
+        second = Eightbyte::Sse;
+    }
     Ok(match (first, second) {
         (Eightbyte::X87, Eightbyte::X87Up) => SysvClasses::X87,
         // X87UP follows X87 only; anything else of the class is memory.
@@ -151,6 +157,26 @@ impl SysvClassifier<'_> {
             }
             TypeKind::Complex(ComplexBase::CF16 | ComplexBase::CF32 | ComplexBase::CF64) => {
                 Ok(self.merge(offset, layout.size_bytes, Eightbyte::Sse))
+            }
+            // GCC 14: a vector of 1, 2 or 4 bytes is INTEGER, one of 8 bytes
+            // is SSE and one of 16 bytes is SSE and SSEUP. A vector of one
+            // `float` or `double` lane is memory, and so is a wider one.
+            TypeKind::Vector { element, lanes, .. } => {
+                let floating = matches!(
+                    self.types.get(*element).map(|ty| &ty.kind),
+                    Some(TypeKind::Float(_))
+                );
+                Ok(match layout.size_bytes {
+                    1 | 2 | 4 if !floating => {
+                        self.merge(offset, layout.size_bytes, Eightbyte::Integer)
+                    }
+                    8 if !(floating && *lanes == 1) => self.merge(offset, 8, Eightbyte::Sse),
+                    16 => {
+                        self.merge(offset, 8, Eightbyte::Sse)
+                            && self.merge(offset + 8, 8, Eightbyte::SseUp)
+                    }
+                    _ => false,
+                })
             }
             TypeKind::Array {
                 element,

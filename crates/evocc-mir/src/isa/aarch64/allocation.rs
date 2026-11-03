@@ -43,7 +43,7 @@ impl AllocClass for RegClass {
         match self {
             Self::Gpr32 | Self::Simd32 => 32,
             Self::Gpr64 | Self::Simd64 => 64,
-            Self::Simd128 => 128,
+            Self::Simd128 | Self::Vec128 => 128,
             Self::Flags => 4,
         }
     }
@@ -51,7 +51,7 @@ impl AllocClass for RegClass {
         u8::from(self.is_simd())
     }
     fn spill_words(self) -> u32 {
-        if self == Self::Simd128 {
+        if matches!(self, Self::Simd128 | Self::Vec128) {
             2
         } else {
             1

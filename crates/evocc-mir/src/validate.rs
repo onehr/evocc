@@ -254,10 +254,7 @@ fn validate_block(
 }
 
 fn expect_general(name: &str, block: u32, reg: VReg, role: &str) -> Result<(), String> {
-    if matches!(
-        reg.class,
-        RegClass::Flags | RegClass::Simd32 | RegClass::Simd64 | RegClass::Simd128
-    ) {
+    if reg.class == RegClass::Flags || reg.class.is_simd() {
         return Err(format!(
             "@{name} block {block}: {role} is a flags value, which no general form reads"
         ));
@@ -307,7 +304,8 @@ fn simd_access_shape(inst: &MInst) -> Option<Result<(), String>> {
                 (kind, dst.class),
                 (L::S | L::Hv, RegClass::Simd32)
                     | (L::D, RegClass::Simd64)
-                    | (L::Q | L::T, RegClass::Simd128)
+                    | (L::Q, RegClass::Simd128 | RegClass::Vec128)
+                    | (L::T, RegClass::Simd128)
             );
             Some(if base.class == RegClass::Gpr64 && shape {
                 Ok(())
@@ -322,7 +320,8 @@ fn simd_access_shape(inst: &MInst) -> Option<Result<(), String>> {
                 (kind, src.class),
                 (S::S | S::Hv, RegClass::Simd32)
                     | (S::D, RegClass::Simd64)
-                    | (S::Q | S::T, RegClass::Simd128)
+                    | (S::Q, RegClass::Simd128 | RegClass::Vec128)
+                    | (S::T, RegClass::Simd128)
             );
             Some(if base.class == RegClass::Gpr64 && shape {
                 Ok(())
@@ -331,6 +330,18 @@ fn simd_access_shape(inst: &MInst) -> Option<Result<(), String>> {
             })
         }
         _ => None,
+    }
+}
+
+/// The classes that can hold a vector of `bytes`: 8 bytes are a SIMD register,
+/// or a general one on RISC-V64, and 16 bytes are a `simd128` on AArch64 and a
+/// `vec128` on x86-64.
+fn vector_classes(bytes: u8) -> &'static [RegClass] {
+    match bytes {
+        1 | 2 | 4 => &[RegClass::Gpr32],
+        8 => &[RegClass::Simd64, RegClass::Gpr64],
+        16 => &[RegClass::Simd128, RegClass::Vec128],
+        _ => &[],
     }
 }
 
@@ -469,17 +480,12 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
             bytes,
             args,
         } => {
-            let vector_class = match bytes {
-                1 | 2 | 4 => Some(RegClass::Gpr32),
-                8 => Some(RegClass::Simd64),
-                16 => Some(RegClass::Simd128),
-                _ => None,
-            };
+            let vector_classes = vector_classes(*bytes);
             let valid = matches!(lane_bits, 8 | 16 | 32 | 64)
                 && u16::from(*bytes) * 8 >= *lane_bits
                 && if *extract {
                     args.len() == 2
-                        && Some(args[0].class) == vector_class
+                        && vector_classes.contains(&args[0].class)
                         && matches!(args[1].class, RegClass::Gpr32 | RegClass::Gpr64)
                         && dst.class
                             == if *lane_bits == 64 {
@@ -488,7 +494,7 @@ fn validate_shape(name: &str, block: u32, inst: &MInst) -> Result<(), String> {
                                 RegClass::Gpr32
                             }
                 } else {
-                    Some(dst.class) == vector_class
+                    vector_classes.contains(&dst.class)
                         && args.len() * usize::from(*lane_bits) == usize::from(*bytes) * 8
                         && args.iter().all(|arg| {
                             arg.class
