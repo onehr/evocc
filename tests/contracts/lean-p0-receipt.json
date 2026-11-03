@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.10.0** | **Pinned ground truth**",
     "spec_sha256": "28efaff49fa916bd4dcdc98644702fc77604b0f9c367dd4d165d430a2c844c1a",
-    "lean_commit": "32a010d260502d53b58cd8c3b79fb8b4ea359bb1",
+    "lean_commit": "4feb3d1893887a6b9e85e6bb7b5b948b970d87e5",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -1724,7 +1724,8 @@
         "EvoIR.MachineSelectionNormal"
       ],
       "lean/EvoIR/MachineSelectionNarrowCFGTests.lean": [
-        "EvoIR.MachineSelectionTokenFunction"
+        "EvoIR.MachineSelectionTokenFunction",
+        "EvoIR.MachineSelectionCaller"
       ],
       "lean/EvoIR/MachineSelectionNarrowTests.lean": [
         "EvoIR.MachineSelectionConditional"
@@ -8303,7 +8304,7 @@
     {
       "name": "EvoIR.Core.IR.checkProgram",
       "type": "EvoIR.Core.IR.Program → Except String Unit",
-      "sha256": "167bd4d958db1dbca30aede6f41027d7761fc3003d83ab89d473e5489955f251"
+      "sha256": "5e2f87b5b80cb83aba294838dfeb4846e9e6048c51e86e1d24da48c14c313e1d"
     },
     {
       "name": "EvoIR.Core.IR.Poison.BanksRelated",
@@ -8528,7 +8529,7 @@
     {
       "name": "EvoIR.Machine.observe",
       "type": "EvoIR.Core.Source.IntType → EvoIR.Machine.State → Option EvoIR.Core.Observation",
-      "sha256": "94cc0181575a448c169a2fa837b1d91c3c5348afe9f87ac0824574034f7139f0"
+      "sha256": "13df39b273342cd0e3753e9a91b5b615a38b17bd115da4ff725d1fb4a566c369"
     },
     {
       "name": "EvoIR.Machine.initial",
@@ -8846,6 +8847,11 @@
       "sha256": "7483eae6c6073982fa165cb711efff8c91be089dfefaea96ed23c631d8eb278c"
     },
     {
+      "name": "EvoIR.Core.Source.IntType.resultBits",
+      "type": "EvoIR.Core.Source.IntType → Nat",
+      "sha256": "9699581cbf08bb25301e4c2a814cb3fbae0b778729b64def7400fb67efbdf5de"
+    },
+    {
       "name": "EvoIR.Asm.GReg",
       "type": "Type",
       "sha256": "f76ae857fa1b6754c57221d301e714f9359677ab640626d1c03f9abc5da17e98"
@@ -9063,7 +9069,7 @@
     {
       "name": "EvoIR.Asm.observe",
       "type": "EvoIR.Core.Source.IntType → EvoIR.Asm.State → Option EvoIR.Core.Observation",
-      "sha256": "49b8acfc21e7e03c34467dcd18098859c424a0d27b1b6f182412ce4771894507"
+      "sha256": "c47c303af5dfca8fab86c6db6a3c194d67ad3b986400c18be47db5f1bfe19437"
     },
     {
       "name": "EvoIR.Asm.File.print",
@@ -9269,6 +9275,11 @@
       "name": "EvoIR.Pipeline.refusal",
       "type": "EvoIR.Pipeline.Input → Option (String × String)",
       "sha256": "efbee8e0ec65c8ff65b022ea7725c4cc6a3885c1404461eaafe16f2ec3104a31"
+    },
+    {
+      "name": "EvoIR.Core.IR.tokenized",
+      "type": "List EvoIR.Core.IR.Ty → optParam Bool false → Except String Bool",
+      "sha256": "4b456d1d71f2edae7a642ee179add0c37678df53b5e06baf9d50e5733427940b"
     }
   ],
   "segments": {
