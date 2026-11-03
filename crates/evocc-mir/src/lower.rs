@@ -161,7 +161,6 @@ pub fn lower_module_for_profile(
         &BTreeMap::new(),
         false,
         false,
-        false,
     )
 }
 
@@ -185,7 +184,6 @@ pub fn lower_module_for_options(
         &BTreeMap::new(),
         options.anonymous_on_stack,
         options.strict_alignment,
-        options.exact_joins,
     )
 }
 
@@ -205,7 +203,6 @@ pub fn lower_module_for_guard_attribution(
         true_predicates,
         false,
         false,
-        false,
     )
 }
 
@@ -218,7 +215,6 @@ fn lower_module_with_guard_control(
     true_predicates: &BTreeMap<String, BTreeSet<u32>>,
     anonymous_on_stack: bool,
     strict_alignment: bool,
-    exact_joins: bool,
 ) -> Result<MModule, Vec<Refusal>> {
     let _quad = crate::isa::riscv64::quad::scope(target);
     let mut refusals = Vec::new();
@@ -295,7 +291,6 @@ fn lower_module_with_guard_control(
                 .unwrap_or_default(),
             anonymous_on_stack,
             strict_alignment,
-            exact_joins,
         ) {
             Ok(lowered) => functions.push(lowered),
             Err(detail) => refusals.push(Refusal {
@@ -1764,7 +1759,6 @@ fn lower_function(
     diagnostic_true_predicates: BTreeSet<u32>,
     anonymous_on_stack: bool,
     strict_alignment: bool,
-    exact_joins: bool,
 ) -> Result<MFunction, String> {
     let entry = function
         .blocks
@@ -1840,7 +1834,7 @@ fn lower_function(
         lowerer.next_vreg = next;
     }
     crate::isa::riscv64::lower::widen_results(target, &mut lowerer);
-    integer_width::select(&mut lowerer.blocks, exact_joins);
+    integer_width::select(&mut lowerer.blocks);
     zero_test::select(&mut lowerer.blocks);
     Ok(MFunction {
         name: function.name.clone(),

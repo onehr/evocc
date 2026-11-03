@@ -24,16 +24,12 @@ use crate::{
 
 pub type Result<T> = std::result::Result<T, String>;
 
-/// The options of the proof path: the checked UB profile, no backend variant,
-/// and the sign extension of a block parameter kept. The checker has no range
-/// fact for a block parameter, so it cannot show that the extension of a join
-/// of small constants is a plain move. The SSA, the assembly AST and the
-/// published text must all come from these options (`spec/verification.md`
-/// section 6); the ordinary path does not set `exact_joins`.
+/// The options of the proof path: the checked UB profile and no backend variant.
+/// The SSA, the assembly AST and the published text must all come from these
+/// options (`spec/verification.md` section 6).
 pub fn proof_options() -> crate::emit::CodegenOptions {
     crate::emit::CodegenOptions {
         ub_checks: crate::UbCheckProfile::Checked,
-        exact_joins: true,
         ..Default::default()
     }
 }

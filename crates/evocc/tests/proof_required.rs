@@ -12,44 +12,18 @@ mod proof_support;
 use proof_support::*;
 
 fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
-    accept_with(source, extra, false)
-}
-
-/// With `kept_extension`, the program has a sign extension (`sxtb`, `sxth` or `sxtw`) of a block
-/// parameter. The proof path keeps it and the ordinary compiler replaces it with a move.
-fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch, String) {
     let directory = new_directory();
     let output = run_proof(&directory, &lean_checker(), extra, source, &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains(SCOPE));
 
-    // The proof mode changes no byte of the assembly, except for the sign extension
-    // of a block parameter, which the checker has no range fact to remove.
+    // The proof mode changes no byte of the assembly.
     let ordinary = evocc(&["--emit=asm", "-O0", "-fno-builtin"], source, &[]);
     assert!(ordinary.status.success());
     let published = String::from_utf8(output.stdout.clone()).unwrap();
     let ordinary = String::from_utf8(ordinary.stdout).unwrap();
-    if kept_extension {
-        let first = |line: &str| line.split_whitespace().next().unwrap_or("").to_owned();
-        let extensions = |text: &str| {
-            text.lines()
-                .filter(|l| matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw"))
-                .count()
-        };
-        // Every other line is the same: the ordinary compiler has a move or nothing in place of
-        // the extension.
-        let rest = |text: &str| {
-            text.lines()
-                .filter(|l| !matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw" | "mov"))
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        };
-        assert!(extensions(&published) > extensions(&ordinary));
-        assert_eq!(rest(&published), rest(&ordinary));
-    } else {
-        assert_eq!(published, ordinary);
-    }
+    assert_eq!(published, ordinary);
     assert_eq!(
         std::fs::read(directory.join("output.s")).unwrap(),
         output.stdout
@@ -321,17 +295,13 @@ fn a_changed_generated_proposal_is_rejected() {
 
 /// Accept `text` with every function of it as an entry.
 fn accept_text(text: &str, entries: &[&str]) -> (Scratch, String) {
-    accept_text_with(text, entries, false)
-}
-
-fn accept_text_with(text: &str, entries: &[&str], kept_extension: bool) -> (Scratch, String) {
     let source = source_file(text);
     let arguments: Vec<String> = entries
         .iter()
         .map(|e| format!("--core-entry={e}"))
         .collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let (directory, record) = accept_with(&source, &arguments, kept_extension);
+    let (directory, record) = accept(&source, &arguments);
     for entry in entries {
         assert!(record.contains(&format!("entry={entry} ")), "{record}");
     }
@@ -489,16 +459,14 @@ fn a_comparison_may_widen_to_a_64_bit_type_in_a_loop() {
     );
 }
 
-/// The selector keeps the sign extension of a join of two constants on the
-/// proof path, so the checker sees the extension that the source has. The ordinary
-/// compiler replaces it with a move.
+/// The join of the constants 1 and 0 widens to `long`. The compiler replaces the sign extension of the
+/// join with a move, and the checker accepts the move.
 #[test]
 fn a_conditional_of_constants_may_widen() {
-    accept_text_with("long f(int a) { return a ? 1 : 0; }\n", &["f"], true);
-    accept_text_with(
+    accept_text("long f(int a) { return a ? 1 : 0; }\n", &["f"]);
+    accept_text(
         "long g(int a, int b) { long r = (a < b) ? 1 : 0; return r; }\n",
         &["g"],
-        true,
     );
 }
 
@@ -825,14 +793,12 @@ fn a_bool_may_be_carried_beside_a_short_in_a_loop() {
 
 /// `!` of an unsigned short that a signed char made: the source tests the promoted value at 32 bits,
 /// and EvoIR tests the 16-bit sign extension, which the compare lifts again to the byte. The
-/// conditional of `s4` carries a signed char across a block edge, so the proof output keeps one
-/// sign extension.
+/// conditional of `s4` carries a signed char across a block edge.
 #[test]
 fn the_not_of_a_sign_extended_narrow_value_is_checked() {
-    accept_text_with(
+    accept_text(
         "int s1(unsigned p) { signed char a = p; unsigned short n = a; return !n; }\nint s2(unsigned p) { signed char a = p; short n = a; return !n; }\nint s3(unsigned p) { unsigned char a = p; unsigned short n = a; return !n; }\nint s4(unsigned p, unsigned q) { signed char a = (p < p); unsigned short n = ((unsigned short)((a < q) ? a : q)); return n; }\n",
         &["s1", "s2", "s3", "s4"],
-        true,
     );
 }
 
@@ -866,14 +832,13 @@ fn the_count_of_a_shift_may_be_a_narrow_value() {
     );
 }
 
-/// A signed narrow value that crosses a block edge keeps its sign extension in the proof output,
-/// where the ordinary compiler writes a move because the bit-width analysis shows the value small.
+/// A signed narrow value crosses a block edge in a register of 32 bits. The proof output is the ordinary
+/// output, whose bit-width analysis shows the value small.
 #[test]
-fn a_signed_narrow_value_keeps_its_sign_extension_across_a_block_edge() {
-    accept_text_with(
+fn a_signed_narrow_value_may_cross_a_block_edge() {
+    accept_text(
         "unsigned s_signed(unsigned x, int y) { signed char c = y & 31; return (x >> c) + (1u << c); }\n",
         &["s_signed"],
-        true,
     );
 }
 
