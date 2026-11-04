@@ -517,7 +517,7 @@ fn the_version_line_names_the_release_the_commit_and_the_target() {
     let mut lines = text.lines();
     let first = lines.next().unwrap();
     let inside = first
-        .strip_prefix("evocc 0.1.0 (")
+        .strip_prefix("evocc 0.2.0 (")
         .and_then(|rest| rest.strip_suffix(')'))
         .unwrap_or_else(|| panic!("unexpected version line `{first}`"));
     let fields: Vec<&str> = inside.split(' ').collect();
@@ -541,7 +541,7 @@ fn the_version_line_names_the_release_the_commit_and_the_target() {
     let machine = work.run(&["-dumpmachine", "--target=aarch64-apple-darwin"]);
     assert_eq!(machine.stdout, b"aarch64-apple-darwin\n");
     let version = work.run(&["-dumpversion"]);
-    assert_eq!(version.stdout, b"0.1.0\n");
+    assert_eq!(version.stdout, b"0.2.0\n");
 }
 
 #[test]
