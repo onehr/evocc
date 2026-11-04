@@ -140,7 +140,7 @@ was found in the read-only process check at this planning checkpoint.
 | AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
 | RELEASE |  | Target backends are closed. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10, V10b, V11, V12, V13 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10b, V11, V12, V13 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -171,21 +171,22 @@ through x86-64 and RISC-V, apart from named fixes.
 - [x] **V10d — `switch` on the proof path, and the exact joins of the proof path as a field of `CodegenOptions`** — `DONE`, P1. `8dcba247`, `4af4ce37`, `12f35ffb`.
 - [x] **V10e — Narrow values at the machine level of the proof path: the reader widths, two normalizer rules and a bounded cutpoint relation in the scalar and token families** — `DONE`, P1. `1fa63274`, `763b15f5`, `24978cf0`, `d42e535f`.
 - [x] **V10f — The narrow integer types at the source level of the proof path: a local, a cast, an operand, a condition and a `switch` selector** — `DONE`, P1. `601fe7a3`, `1401cb73`, `8b5f6351`, `66fc977f`, `ddb4ffa9`, `7850593b`.
+- [x] **V10g1 — A narrow value whose truncation cuts no bit: the cause of three refusals at `lowering`** — `DONE`, P1. `02517128`.
+- [x] **V10g2 — The proof path without the option `exact_joins`** — `DONE`, P1. `18538165`.
+- [x] **V10h — The ABI contract in the pipeline theorem, and the trusted target semantics in the Lean receipt** — `DONE`, P1. `465133b5`, `f25700cd`, `4f697e80`, `32a010d2`.
+- [x] **V10g3 — V10g-a: a result below `int` on the proof path** — `DONE`, P1. `2165dcf1`, `c0c53cd6`, `4feb3d18`.
+- [x] **V10g4 — V10g-b: a parameter below `int` and a call with a narrow argument on the proof path** — `DONE`, P1. `8d6f48d2`, `924cdc99`, `0787ddb1`.
 - [ ] **V10b — Forms of `core-v1` that the checker still refuses** — `LATER`, P1.
   - A `switch` counts as able to fall through, so a function that ends in a `switch` needs a `return` after it, and a local that a `switch` first sets is not initialized after it.
   - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).
   - A loop that the lowering removes, under `if (0)` or after `for (;;)`, has no block and no row (25 and 27 of 300 programs in two reach seeds).
   - A signed left shift is outside `core-v1` (exit status 6).
-- [ ] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `LATER`, P1.
-  - The machine, allocation and assembly levels observe only a result of 32 or 64 bits (`observe` in `Machine`, `Alloc` and `Asm`, and the
-    `supported` test of the return boundary in 9 more modules; `CheckedTokenFunction.wide` and `CheckedPrivateFunction.wide` keep it as a
-    premise), and `sourceArgumentClass` maps only `int` and `uint` to a 32-bit register.
-  - V10e covers the machine level for the scalar and token cutpoints. V10f covers the source level of a local, a cast, an operand, a
-    condition and a selector. V10g is the narrow parameter and result of an entry (`NarrowSignature`, exit status 6): the entry takes
-    `k = 64` in the relation of Section 4.4 of `spec/verification.md`, and its statement changes. The private cutpoints keep the zero
-    extension, so a raw narrow register in a function with private memory is refused: `PrivateInput.word` needs the register word and its
-    bound (`MachinePrivateBinding.lean`, `Core/PrivateProject.lean`).
+- [x] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `DONE`, P1. `8d6f48d2`, `924cdc99`, `0787ddb1`.
 - [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1.
+  - V11e: the private cutpoints keep the zero extension, so a raw narrow register in a function with private memory is refused, and
+    so is a function with private memory and a parameter below `int`. `PrivateInput.word` needs the register word and its bound
+    (`MachinePrivateBinding.lean`, `Core/PrivateProject.lean`). `CheckedPrivateFunction.wide` keeps the result of such a function at
+    32 or 64 bits, and `sourceArgumentClass` maps only `int` and `uint` to a 32-bit register.
 - [ ] **V12 — Recursion on the proof-required path** — `LATER`, P2.
 - [ ] **V13 — EvoIR as a standalone Lean library with a conformance suite** — `LATER`, P1.
   Exit: its own Lake library, a text round-trip theorem, and a suite that the Lean and the Rust

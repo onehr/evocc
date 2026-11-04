@@ -260,8 +260,10 @@ state per block entry, tracking registers and spill slots as CompCert's validato
 `Pipeline.checkPipeline` runs the five checks and four link checks on one compilation. Its theorem,
 `checkPipeline_sound`, says: if the check accepts, the printed assembly AST is the published text;
 and for the selected entry, every argument list of its parameter types and every AArch64 entry
-state that obeys the ABI assumption, the source has an initial state, and the assembly refines the
-source from these two states ([spec/verification.md](../spec/verification.md), §3.3 and §5):
+state that obeys the ABI assumption, the source has an initial state, the assembly refines the
+source from these two states, and each return of the assembly leaves the stack pointer, `x29`, `x30`,
+`x19` to `x28` and the memory from the entry stack pointer upward as the entry state has them
+([spec/verification.md](../spec/verification.md), §3.3 and §5):
 
 ```lean
 structure Refines (sourceStep : S → Option S) (targetStep : T → Option T)
@@ -277,7 +279,9 @@ structure Refines (sourceStep : S → Option S) (targetStep : T → Option T)
 
 Each halted assembly state has the observation of a halted source state: the same returned bits, or
 the same diagnostic among E3002 to E3005. If the assembly runs forever, so does the source, and no
-reachable assembly state is stuck. The semantics use no fuel. The ABI assumption requires the AArch64
+reachable assembly state is stuck. The refinement alone admits a function that clobbers `x19` and
+returns the right value; the contract of a return excludes it. The semantics use no fuel. The ABI
+assumption requires the AArch64
 calling convention for the low bits of each argument and enough stack; the upper bits of argument
 registers are arbitrary. The Lean kernel checks the theorem once, and a compilation runs only the
 compiled checker. The theorem depends on `propext`, `Classical.choice` and `Quot.sound` alone, and a

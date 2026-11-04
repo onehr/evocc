@@ -12,44 +12,18 @@ mod proof_support;
 use proof_support::*;
 
 fn accept(source: &Path, extra: &[&str]) -> (Scratch, String) {
-    accept_with(source, extra, false)
-}
-
-/// With `kept_extension`, the program has a sign extension (`sxtb`, `sxth` or `sxtw`) of a block
-/// parameter. The proof path keeps it and the ordinary compiler replaces it with a move.
-fn accept_with(source: &Path, extra: &[&str], kept_extension: bool) -> (Scratch, String) {
     let directory = new_directory();
     let output = run_proof(&directory, &lean_checker(), extra, source, &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains(SCOPE));
 
-    // The proof mode changes no byte of the assembly, except for the sign extension
-    // of a block parameter, which the checker has no range fact to remove.
+    // The proof mode changes no byte of the assembly.
     let ordinary = evocc(&["--emit=asm", "-O0", "-fno-builtin"], source, &[]);
     assert!(ordinary.status.success());
     let published = String::from_utf8(output.stdout.clone()).unwrap();
     let ordinary = String::from_utf8(ordinary.stdout).unwrap();
-    if kept_extension {
-        let first = |line: &str| line.split_whitespace().next().unwrap_or("").to_owned();
-        let extensions = |text: &str| {
-            text.lines()
-                .filter(|l| matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw"))
-                .count()
-        };
-        // Every other line is the same: the ordinary compiler has a move or nothing in place of
-        // the extension.
-        let rest = |text: &str| {
-            text.lines()
-                .filter(|l| !matches!(first(l).as_str(), "sxtb" | "sxth" | "sxtw" | "mov"))
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        };
-        assert!(extensions(&published) > extensions(&ordinary));
-        assert_eq!(rest(&published), rest(&ordinary));
-    } else {
-        assert_eq!(published, ordinary);
-    }
+    assert_eq!(published, ordinary);
     assert_eq!(
         std::fs::read(directory.join("output.s")).unwrap(),
         output.stdout
@@ -321,17 +295,13 @@ fn a_changed_generated_proposal_is_rejected() {
 
 /// Accept `text` with every function of it as an entry.
 fn accept_text(text: &str, entries: &[&str]) -> (Scratch, String) {
-    accept_text_with(text, entries, false)
-}
-
-fn accept_text_with(text: &str, entries: &[&str], kept_extension: bool) -> (Scratch, String) {
     let source = source_file(text);
     let arguments: Vec<String> = entries
         .iter()
         .map(|e| format!("--core-entry={e}"))
         .collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let (directory, record) = accept_with(&source, &arguments, kept_extension);
+    let (directory, record) = accept(&source, &arguments);
     for entry in entries {
         assert!(record.contains(&format!("entry={entry} ")), "{record}");
     }
@@ -489,16 +459,14 @@ fn a_comparison_may_widen_to_a_64_bit_type_in_a_loop() {
     );
 }
 
-/// The selector keeps the sign extension of a join of two constants on the
-/// proof path, so the checker sees the extension that the source has. The ordinary
-/// compiler replaces it with a move.
+/// The join of the constants 1 and 0 widens to `long`. The compiler replaces the sign extension of the
+/// join with a move, and the checker accepts the move.
 #[test]
 fn a_conditional_of_constants_may_widen() {
-    accept_text_with("long f(int a) { return a ? 1 : 0; }\n", &["f"], true);
-    accept_text_with(
+    accept_text("long f(int a) { return a ? 1 : 0; }\n", &["f"]);
+    accept_text(
         "long g(int a, int b) { long r = (a < b) ? 1 : 0; return r; }\n",
         &["g"],
-        true,
     );
 }
 
@@ -825,14 +793,12 @@ fn a_bool_may_be_carried_beside_a_short_in_a_loop() {
 
 /// `!` of an unsigned short that a signed char made: the source tests the promoted value at 32 bits,
 /// and EvoIR tests the 16-bit sign extension, which the compare lifts again to the byte. The
-/// conditional of `s4` carries a signed char across a block edge, so the proof output keeps one
-/// sign extension.
+/// conditional of `s4` carries a signed char across a block edge.
 #[test]
 fn the_not_of_a_sign_extended_narrow_value_is_checked() {
-    accept_text_with(
+    accept_text(
         "int s1(unsigned p) { signed char a = p; unsigned short n = a; return !n; }\nint s2(unsigned p) { signed char a = p; short n = a; return !n; }\nint s3(unsigned p) { unsigned char a = p; unsigned short n = a; return !n; }\nint s4(unsigned p, unsigned q) { signed char a = (p < p); unsigned short n = ((unsigned short)((a < q) ? a : q)); return n; }\n",
         &["s1", "s2", "s3", "s4"],
-        true,
     );
 }
 
@@ -866,14 +832,13 @@ fn the_count_of_a_shift_may_be_a_narrow_value() {
     );
 }
 
-/// A signed narrow value that crosses a block edge keeps its sign extension in the proof output,
-/// where the ordinary compiler writes a move because the bit-width analysis shows the value small.
+/// A signed narrow value crosses a block edge in a register of 32 bits. The proof output is the ordinary
+/// output, whose bit-width analysis shows the value small.
 #[test]
-fn a_signed_narrow_value_keeps_its_sign_extension_across_a_block_edge() {
-    accept_text_with(
+fn a_signed_narrow_value_may_cross_a_block_edge() {
+    accept_text(
         "unsigned s_signed(unsigned x, int y) { signed char c = y & 31; return (x >> c) + (1u << c); }\n",
         &["s_signed"],
-        true,
     );
 }
 
@@ -905,35 +870,111 @@ fn a_narrow_value_is_tested_against_zero() {
     );
 }
 
-/// A narrow parameter or result stays outside the profile, until the machine levels admit one.
-/// The rule is `NarrowSignature`. A callee in the closure counts.
+/// The machine keeps `2 & n` in a 32-bit register and EvoIR truncates it to the 8 bits of a `char`.
+/// The truncation cuts nothing, because the mask has two bits (V10g, reduced from `p002` of seed
+/// 20261102).
 #[test]
-fn a_narrow_parameter_or_result_is_refused() {
-    for text in [
-        "int f(char c) { return c; }",
-        "int f(signed char c) { return c; }",
-        "int f(unsigned short c) { return c; }",
-        "int f(short c) { return c; }",
-        "int f(_Bool c) { return c; }",
-        "char f(int x) { return x; }",
-        "_Bool f(int x) { return x; }",
-        "unsigned short f(int x) { return x; }",
-        "static char g(int x) { return x; } int f(int x) { return g(x); }",
-        "static int g(unsigned char x) { return x; } int f(int x) { return g(x); }",
-    ] {
-        let source = source_file(text);
-        let directory = new_directory();
-        let output = run_proof(
-            &directory,
-            &lean_checker(),
-            &["--core-entry=f"],
-            &source,
-            &[],
-        );
-        let message = "entry `f` is outside core-v1: NarrowSignature";
-        assert_refused(&output, &directory, UNSUPPORTED, message);
-        std::fs::remove_file(source).unwrap();
-    }
+fn a_loop_may_carry_the_mask_of_a_narrow_local() {
+    accept_text(
+        "unsigned long long f0(unsigned p0, unsigned long long p1)\n{\n    char n1 = (+((p0 < 17) ? p0 : 17));\n    char n3 = 0;\n    char n5 = 3;\n    char cf = 0;\n    do {\n        n1 = (2 & n1);\n    } while (cf < 5 && (!n5));\n    return n3;\n}\n",
+        &["f0"],
+    );
+}
+
+/// A comparison widens to a mask, and the result narrows to an `unsigned char` (V10g, reduced from
+/// `p054` of seed 20261102). The bit `p0 < n3` has one bit, so the `and` has one bit.
+#[test]
+fn a_narrow_value_may_be_the_bit_and_of_a_comparison() {
+    accept_text(
+        "unsigned f0(unsigned p0, unsigned p1, int p2)\n{\n    unsigned extra = (p0 % 10);\n    unsigned char n1 = 1;\n    unsigned char n2;\n    unsigned char n3 = ((unsigned char)((unsigned)n1));\n    unsigned char n4 = ((p0 < n3) & (~n1));\n    _Bool n5 = 0;\n    n2 = '\\t';\n    n5 = (((short)p1) && (((n2 & 3) ? n3 : n2) < (n3 < n4)));\n    char cf = 0;\n    while (cf < (p0 & 7) && (!n2)) {\n    }\n    return extra;\n}\n",
+        &["f0"],
+    );
+}
+
+/// The machine compares the 32-bit `p0 & 128` with zero, and EvoIR compares its 16-bit truncation (V10g,
+/// reduced from `p290` of seed 20261102).
+#[test]
+fn a_narrow_truncation_of_a_mask_may_be_compared_with_zero() {
+    accept_text(
+        "unsigned f0(int p0)\n{\n    int acc = p0;\n    unsigned extra = (p0 & '\\200');\n    unsigned char n2 = ((unsigned char)((unsigned)p0));\n    unsigned short n3 = extra;\n    signed char n4 = ((n3 && (n3 > (acc, extra))) ? (n2, p0) : (n2 - n3));\n    short n5;\n    n5 = 'z';\n    int cf = 0;\n    do {\n        switch (((signed char)p0)) {\n        }\n    } while (cf < (p0 & 15) && n5);\n    return n4;\n}\nunsigned f1(int p0, int p1, unsigned p2)\n{\n    unsigned short n10;\n    signed char n12;\n    n10 = ((unsigned short)(p2 * 3));\n    n12 = f0(((signed char)((signed char)n10)));\n    return (!n12);\n}\n",
+        &["f0", "f1"],
+    );
+}
+
+/// Each of the six narrow types may be a parameter. The ABI leaves the bits above the width open,
+/// and the callee extends the parameter before it reads it.
+#[test]
+fn each_narrow_type_may_be_a_parameter() {
+    accept_text(
+        "int p_char(char c) { return c; }\nint p_schar(signed char c) { return c; }\nint p_uchar(unsigned char c) { return c; }\nint p_short(short c) { return c; }\nint p_ushort(unsigned short c) { return c; }\nint p_bool(_Bool c) { return c; }\nint p_mixed(signed char a, unsigned short b, _Bool c) { return a + b + c; }\n",
+        &["p_char", "p_schar", "p_uchar", "p_short", "p_ushort", "p_bool", "p_mixed"],
+    );
+}
+
+/// A caller passes a narrow argument as its register holds it, and the callee extends it. A callee with
+/// external linkage stays a call, and the compiler inlines a static callee without a loop.
+#[test]
+fn a_call_may_pass_narrow_arguments_and_return_a_narrow_result() {
+    accept_text(
+        "unsigned char add8(unsigned char a, signed char b) { return a + b; }\nint f(int x, int y) { return add8(x, y); }\nshort neg(short v) { return -v; }\nshort h(short s) { return neg(neg(s)); }\n",
+        &["add8", "f", "neg", "h"],
+    );
+}
+
+/// A loop reads a narrow parameter and carries it.
+#[test]
+fn a_loop_may_read_a_narrow_parameter() {
+    accept_text(
+        "int sum(unsigned char n) { int s = 0; for (unsigned char i = 0; i < n; i++) s += i; return s; }\nint countdown(signed char n) { int s = 0; while (n > 0) { s += n; n--; } return s; }\nint flags(_Bool b, unsigned short k) { int s = 0; for (int i = 0; i < k; i++) s += b; return s; }\n",
+        &["sum", "countdown", "flags"],
+    );
+}
+
+/// A callee with a loop and a narrow parameter stays a call, and every function of the output is a checked entry.
+#[test]
+fn a_callee_loop_may_read_a_narrow_parameter() {
+    accept_text(
+        "static int g(unsigned char n) { int s = 0; while (n) { s += n; n--; } return s; }\nint f(int x) { return g(x); }\nstatic signed char h(signed char n) { while (n > 0) n -= 3; return n; }\nint k(int x) { return h(x) + h(-x); }\n",
+        &["g", "f", "h", "k"],
+    );
+}
+
+/// Each of the six narrow types may be a result, with parameters of 32 and 64 bits. The ABI leaves
+/// the bits above the width open, so the caller reads the low bits of the register.
+#[test]
+fn each_narrow_type_may_be_a_result() {
+    accept_text(
+        "char r_char(int x) { return x; }\nsigned char r_schar(int x) { return x; }\nunsigned char r_uchar(int x) { return x; }\nshort r_short(int x) { return x; }\nunsigned short r_ushort(int x) { return x; }\n_Bool r_bool(int x) { return x; }\nunsigned char r_wide(long x) { return x >> 3; }\n",
+        &["r_char", "r_schar", "r_uchar", "r_short", "r_ushort", "r_bool", "r_wide"],
+    );
+}
+
+/// A comparison converts to a `_Bool` result. The byte of the register is 0 or 1.
+#[test]
+fn a_bool_result_may_be_a_comparison() {
+    accept_text(
+        "_Bool lt(int a, int b) { return a < b; }\n_Bool both(int a, unsigned b) { return a && b; }\n_Bool same(long a, long b) { return a == b; }\n",
+        &["lt", "both", "same"],
+    );
+}
+
+/// A loop computes the `_Bool` result, and a second loop carries a narrow value to the result.
+#[test]
+fn a_bool_result_may_come_from_a_loop() {
+    accept_text(
+        "_Bool odd(int n) { _Bool b = 0; for (int i = 0; i < n; i++) b = !b; return b; }\nunsigned char sum8(int n) { unsigned char s = 0; for (int i = 0; i < n; i++) s += i; return s; }\nshort count(unsigned n) { short c = 0; while (n) { c++; n >>= 1; } return c; }\n",
+        &["odd", "sum8", "count"],
+    );
+}
+
+/// The caller widens a narrow result before it reads the upper bits. A callee with external linkage
+/// or with a loop stays a call and is a checked entry too; the compiler inlines the other callees.
+#[test]
+fn a_caller_may_widen_a_narrow_result() {
+    accept_text(
+        "short g(int x) { return x * 3; }\nlong f(int x) { return g(x) + 1L; }\nunsigned char u(int x) { return x; }\nunsigned long w(int x) { return u(x); }\nsigned char s(int x) { return x; }\nlong v(int x) { return s(x); }\n_Bool b(int x) { return x; }\nint z(int x) { return b(x) + 1; }\nstatic unsigned char t(int n) { unsigned char c = 0; for (int i = 0; i < n; i++) c += i; return c; }\nint y(int n) { return t(n) + t(n + 1); }\nstatic signed char r(int n) { signed char c = 0; for (int i = 0; i < n; i++) c -= i; return c; }\nlong q(int n) { return r(n) + r(n + 1); }\nint lp(int n) { int c = 0; for (int i = 0; i < n; i++) c += u(i) + b(i); return c; }\n",
+        &["g", "f", "u", "w", "s", "v", "b", "z", "t", "y", "r", "q", "lp"],
+    );
 }
 
 /// The left operand of `<<` and `<<=` has its integer promotion. A narrow operand promotes to

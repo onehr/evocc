@@ -98,6 +98,25 @@ def irSelfTest : IO UInt32 := do
     if (checkText text).toOption.isSome then
       IO.eprintln "core IR token/access/effect mutation accepted"
       failures := failures+1
+  -- The signature rule: a parameter has 1, 8, 16, 32 or 64 bits, as a result does.
+  let quiet := effects.replace "may_trap=true" "may_trap=false"
+  let narrowSignature := fun (width : Nat) =>
+    "func @f(%arg0: bits<" ++ toString width ++ ">) -> (bits<32>) cc = target_default\n" ++ quiet ++
+      "\n{\n^entry(%v0: bits<" ++ toString width ++ ">):\n%v1 = zext.bits<32> %v0\nret %v1\n}\n"
+  for width in [1, 8, 16] do
+    if (checkText (narrowSignature width)).toOption.isNone then
+      IO.eprintln s!"core IR narrow parameter refused: {reprStr (checkText (narrowSignature width))}"
+      failures := failures+1
+  let oddParameter : Program := ⟨[⟨"f", [.bits 12], [.bits 32], false, Reader.emptyEffects,
+    [⟨"entry", [⟨0, .bits 12⟩], [⟨[⟨1, .bits 32⟩], .scalar (.cast .zext 12 32), [0]⟩], .return [1]⟩]⟩]⟩
+  if (checkProgram oddParameter).toOption.isSome then
+    IO.eprintln "core IR parameter of 12 bits accepted"
+    failures := failures+1
+  let tokenOrder : Program := ⟨[⟨"f", [.memory, .bits 8, .world], [.bits 32], false, Reader.emptyEffects,
+    [⟨"entry", [⟨0, .memory⟩, ⟨1, .bits 8⟩, ⟨2, .world⟩], [], .return [1]⟩]⟩]⟩
+  if (checkProgram tokenOrder).toOption.isSome then
+    IO.eprintln "core IR parameter before the tokens accepted"
+    failures := failures+1
   let bits (n : Nat) : Value := .bits 32 (BitVec.ofNat 32 n)
   let runs := [
     (increment, [bits 9], some (.ok [bits 10])),

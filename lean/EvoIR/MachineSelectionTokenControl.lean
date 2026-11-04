@@ -12,13 +12,15 @@ def TokenBoundary {sf : IR.Function} {tf : EvoIR.Machine.Function}
     source = sourceState σ (tokenEnvironment memory) sf point.sourceBlock 0 point.scope owner nextFrame sourceStack ∧
     target = machineState σ tf point.targetBlock 0 point.bank owner nextFrame incoming targetStack memory
 
+/-- The callee returns the register `raw` for the IR word `word` (`ReturnedRaw`). -/
 def TokenReturnBoundary (type : Source.IntType) (owner : Nat)
     (sourceStack : List IR.ReturnFrame) (targetStack : List EvoIR.Machine.ReturnFrame)
     (source : IR.State) (target : EvoIR.Machine.State) : Prop :=
-  ∃ (σ : Subst inputWidths) (word : Word inputWidths) (memory : IR.Memory) (nextFrame : Nat),
-    word.1 = type.width ∧
+  ∃ (σ : Subst inputWidths) (word : Word inputWidths) (memory : IR.Memory) (nextFrame : Nat)
+    (raw : BitVec 64),
+    word.1 = type.width ∧ ReturnedRaw type (denoteTerm σ word.2) raw ∧
     source = tokenSourceReturnState σ word memory owner nextFrame sourceStack ∧
-    target = machineReturnState (machineInputs σ [word]) memory owner nextFrame targetStack
+    target = machineReturnState [.int raw] memory owner nextFrame targetStack
 
 def TokenControlDiagram (source : IR.Program) (target : EvoIR.Machine.Program)
     (sf : IR.Function) (tf : EvoIR.Machine.Function) (type : Source.IntType)
@@ -206,7 +208,7 @@ def tokenControl (source : IR.Program) (target : EvoIR.Machine.Program)
         (fun s t => TokenBoundary table owner sourceStack targetStack s t ∨
           TokenReturnBoundary type owner sourceStack targetStack s t)
         passed current world
-        (.inr ⟨σ, returned.val, memory, nextFrame, returned.property.1, rfl, rfl⟩)
+        (fun raw related => .inr ⟨σ, returned.val, memory, nextFrame, raw, returned.property.1, related, rfl, rfl⟩)
       exact result⟩
   | none => match tokenBranchControl source target sf tf type table sb scope tb bank checks memoryKey worldKey with
     | some proof => some proof

@@ -15,12 +15,6 @@ theorem word_return_value_ir (σ : Subst inputWidths) (type : Source.IntType) (w
   cases word with
   | mk width term => cases typed; rfl
 
-theorem word_return_value_machine (σ : Subst inputWidths) (type : Source.IntType) (word : Word inputWidths)
-    (typed : word.1 = type.width) :
-    machineInputs σ [word] = [.int ((returnWordValue σ type word typed).bits.setWidth 64)] := by
-  cases word with
-  | mk width term => cases typed; rfl
-
 def guardsForReturn (checks : List (Guard inputWidths)) : List (Guard inputWidths) :=
   checks.map fun g => ⟨g.reason, g.condition.renameInputs returnName⟩
 
@@ -47,24 +41,26 @@ theorem call_resume_exact (types : List IR.Ty) (scope : Scope inputWidths) (bank
     (owner calleeOwner nextFrame : Nat) (incoming : List EvoIR.Machine.Value)
     (sourceStack : List IR.ReturnFrame) (targetStack : List EvoIR.Machine.ReturnFrame)
     (calleeSubst : Subst inputWidths) (word : Word inputWidths) (typed : word.1 = type.width)
+    (raw : BitVec 64) (related : ReturnedRaw type (denoteTerm calleeSubst word.2) raw)
     (memory : IR.Memory) :
-    let returned := returnWordValue calleeSubst type word typed
     let afterMemory := memory.endFrame calleeOwner
     tokenSourceReturnState calleeSubst word memory calleeOwner nextFrame
       (⟨⟨sf.name, sb.name, spc, scope.denote σ (privateToken values), owner⟩, sourceResults⟩ :: sourceStack) =
-      sourceState (returnSubst σ returned) (privateToken (values ++ [.memory afterMemory, .world]))
+      sourceState (returnRaw σ raw) (privateToken (values ++ [.memory afterMemory, .world]))
         sf sb spc binding.scope owner nextFrame sourceStack ∧
-    machineReturnState (machineInputs calleeSubst [word]) memory calleeOwner nextFrame
+    machineReturnState [.int raw] memory calleeOwner nextFrame
       (⟨⟨tf.name, tb.id, tpc, bankDenote σ bank, owner, incoming⟩, targetResults⟩ :: targetStack) =
-      machineState (returnSubst σ returned) tf tb tpc binding.bank owner nextFrame incoming targetStack afterMemory := by
+      machineState (returnRaw σ raw) tf tb tpc binding.bank owner nextFrame incoming targetStack afterMemory := by
   dsimp only
   let returned := returnWordValue calleeSubst type word typed
-  have bound := binding.sound σ returned rfl values valueTypes (memory.endFrame calleeOwner)
+  have relatedValue : ReturnedRaw type returned.bits raw := by
+    cases word with
+    | mk width term => cases typed; exact related
+  have bound := binding.sound σ returned raw rfl relatedValue values valueTypes (memory.endFrame calleeOwner)
   dsimp only [returned] at bound
   constructor
   · simp only [tokenSourceReturnState, cutResume, ← word_return_value_ir calleeSubst type word typed,
-      bound.1, bind, Except.bind, pure, Except.pure, sourceState]
-  · simp only [word_return_value_machine calleeSubst type word typed, machineReturnState, bound.2,
-      machineState]
+      bound.1, sourceState]
+  · simp only [machineReturnState, bound.2, machineState]
 
 end EvoIR.Core.Symbolic.MachineSelection

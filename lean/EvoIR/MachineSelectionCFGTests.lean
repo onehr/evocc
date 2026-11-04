@@ -106,7 +106,7 @@ theorem countdown_all_inputs (values : List Source.Value)
   cases result : scalarFunctionPair ⟨[sourceFunction]⟩ ⟨[targetFunction false .sub]⟩
       "countdown" parameters .uint proposal with
   | none => simp [functionAccepted, result] at accepted
-  | some proof => exact proof.checked values typed
+  | some proof => exact proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 example : (scalarFunctionPair ⟨[endlessSource]⟩ ⟨[endlessTarget]⟩ "endless" [] .uint
     [("entry", 0)]).isSome = true := by decide

@@ -87,31 +87,51 @@ theorem OwnSlots_congr (high : Nat) (mem mem' : Nat → BitVec 8) (fr : Frame) (
   · obtain ⟨b, r⟩ := rel.2 k cell hk
     exact ⟨b, SlotRel_congr mem mem' _ cell (fun j _ => h _ (by unfold Frame.entry; omega)) r⟩
 
+/-- The callee-saved registers after the epilogue of `inner` depend only on its
+save slots and on the registers that it does not save. -/
+theorem restoreView_congr (inner : Frame) (mem mem' : Nat → BitVec 8)
+    (vis vis' : Nat → BitVec 64)
+    (saves : ∀ r off, lookupOffset inner.hint.saved r = some off → ∀ j, j < 8 →
+      mem' (inner.sp + off + j) = mem (inner.sp + off + j))
+    (regs : ∀ r, isCalleeSaved r = true → lookupOffset inner.hint.saved r = none →
+      vis' r = vis r)
+    (r : Nat) (hr : isCalleeSaved r = true) :
+    restoreView inner mem' vis' r = restoreView inner mem vis r := by
+  unfold restoreView
+  cases ho : lookupOffset inner.hint.saved r with
+  | none => exact regs r hr ho
+  | some off => exact load64_congr mem mem' _ (fun j hj => saves r off ho j hj)
+
 /-- The caller chain depends only on the memory from the frame pointer of
 the inner frame upward, on the save slots of the inner frame, and on the
 callee-saved registers that the inner frame does not save. -/
-theorem chain_congr (ctx : Ctx) (low high : Nat) :
+theorem chain_congr (ctx : Ctx) (t0 : Asm.State) (E : Nat) (low high : Nat) :
     ∀ (callers : List ReturnFrame) (frs : List Frame) (inner : Frame)
       (mem mem' : Nat → BitVec 8) (vis vis' : Nat → BitVec 64),
       (∀ a, inner.fp ≤ a → mem' a = mem a) →
       (∀ r off, lookupOffset inner.hint.saved r = some off → ∀ j, j < 8 →
         mem' (inner.sp + off + j) = mem (inner.sp + off + j)) →
       (∀ r, isCalleeSaved r = true → lookupOffset inner.hint.saved r = none → vis' r = vis r) →
-      Chain ctx low high mem inner vis callers frs → Chain ctx low high mem' inner vis' callers frs
-  | [], [], inner, mem, mem', vis, vis', above, _, _, chain => by
-    obtain ⟨top, ret⟩ := chain
-    refine ⟨top, ?_⟩
-    rw [load64_congr mem mem' _ (fun j _ => above _ (by omega))]
-    exact ret
+      Chain ctx t0 E low high mem inner vis callers frs →
+        Chain ctx t0 E low high mem' inner vis' callers frs
+  | [], [], inner, mem, mem', vis, vis', above, saves, regs, chain => by
+    obtain ⟨top, ret, entry, keep, rec29, rec30, restores⟩ := chain
+    refine ⟨top, ?_, entry, fun a h => ?_, ?_, ?_, fun r hr => ?_⟩
+    · rw [load64_congr mem mem' _ (fun j _ => above _ (by omega))]
+      exact ret
+    · rw [above a (by unfold Frame.fp; unfold Frame.entry at entry; omega)]
+      exact keep a h
+    · rw [load64_congr mem mem' _ (fun j _ => above _ (by omega))]
+      exact rec29
+    · rw [load64_congr mem mem' _ (fun j _ => above _ (by omega))]
+      exact rec30
+    · rw [restoreView_congr inner mem mem' vis vis' saves regs r hr]
+      exact restores r hr
   | rf :: rest, fr :: frs, inner, mem, mem', vis, vis', above, saves, regs, chain => by
     obtain ⟨hsp, h16, hneed, hfp, ⟨pos, placed, span, hra⟩, shape, own, saved, tail⟩ := chain
     have view : ∀ r, isCalleeSaved r = true →
-        restoreView inner mem' vis' r = restoreView inner mem vis r := by
-      intro r hr
-      unfold restoreView
-      cases ho : lookupOffset inner.hint.saved r with
-      | none => exact regs r hr ho
-      | some off => exact load64_congr mem mem' _ (fun j hj => saves r off ho j hj)
+        restoreView inner mem' vis' r = restoreView inner mem vis r :=
+      restoreView_congr inner mem mem' vis vis' saves regs
     have above' : ∀ a, fr.sp ≤ a → mem' a = mem a := fun a h =>
       above a (by unfold Frame.entry at hsp; unfold Frame.fp; omega)
     refine ⟨hsp, h16, hneed, ?_, ⟨pos, placed, span, ?_⟩, shape,
@@ -121,7 +141,7 @@ theorem chain_congr (ctx : Ctx) (low high : Nat) :
     · rw [load64_congr mem mem' _ (fun j _ => above _ (by omega))]; exact hra
     · intro r b d hr hc
       rw [view r hr]; exact saved r b d hr hc
-    · apply chain_congr ctx low high rest frs fr mem mem' _ _
+    · apply chain_congr ctx t0 E low high rest frs fr mem mem' _ _
         (fun a h => above' a (by unfold Frame.fp at h; omega))
         (fun r off _ j _ => above' _ (by omega))
         (fun r hr _ => view r hr) tail

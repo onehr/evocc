@@ -8,13 +8,38 @@ execution sample is not an instance of this result.
 -/
 namespace EvoIR.Core.Symbolic.MachineSelection
 
+/-- The widths of the parameters of an entry. -/
+def parameterWidths (parameters : List Source.Parameter) : List Nat :=
+  parameters.map fun p => p.type.type.width
+
+theorem values_widths {values : List Source.Value} {parameters : List Source.Parameter}
+    (typed : values.map Source.Value.type = parameters.map (fun p => p.type.type)) :
+    values.map (fun value => value.type.width) = parameterWidths parameters := by
+  have same := congrArg (List.map Source.IntType.width) typed
+  simpa [parameterWidths, List.map_map, Function.comp_def] using same
+
+/-- A parameter of 32 or 64 bits only: the arguments of a function that has none below 32 bits are
+the zero extensions. -/
+theorem values_wide {values : List Source.Value} {parameters : List Source.Parameter}
+    (typed : values.map Source.Value.type = parameters.map (fun p => p.type.type))
+    (wide : (parameterWidths parameters).all (fun width => decide (32 ≤ width)) = true) :
+    ∀ value ∈ values, 32 ≤ value.type.width := by
+  intro value member
+  have listed : value.type.width ∈ parameterWidths parameters := by
+    rw [← values_widths typed]
+    exact List.mem_map.mpr ⟨value, member, rfl⟩
+  simpa using List.all_eq_true.mp wide _ listed
+
+/-- The machine arguments `args` hold the source values: `ArgsRelated`. A value below 32 bits is
+a register with open upper bits. -/
 structure ScalarSelectionPair (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType) : Type where
-  checked : ∀ values : List Source.Value,
+  checked : ∀ (values : List Source.Value) (args : List EvoIR.Machine.Value),
     values.map Source.Value.type = parameters.map (fun p => p.type.type) →
+    EvoIR.Machine.ArgsRelated values args →
     ∃ sourceEntry targetEntry,
       IR.initial source entry (values.map sourceValueIR) = .ok sourceEntry ∧
-      EvoIR.Machine.initial target entry (values.map EvoIR.Machine.sourceArgument) = .ok targetEntry ∧
+      EvoIR.Machine.initial target entry args = .ok targetEntry ∧
       EvoIR.Machine.SelectionRefines source target type sourceEntry targetEntry
 
 def straightLinePair (source : IR.Program) (target : EvoIR.Machine.Program)
@@ -35,6 +60,7 @@ def straightLinePair (source : IR.Program) (target : EvoIR.Machine.Program)
   let args := (parameterWords parameters).map CWord.word
   if signature : sf.val.parameters = args.map (fun word => .bits word.1) then
     if blockTypes : sb.val.parameters.map IR.Binding.type = sf.val.parameters then
+     if wideParameters : (parameterWidths parameters).all (fun width => decide (32 ≤ width)) = true then
       let scope : {scope // bindSlots (fun _ => .world) sb.val.parameters
           (args.map Slot.word) = some scope} ←
         match bound : bindSlots (fun _ => .world) sb.val.parameters (args.map Slot.word) with
@@ -47,7 +73,8 @@ def straightLinePair (source : IR.Program) (target : EvoIR.Machine.Program)
         let finished ← scalarReturn source target sf.val sb.val sourceBody.val.scope
           tf.val machine.val.1 targetBody.val type
         return ⟨by
-          intro values typed
+          intro values margs typed related
+          obtain rfl := EvoIR.Machine.args_related_wide related (values_wide typed wideParameters)
           let σ := inputSubst values
           let ρ : Nat → IR.Value := fun _ => .world
           have allInputs := parameter_words_cover parameters values typed
@@ -89,6 +116,7 @@ def straightLinePair (source : IR.Program) (target : EvoIR.Machine.Program)
             have tail := finished.down σ ρ 1 2 (machineInputs σ args) ⟨1, []⟩
             exact tail.prepend path.toReaches (by simpa only [Nat.zero_add] using targetPath.reaches)⟩
       else none
+     else none
     else none
   else none
 

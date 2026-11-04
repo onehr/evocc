@@ -72,9 +72,6 @@ pub struct CodegenOptions {
     /// default, so the library keeps the AAPCS64 rule of Section 6 under both
     /// ABI profiles. The C driver sets it for `aarch64-apple-darwin`.
     pub anonymous_on_stack: bool,
-    /// The proof path (`--proof-required`) keeps the sign extension of a block
-    /// parameter, which the bit-width analysis would replace with a move.
-    pub exact_joins: bool,
 }
 
 impl CodegenOptions {

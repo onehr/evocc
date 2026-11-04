@@ -81,10 +81,10 @@ theorem token_demand_callee (callee : TokenCallee source target)
   apply EvoIR.Machine.Demand.replace_context_target (IR.step source) (observeTarget observationType)
     observationType target plan demand.accepted callee.type original substituted originalProgress substitutedProgress
     related savedTarget single (TokenReturnBoundary callee.type nextFrame savedSource savedTarget) _ old
-  rintro _ _ ⟨calleeSubst, word, afterMemory, afterFrame, width, rfl, rfl⟩
+  rintro _ _ ⟨calleeSubst, word, afterMemory, afterFrame, raw, width, related, rfl, rfl⟩
   have resumed := call_resume_exact types scope bank inst.results results callee.type binding
     sf sb (spc+1) tf tb (tpc+1) σ values typed owner nextFrame afterFrame incoming sourceStack targetStack
-    calleeSubst word width afterMemory
+    calleeSubst word width raw related afterMemory
   dsimp only at resumed
   rw [resumed.2]
   simp only [machineState, savedTarget, List.length_cons]

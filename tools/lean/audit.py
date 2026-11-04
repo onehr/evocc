@@ -36,6 +36,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from audit_dump import (  # noqa: E402
+    DUMP_TEMPLATE, ENTRY_STATEMENTS, PIPELINE_DEFINITIONS, PIPELINE_STATEMENTS
+)
 from registry_to_lean import (  # noqa: E402
     RegistryError, choose_registries, extract_registry, lean_ident, parse_rule
 )
@@ -370,7 +373,7 @@ RECORDED_DEFINITIONS = [
     "EvoIR.TransferSound",
     "EvoIR.TransferRowSound",
     "EvoIR.capAmount",
-]
+] + PIPELINE_DEFINITIONS
 
 CORE_PRIMITIVE_TARGETS = [
     (
@@ -386,18 +389,6 @@ CORE_PRIMITIVE_TARGETS = [
         "(entry : String) → (parameters : List EvoIR.Core.Source.Parameter) → "
         "(type : EvoIR.Core.Source.IntType) → EvoIR.Machine.Transport.ProgramPlan → "
         "Option (EvoIR.Machine.CheckedLowering source ssa target entry parameters type)",
-    ),
-    (
-        "EvoIR.Machine.CheckedLowering.checked",
-        "∀ {source : EvoIR.Core.IR.Program} {ssa target : EvoIR.Machine.Program} {entry : String} "
-        "{parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} "
-        "(self : EvoIR.Machine.CheckedLowering source ssa target entry parameters type) "
-        "(values : List EvoIR.Core.Source.Value), "
-        "List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → "
-        "∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry "
-        "(EvoIR.Machine.loweringArguments self.tokens values) = Except.ok sourceEntry ∧ "
-        "EvoIR.Machine.initial target entry (List.map EvoIR.Machine.sourceArgument values) = Except.ok targetEntry ∧ "
-        "EvoIR.Machine.IRToMachineRefines source target type sourceEntry targetEntry",
     ),
     (
         "EvoIR.Machine.selection_transport_refines",
@@ -417,19 +408,6 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Machine.SelectionRefines ir ssa resultType irEntry ssaEntry → "
         "EvoIR.Machine.TransportRefines ssa lowered resultType ssaEntry loweredEntry → "
         "EvoIR.Machine.SourceToMachineRefines source lowered resultType sourceEntry loweredEntry",
-    ),
-    (
-        "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair.checked",
-        "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {entry : String} "
-        "{parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} "
-        "(self : EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair source target entry parameters type) "
-        "(values : List EvoIR.Core.Source.Value), "
-        "List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → "
-        "∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry "
-        "(List.map EvoIR.Core.Symbolic.sourceValueIR values ++ "
-        "[EvoIR.Core.IR.Value.memory { nextId := 1, objects := [] }, EvoIR.Core.IR.Value.world]) = Except.ok sourceEntry ∧ "
-        "EvoIR.Machine.initial target entry (List.map EvoIR.Machine.sourceArgument values) = Except.ok targetEntry ∧ "
-        "EvoIR.Machine.SelectionRefines source target type sourceEntry targetEntry",
     ),
     (
         "EvoIR.Core.Symbolic.MachineSelection.tokenModulePair",
@@ -1579,7 +1557,7 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Core.IR.initial t \"abs\" [EvoIR.Core.IR.Value.bits 32 x] = Except.ok t₀ ∧ "
         "EvoIR.Core.LoweringRefines s t EvoIR.Core.Source.IntType.int s₀ t₀",
     ),
-]
+] + PIPELINE_STATEMENTS + ENTRY_STATEMENTS
 
 EVALUATOR_TARGETS = [
     (
@@ -1604,6 +1582,10 @@ TRUST = [
     "and the Section 9 parser, none of which this layer touches.",
     "The correspondence between the Rust implementation and these Lean "
     "definitions, for which only differential evidence exists.",
+    "The AArch64 semantics (EvoIR.Asm), the printer, the ABI entry assumption "
+    "(AbiSourceEntry) and the ABI contract (AbiContract) are definitions. The "
+    "receipt pins their text by digest. It does not show that they describe the "
+    "hardware, the assembler or the caller.",
     "Executing the compiled source/IR and IR/MIR pair checkers trusts the Lean compiler, "
     "runtime and host toolchain. The general soundness theorem is kernel-checked; "
     "an executable acceptance is not a separately kernel-replayed proof term.",
@@ -1612,73 +1594,6 @@ TRUST = [
     "does not prove allocation, physical framing, assembly emission or hardware execution.",
 ]
 
-DUMP_TEMPLATE = """\
-import Lean
-import EvoIR
-
-open Lean Lean.Elab Lean.Elab.Command
-
-private def auditModuleOf (env : Environment) (n : Name) : Name :=
-  match env.getModuleIdxFor? n with
-  | some idx => env.header.moduleNames[idx.toNat]!
-  | none => Name.mkSimple "<current>"
-
-private def auditTargets : List Name := [%(targets)s]
-
-private def auditDefinitions : List Name := [%(definitions)s]
-
-#eval show CommandElabM Unit from do
-  let env ← getEnv
-  let mut axioms : Array Json := #[]
-  for (n, ci) in env.constants.toList do
-    match ci with
-    | .axiomInfo ax =>
-        let ty ← liftTermElabM (do return toString (← Lean.Meta.ppExpr ax.type))
-        axioms := axioms.push (Json.mkObj
-          [("name", toString n), ("module", toString (auditModuleOf env n)), ("type", ty)])
-    | _ => pure ()
-  let mut targets : Array Json := #[]
-  for t in auditTargets do
-    match env.find? t with
-    | none => targets := targets.push (Json.mkObj [("name", toString t), ("missing", true)])
-    | some ci =>
-        let ty ← liftTermElabM (do return toString (← Lean.Meta.ppExpr ci.type))
-        let deps ← liftTermElabM (Lean.collectAxioms t)
-        targets := targets.push (Json.mkObj
-          [("name", toString t), ("type", ty),
-           ("axioms", Json.arr (deps.map (fun d => Json.str (toString d))))])
-  let mut defs : Array Json := #[]
-  for d in auditDefinitions do
-    match env.find? d with
-    | none => defs := defs.push (Json.mkObj [("name", toString d), ("missing", true)])
-    | some ci =>
-        let ty ← liftTermElabM (do return toString (← Lean.Meta.ppExpr ci.type))
-        let body ← match ci.value? with
-          | some v => liftTermElabM (do return toString (← Lean.Meta.ppExpr v))
-          | none => pure "<opaque>"
-        defs := defs.push (Json.mkObj
-          [("name", toString d), ("type", ty), ("body", body)])
-  -- every theorem the audited modules declare, so an unused sorry cannot hide
-  let mut sorried : Array Json := #[]
-  for (n, ci) in env.constants.toList do
-    if (`EvoIR).isPrefixOf n && !n.isInternal then
-      match ci with
-      | .thmInfo _ =>
-          let deps ← liftTermElabM (Lean.collectAxioms n)
-          if deps.contains ``sorryAx then
-            sorried := sorried.push (Json.str (toString n))
-      | _ => pure ()
-  let out := Json.mkObj
-    [("lean_version", Json.str Lean.versionString),
-     ("axioms", Json.arr axioms),
-     ("targets", Json.arr targets),
-     ("definitions", Json.arr defs),
-     ("sorried", Json.arr sorried),
-     ("registry", Json.arr ((EvoIR.registry.map (fun r => Json.str r.render)).toArray)),
-     ("guard_registry", Json.arr ((EvoIR.Guards.registry.map (fun r => Json.str r.render)).toArray))]
-  IO.println "===AUDIT-JSON==="
-  IO.println out.compress
-"""
 
 
 class AuditFailure(Exception):

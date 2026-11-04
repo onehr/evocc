@@ -35,8 +35,10 @@ def acyclicCalls (p : Program) : Nat → String → Bool
       | .call callee => acyclicCalls p depth callee
       | _ => true
 
+/-- A parameter or a result has 1, 8, 16, 32 or 64 bits. -/
 def tokenized (types : List Ty) : Except String Bool := do
-  let ordinary := fun t => t == .bits 32 || t == .bits 64
+  let ordinary := fun t => t == .bits 1 || t == .bits 8 || t == .bits 16 || t == .bits 32 ||
+    t == .bits 64
   if types.all ordinary then return false
   if types.length ≥ 2 && types.drop (types.length-2) == [.memory, .world] &&
       (types.dropLast.dropLast).all ordinary then return true

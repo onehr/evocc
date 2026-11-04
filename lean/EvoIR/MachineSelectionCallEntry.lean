@@ -1,9 +1,14 @@
 import EvoIR.MachineSelectionTokens
 import EvoIR.MachineSelectionEdges
+import EvoIR.MachineSelectionCutpoint
 import EvoIR.Core.TargetCall
 
-/-! Exact token-erasing call entry. Both actual operand vectors are read and
-checked; no ABI prefix, invented arguments, or callee body is substituted. -/
+/-! Token-erasing call entry. Both actual operand vectors are read and checked; no ABI
+prefix, invented arguments, or callee body is substituted. The callee gets the registers of the
+call. A register carries the IR word of its argument (`Carries`): the low bits of the register are
+the IR word, and the register has at most as many significant bits as the callee reads
+(`CheckedTokenFunction.first.bounds`). A register of a narrow parameter may have any bits above
+the width. -/
 namespace EvoIR.Core.Symbolic.MachineSelection
 
 def effectInputSlots {Γ : Var → Nat} (words : List (Word Γ)) (memoryKey worldKey : Nat) : List (Slot Γ) :=
@@ -40,21 +45,6 @@ def readTokenArguments {Γ : Var → Nat} (scope : Scope Γ) (ids : List Nat) (m
     simpa only [effectInputSlots, List.map_append, List.map_map, Function.comp_def,
       List.map_cons, List.map_nil, Slot.denote, current, world, tokenInputValues] using actual⟩
 
-def checkArgumentWords {Γ : Var → Nat} (checks : List (Guard Γ)) : (source : List (Word Γ)) →
-    (target : List (WordExpr Γ)) → Option (PLift (∀ σ,
-      guards σ checks = .ok () →
-      target.map (fun word => EvoIR.Machine.Value.int (word.denote σ)) = machineInputs σ source))
-  | [], [] => some ⟨by intro σ passed; rfl⟩
-  | first :: rest, actual :: tail => do
-    let head ← checkWordUnder checks first actual
-    let suffix ← checkArgumentWords checks rest tail
-    return ⟨by
-      intro σ passed
-      simp only [List.map_cons, machineInputs, head.down σ passed]
-      exact congrArg (EvoIR.Machine.Value.int ((denoteTerm σ first.2).setWidth 64) :: ·)
-        (suffix.down σ passed)⟩
-  | _, _ => none
-
 structure TokenCallEntryResult (Γ : Var → Nat) (source : IR.Function)
     (target : EvoIR.Machine.Function) where
   arguments : List (Word Γ)
@@ -67,11 +57,51 @@ structure TokenCallEntryResult (Γ : Var → Nat) (source : IR.Function)
   targetEntry : ∀ σ owner, EvoIR.Machine.enter target (machineInputs σ arguments) owner =
     .ok ⟨target.name, targetBlock.id, 0, bankDenote σ targetBank, owner, machineInputs σ arguments⟩
 
+/-- The machine arguments that the registers `words` hold. -/
+def registerValues {Γ : Var → Nat} (σ : Subst Γ) (words : List (WordExpr Γ)) :
+    List EvoIR.Machine.Value :=
+  words.map fun word => .int (word.denote σ)
+
+theorem register_values_input {Γ : Var → Nat} (σ : Subst Γ) (words : List (Word Γ)) :
+    registerValues σ (words.map WordExpr.input) = machineInputs σ words := by
+  simp [registerValues, machineInputs, List.map_map, Function.comp_def, WordExpr.denote]
+
+/-- Enter the machine callee `f` with the registers `words` of the call. -/
+def registerEntry {Γ : Var → Nat} (f : EvoIR.Machine.Function) (words : List (WordExpr Γ)) :
+    Option {entry : EvoIR.Machine.Block × Bank Γ //
+      ∀ σ owner, EvoIR.Machine.enter f (registerValues σ words) owner =
+        .ok ⟨f.name, entry.1.id, 0, bankDenote σ entry.2, owner, registerValues σ words⟩} := do
+  let block : {b // f.blocks.find? (·.id == 0) = some b} ←
+    match found : f.blocks.find? (·.id == 0) with
+    | none => none
+    | some block => some ⟨block, found⟩
+  let bound ← bindWords block.val.args words
+  return ⟨(block.val, bound.val), by
+    intro σ owner
+    simp [EvoIR.Machine.enter, block.property, registerValues, bound.property σ,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]⟩
+
+/-- The entry of a callee at a call: the IR callee gets the words `arguments`, and the machine
+callee gets the `registers` of the call. -/
+structure TokenRegisterEntry (Γ : Var → Nat) (source : IR.Function)
+    (target : EvoIR.Machine.Function) where
+  arguments : List (Word Γ)
+  registers : List (WordExpr Γ)
+  sourceBlock : IR.Block
+  sourceScope : Scope Γ
+  targetBlock : EvoIR.Machine.Block
+  targetBank : Bank Γ
+  sourceEntry : ∀ σ memory owner, IR.enter source (tokenInputValues σ arguments memory) owner =
+    .ok ⟨source.name, sourceBlock.name, 0, sourceScope.denote σ (tokenEnvironment memory), owner⟩
+  targetEntry : ∀ σ owner, EvoIR.Machine.enter target (registerValues σ registers) owner =
+    .ok ⟨target.name, targetBlock.id, 0, bankDenote σ targetBank, owner, registerValues σ registers⟩
+
+/-- The call steps both programs into the callee, and the registers carry the words under `bounds`. -/
 def TokenCallEntryDiagram {Γ : Var → Nat} (source : IR.Program) (target : EvoIR.Machine.Program)
     (sf : IR.Function) (sb : IR.Block) (spc : Nat) (scope : Scope Γ) (inst : IR.Instruction)
     (tf : EvoIR.Machine.Function) (tb : EvoIR.Machine.Block) (tpc : Nat) (bank : Bank Γ)
     (targetResults : List EvoIR.Machine.VReg) (sc : IR.Function) (tc : EvoIR.Machine.Function)
-    (entry : TokenCallEntryResult Γ sc tc) (checks : List (Guard Γ) := [])
+    (entry : TokenRegisterEntry Γ sc tc) (bounds : List Nat) (checks : List (Guard Γ) := [])
     (memoryKey : Nat := 0) (worldKey : Nat := 1) : Prop :=
   ∀ σ (ρ : Nat → IR.Value) memory owner nextFrame incoming sourceStack targetStack,
     guards σ checks = .ok () →
@@ -84,17 +114,19 @@ def TokenCallEntryDiagram {Γ : Var → Nat} (source : IR.Program) (target : Evo
     EvoIR.Machine.step .ssa target
       (machineState σ tf tb tpc bank owner nextFrame incoming targetStack memory) =
       some ⟨.running ⟨tc.name, entry.targetBlock.id, 0, bankDenote σ entry.targetBank,
-        nextFrame, machineInputs σ entry.arguments⟩,
+        nextFrame, registerValues σ entry.registers⟩,
         ⟨⟨tf.name, tb.id, tpc+1, bankDenote σ bank, owner, incoming⟩,
-          targetResults⟩ :: targetStack, nextFrame+1, memory⟩
+          targetResults⟩ :: targetStack, nextFrame+1, memory⟩ ∧
+    AllCarry σ bounds entry.arguments entry.registers
 
 def tokenCallEntry {Γ : Var → Nat} (source : IR.Program) (target : EvoIR.Machine.Program)
     (sf : IR.Function) (sb : IR.Block) (spc : Nat) (scope : Scope Γ)
     (tf : EvoIR.Machine.Function) (tb : EvoIR.Machine.Block) (tpc : Nat) (bank : Bank Γ)
-    (sc : IR.Function) (tc : EvoIR.Machine.Function) (checks : List (Guard Γ) := [])
-    (memoryKey : Nat := 0) (worldKey : Nat := 1) :
-    Option {pair : IR.Instruction × List EvoIR.Machine.VReg × TokenCallEntryResult Γ sc tc //
-      TokenCallEntryDiagram source target sf sb spc scope pair.1 tf tb tpc bank pair.2.1 sc tc pair.2.2 checks memoryKey worldKey} := do
+    (sc : IR.Function) (tc : EvoIR.Machine.Function) (bounds : List Nat)
+    (checks : List (Guard Γ) := []) (memoryKey : Nat := 0) (worldKey : Nat := 1) :
+    Option {pair : IR.Instruction × List EvoIR.Machine.VReg × TokenRegisterEntry Γ sc tc //
+      TokenCallEntryDiagram source target sf sb spc scope pair.1 tf tb tpc bank pair.2.1 sc tc
+        pair.2.2 bounds checks memoryKey worldKey} := do
   if sourceFunction : source.functions.find? (·.name == sf.name) = some sf then
     if sourceBlock : sf.blocks.find? (·.name == sb.name) = some sb then
       if targetFunction : target.functions.find? (·.name == tf.name) = some tf then
@@ -113,15 +145,15 @@ def tokenCallEntry {Γ : Var → Nat} (source : IR.Program) (target : EvoIR.Mach
                       if symbolName : symbol = tc.name then
                         let sourceArgs ← readTokenArguments scope inst.val.operands memoryKey worldKey
                         let targetArgs ← readWords bank args
-                        let sameArgs ← checkArgumentWords checks sourceArgs.val targetArgs.val
+                        let carried ← matchCarries checks bounds sourceArgs.val targetArgs.val
                         let sourceEntry ← sourceTokenEntry sc sourceArgs.val
-                        let targetEntry ← machineEntry tc sourceArgs.val
-                        let result : TokenCallEntryResult Γ sc tc :=
-                          ⟨sourceArgs.val, sourceEntry.val.1, sourceEntry.val.2,
+                        let targetEntry ← registerEntry tc targetArgs.val
+                        let result : TokenRegisterEntry Γ sc tc :=
+                          ⟨sourceArgs.val, targetArgs.val, sourceEntry.val.1, sourceEntry.val.2,
                             targetEntry.val.1, targetEntry.val.2, sourceEntry.property, targetEntry.property⟩
                         return ⟨(inst.val, results, result), by
                           intro σ ρ memory owner nextFrame incoming sourceStack targetStack passed current world
-                          constructor
+                          refine ⟨?_, ?_, carried.down σ passed⟩
                           · have step := IR.call_enters source
                               (sourceState σ ρ sf sb spc scope owner nextFrame sourceStack)
                               ⟨sf.name, sb.name, spc, scope.denote σ ρ, owner⟩
@@ -132,18 +164,15 @@ def tokenCallEntry {Γ : Var → Nat} (source : IR.Program) (target : EvoIR.Mach
                               (sourceArgs.property σ ρ memory current world) resultTypes (sourceEntry.property σ memory nextFrame)
                             cases step with
                             | execute equation => exact equation
-                          · have readArgs := targetArgs.property σ
-                            rw [sameArgs.down σ passed] at readArgs
-                            have step := EvoIR.Machine.step_bl .ssa target
+                          · exact EvoIR.Machine.step_bl .ssa target
                               (machineState σ tf tb tpc bank owner nextFrame incoming targetStack memory)
                               ⟨tf.name, tb.id, tpc, bankDenote σ bank, owner, incoming⟩
-                              tf tb symbol args results (machineInputs σ sourceArgs.val) tc
+                              tf tb symbol args results (registerValues σ targetArgs.val) tc
                               ⟨tc.name, targetEntry.val.1.id, 0, bankDenote σ targetEntry.val.2,
-                                nextFrame, machineInputs σ sourceArgs.val⟩ rfl
-                              targetFunction targetBlock instruction readArgs
+                                nextFrame, registerValues σ targetArgs.val⟩ rfl
+                              targetFunction targetBlock instruction (targetArgs.property σ)
                               (by simpa only [symbolName] using targetCallee)
-                              (targetEntry.property σ nextFrame)
-                            exact step⟩
+                              (targetEntry.property σ nextFrame)⟩
                       else none
                     | _ => none
                   else none

@@ -73,6 +73,8 @@ theorem machine_return_step (mode : EvoIR.Machine.Mode) (target : EvoIR.Machine.
       simp [bound, Pure.pure, Except.pure]
     all_goals cases state <;> simp_all
 
+/-- The register that a function returns need not be the zero extension of its IR word. The
+premise `boundary` holds for each register `raw` that `ReturnedRaw` allows. -/
 def TokenReturnOpenDiagram {Γ : Var → Nat} (source : IR.Program)
     (target : EvoIR.Machine.Program) (sf : IR.Function) (sb : IR.Block) (scope : Scope Γ)
     (tf : EvoIR.Machine.Function) (tb : EvoIR.Machine.Block) (bank : Bank Γ)
@@ -83,8 +85,9 @@ def TokenReturnOpenDiagram {Γ : Var → Nat} (source : IR.Program)
     (boundary : IR.State → EvoIR.Machine.State → Prop),
     guards σ checks = .ok () →
     ρ memoryKey = .memory memory → ρ worldKey = .world →
-    boundary (tokenSourceReturnState σ word memory owner nextFrame sourceStack)
-      (machineReturnState (machineInputs σ [word]) memory owner nextFrame targetStack) →
+    (∀ raw, ReturnedRaw type (denoteTerm σ word.2) raw →
+      boundary (tokenSourceReturnState σ word memory owner nextFrame sourceStack)
+        (machineReturnState [.int raw] memory owner nextFrame targetStack)) →
     Transition.OpenCheckpoint (IR.step source) (EvoIR.Machine.step .ssa target)
       (observeTarget observationType) (EvoIR.Machine.observe observationType) boundary
       (sourceState σ ρ sf sb sb.instructions.length scope owner nextFrame sourceStack)
@@ -100,41 +103,39 @@ def tokenReturnOpen {Γ : Var → Nat} (source : IR.Program) (target : EvoIR.Mac
     if sourceBlock : sf.blocks.find? (·.name == sb.name) = some sb then
       if targetFunction : target.functions.find? (·.name == tf.name) = some tf then
         if targetBlock : tf.blocks.find? (·.id == tb.id) = some tb then
-          if supported : type.width = 32 ∨ type.width = 64 then
-            if returns : sf.returns = [.bits type.width, .memory, .world] then
-              match sourceReturn : sb.terminator, targetReturn : tb.term with
-              | .return [id, memoryId, worldId], .ret [reg] => do
-                if memoryToken : scope.lookup memoryId = some (.opaque memoryKey) then
-                  if worldToken : scope.lookup worldId = some (.opaque worldKey) then
-                    let word : {word // scope.word id = some word} ←
-                      match found : scope.word id with
-                      | none => none
-                      | some word => some ⟨word, found⟩
-                    if typed : word.val.1 = type.width then
-                      let machine ← wordOperand bank reg
-                      let equal ← checkWordUnder checks word.val machine.val
-                      return ⟨word.val, typed, by
-                        intro σ ρ memory owner nextFrame incoming sourceStack targetStack observationType boundary passed current world atBoundary
-                        have sourceStep := token_source_return_step source sf sb scope word.val
-                          id memoryId worldId memoryKey worldKey σ ρ memory owner nextFrame sourceStack
-                          sourceFunction sourceBlock sourceReturn word.property memoryToken worldToken current world
-                          (by simpa only [typed] using returns)
-                        have targetRead : EvoIR.Machine.read (bankDenote σ bank) reg =
-                            .ok (.int ((denoteTerm σ word.val.2).setWidth 64)) := by
-                          have actual := word_operand_value bank reg machine.val machine.property σ
-                          rw [EvoIR.Machine.operandValue_readOperand, equal.down σ passed] at actual
-                          exact actual
-                        have targetStep := machine_return_step .ssa target
-                          (machineState σ tf tb tb.insts.length bank owner nextFrame incoming targetStack memory)
-                          ⟨tf.name, tb.id, tb.insts.length, bankDenote σ bank, owner, incoming⟩ tf tb
-                          [reg] (machineInputs σ [word.val]) rfl targetFunction targetBlock rfl targetReturn
-                          (by simp [targetRead, machineInputs, Bind.bind, Except.bind, Pure.pure, Except.pure])
-                        exact Transition.OpenCheckpoint.exit atBoundary (.single sourceStep) (.single targetStep)⟩
-                    else none
+          if returns : sf.returns = [.bits type.width, .memory, .world] then
+            match sourceReturn : sb.terminator, targetReturn : tb.term with
+            | .return [id, memoryId, worldId], .ret [reg] => do
+              if memoryToken : scope.lookup memoryId = some (.opaque memoryKey) then
+                if worldToken : scope.lookup worldId = some (.opaque worldKey) then
+                  let word : {word // scope.word id = some word} ←
+                    match found : scope.word id with
+                    | none => none
+                    | some word => some ⟨word, found⟩
+                  if typed : word.val.1 = type.width then
+                    let machine ← wordOperand bank reg
+                    let returned ← returnedRawUnder checks type word.val machine.val
+                    return ⟨word.val, typed, by
+                      intro σ ρ memory owner nextFrame incoming sourceStack targetStack observationType boundary passed current world atBoundary
+                      have sourceStep := token_source_return_step source sf sb scope word.val
+                        id memoryId worldId memoryKey worldKey σ ρ memory owner nextFrame sourceStack
+                        sourceFunction sourceBlock sourceReturn word.property memoryToken worldToken current world
+                        (by simpa only [typed] using returns)
+                      have targetRead : EvoIR.Machine.read (bankDenote σ bank) reg =
+                          .ok (.int (machine.val.denote σ)) := by
+                        simpa only [EvoIR.Machine.operandValue_readOperand] using
+                          word_operand_value bank reg machine.val machine.property σ
+                      have targetStep := machine_return_step .ssa target
+                        (machineState σ tf tb tb.insts.length bank owner nextFrame incoming targetStack memory)
+                        ⟨tf.name, tb.id, tb.insts.length, bankDenote σ bank, owner, incoming⟩ tf tb
+                        [reg] [.int (machine.val.denote σ)] rfl targetFunction targetBlock rfl targetReturn
+                        (by simp [targetRead, Bind.bind, Except.bind, Pure.pure, Except.pure])
+                      exact Transition.OpenCheckpoint.exit (atBoundary _ (returned.down σ passed))
+                        (.single sourceStep) (.single targetStep)⟩
                   else none
                 else none
-              | _, _ => none
-            else none
+              else none
+            | _, _ => none
           else none
         else none
       else none

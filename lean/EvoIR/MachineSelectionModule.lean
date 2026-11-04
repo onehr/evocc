@@ -10,10 +10,15 @@ namespace EvoIR.Core.Symbolic.MachineSelection
 def tokenBlockProposal (function : IR.Function) : List (String × Nat) :=
   function.blocks.mapIdx fun index block => (block.name, index)
 
+/-- The type that tags a function of the module. The machine levels read only the width of a
+narrow result, and the caller reads the signedness from the IR. -/
 def tokenResultType (function : IR.Function) : Option Source.IntType :=
   match function.returns with
   | [.bits 32, .memory, .world] => some .uint
   | [.bits 64, .memory, .world] => some .ulongLong
+  | [.bits 16, .memory, .world] => some .ushort
+  | [.bits 8, .memory, .world] => some .uchar
+  | [.bits 1, .memory, .world] => some .bool
   | _ => none
 
 private def checkTokenFunction (source : IR.Program) (target : EvoIR.Machine.Program)

@@ -27,10 +27,12 @@ def loweringArguments (tokens : Bool) (values : List Source.Value) : List IR.Val
 structure CheckedLowering (source : IR.Program) (ssa target : Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType) where
   tokens : Bool
-  checked : ∀ values, values.map Source.Value.type = parameters.map (fun p => p.type.type) →
+  checked : ∀ (values : List Source.Value) (args : List Value),
+    values.map Source.Value.type = parameters.map (fun p => p.type.type) →
+    ArgsRelated values args →
     ∃ sourceEntry targetEntry,
       IR.initial source entry (loweringArguments tokens values) = .ok sourceEntry ∧
-      initial target entry (values.map sourceArgument) = .ok targetEntry ∧
+      initial target entry args = .ok targetEntry ∧
       IRToMachineRefines source target type sourceEntry targetEntry
 
 def lowerScalarPair (source : IR.Program) (ssa target : Program)
@@ -38,10 +40,11 @@ def lowerScalarPair (source : IR.Program) (ssa target : Program)
     (selection : ScalarSelectionPair source ssa entry parameters type)
     (plan : Transport.ProgramPlan) (accepted : Transport.checkProgram ssa target plan = true) :
     CheckedLowering source ssa target entry parameters type := ⟨false, by
-  intro values typed
-  obtain ⟨sourceEntry, ssaEntry, sourceStarted, ssaStarted, selected⟩ := selection.checked values typed
+  intro values args typed related
+  obtain ⟨sourceEntry, ssaEntry, sourceStarted, ssaStarted, selected⟩ :=
+    selection.checked values args typed related
   obtain ⟨targetStarted, transported⟩ := Transport.sound ssa target plan accepted type entry
-    (values.map sourceArgument) ⟨1, []⟩ ssaEntry ssaStarted selected.progress
+    args ⟨1, []⟩ ssaEntry ssaStarted selected.progress
   refine ⟨sourceEntry, ssaEntry, ?_, targetStarted, selection_transport_refines selected transported⟩
   simpa only [loweringArguments, Bool.false_eq_true, ↓reduceIte, List.append_nil] using sourceStarted⟩
 
@@ -50,10 +53,11 @@ def lowerTokenPair (source : IR.Program) (ssa target : Program)
     (selection : TokenSelectionPair source ssa entry parameters type)
     (plan : Transport.ProgramPlan) (accepted : Transport.checkProgram ssa target plan = true) :
     CheckedLowering source ssa target entry parameters type := ⟨true, by
-  intro values typed
-  obtain ⟨sourceEntry, ssaEntry, sourceStarted, ssaStarted, selected⟩ := selection.checked values typed
+  intro values args typed related
+  obtain ⟨sourceEntry, ssaEntry, sourceStarted, ssaStarted, selected⟩ :=
+    selection.checked values args typed related
   obtain ⟨targetStarted, transported⟩ := Transport.sound ssa target plan accepted type entry
-    (values.map sourceArgument) ⟨1, []⟩ ssaEntry ssaStarted selected.progress
+    args ⟨1, []⟩ ssaEntry ssaStarted selected.progress
   exact ⟨sourceEntry, ssaEntry, sourceStarted, targetStarted,
     selection_transport_refines selected transported⟩⟩
 
@@ -90,8 +94,9 @@ def lowerNormalizedPair (source : IR.Program) (ssa target : Program)
     (proposal : IR.Poison.CheckedProposal source)
     (lowered : CheckedLowering proposal.target ssa target entry parameters type) :
     CheckedLowering source ssa target entry parameters type := ⟨lowered.tokens, by
-  intro values typed
-  obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refines⟩ := lowered.checked values typed
+  intro values args typed related
+  obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refines⟩ :=
+    lowered.checked values args typed related
   obtain ⟨originalStarted, complete⟩ := IR.Poison.sound source proposal.target proposal.plan
     proposal.checked type entry (loweringArguments lowered.tokens values) sourceEntry sourceStarted
     (step .postSSA target) (observe type) targetEntry refines

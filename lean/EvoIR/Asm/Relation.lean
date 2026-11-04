@@ -26,6 +26,11 @@ template of the current instruction:
 * The stack region contains the frames and the remaining stack is
   sufficient for the deepest call chain of the current function.
 
+The outermost frame also relates to the entry state `t0` of the run (`Origin`):
+its frame record, its save slots and the memory from the entry stack pointer
+`E` upward keep the entry values, so that its return obeys the ABI contract
+(`AbiContract`).
+
 An unspecified allocated place (`none`) has no constraint. The relation
 mentions no private frame object: the checker refuses those forms.
 -/
@@ -122,13 +127,41 @@ def restoreView (fr : Frame) (mem : Nat → BitVec 8) (regs : Nat → BitVec 64)
 def SavedRel (vis : Nat → BitVec 64) (st : Storage) : Prop :=
   ∀ r b d, isCalleeSaved r = true → st (.gpr r) = some ⟨.value (.int b), d⟩ → vis r = b
 
+/-- The ABI contract of a returning function (AAPCS64), relative to the entry
+state `t0` and the entry stack pointer `E`. The stack pointer is `E` again. The
+frame pointer `x29`, the link register `x30` and the callee-saved registers
+`x19` to `x28` hold their entry values. The memory from `E` up to the top of
+the stack region of `t0` is the memory of `t0`. The AArch64 subset has no
+floating-point register, so no instruction changes `v8` to `v15`. -/
+def AbiContract (t0 : Asm.State) (E : Nat) (t : Asm.State) : Prop :=
+  t.sp = BitVec.ofNat 64 E ∧ t.regs 29 = t0.regs 29 ∧ t.regs 30 = t0.regs 30 ∧
+  (∀ n, 19 ≤ n → n ≤ 28 → t.regs n = t0.regs n) ∧
+  ∀ a, E ≤ a → a < t0.high → t.memory a = t0.memory a
+
+/-- Each state that returns a value to the environment, from the entry state
+`t0` of the file `asm`, obeys the ABI contract. -/
+def ReturnsAbi (asm : File) (t0 : Asm.State) (E : Nat) : Prop :=
+  ∀ t bits, Core.Transition.Reaches (Asm.step asm) t0 t → t.control = .halted (.ok bits) →
+    AbiContract t0 E t
+
+/-- The outermost frame `top` and the registers `vis` that it sees. Its return
+leaves the entry state `t0` of the run: the frame record holds the entry `x29`
+and `x30`, the restores give the entry value of each callee-saved register,
+and the memory from the entry stack pointer `E` upward is unchanged. -/
+def Origin (t0 : Asm.State) (E : Nat) (mem : Nat → BitVec 8) (top : Frame)
+    (vis : Nat → BitVec 64) : Prop :=
+  top.entry = E ∧ (∀ a, E ≤ a → mem a = t0.memory a) ∧
+  load64 mem top.fp = t0.regs 29 ∧ load64 mem (top.fp + 8) = t0.regs 30 ∧
+  ∀ r, isCalleeSaved r = true → restoreView top mem vis r = t0.regs r
+
 /-- The suspended callers. `inner` is the frame of the activation that the
 first caller called, and `vis` gives the callee-saved registers as `inner`
-sees them. -/
-def Chain (ctx : Ctx) (low high : Nat) (mem : Nat → BitVec 8) :
+sees them. The last frame is the outermost one. -/
+def Chain (ctx : Ctx) (t0 : Asm.State) (E : Nat) (low high : Nat) (mem : Nat → BitVec 8) :
     Frame → (Nat → BitVec 64) → List ReturnFrame → List Frame → Prop
-  | inner, _, [], [] =>
-    inner.entry ≤ high ∧ decodeAddress (load64 mem (inner.fp + 8)) = none
+  | inner, vis, [], [] =>
+    inner.entry ≤ high ∧ decodeAddress (load64 mem (inner.fp + 8)) = none ∧
+    Origin t0 E mem inner vis
   | inner, vis, rf :: rest, fr :: frs =>
     fr.sp = inner.entry ∧ fr.sp % 16 = 0 ∧
     low + needOf ctx.p ctx.hints rf.caller.function ≤ fr.entry ∧
@@ -137,7 +170,7 @@ def Chain (ctx : Ctx) (low high : Nat) (mem : Nat → BitVec 8) :
       load64 mem (inner.fp + 8) = codeAddress fr.index pos) ∧
     Shape rf.caller.storage ∧ OwnSlots high mem fr rf.caller.storage ∧
     SavedRel (restoreView inner mem vis) rf.caller.storage ∧
-    Chain ctx low high mem fr (restoreView inner mem vis) rest frs
+    Chain ctx t0 E low high mem fr (restoreView inner mem vis) rest frs
   | _, _, _, _ => False
 
 /-- The function of the outermost activation. -/
@@ -146,7 +179,8 @@ def outermost (a : Activation) (stack : List ReturnFrame) : String :=
 
 /-- A running allocated state and the assembly state at the start of the
 code of its current instruction. `entry` is the outermost function. -/
-def Running (ctx : Ctx) (entry : String) (s : Alloc.State) (t : Asm.State) : Prop :=
+def Running (ctx : Ctx) (entry : String) (t0 : Asm.State) (E : Nat) (s : Alloc.State)
+    (t : Asm.State) : Prop :=
   ∃ a cur frs pos,
     s.control = .running a ∧ t.control = .running cur.index pos ∧
     outermost a s.stack = entry ∧
@@ -156,6 +190,6 @@ def Running (ctx : Ctx) (entry : String) (s : Alloc.State) (t : Asm.State) : Pro
     t.low + needOf ctx.p ctx.hints a.function ≤ cur.entry ∧ t.high < 2^64 ∧
     Shape a.storage ∧ RegsRel t.regs a.storage ∧ FlagsRel t.flags a.storage ∧
     OutgoingRel t.memory cur a.storage ∧ OwnSlots t.high t.memory cur a.storage ∧
-    Chain ctx t.low t.high t.memory cur t.regs s.stack frs
+    Chain ctx t0 E t.low t.high t.memory cur t.regs s.stack frs
 
 end EvoIR.Asm.Proof

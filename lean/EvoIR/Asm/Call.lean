@@ -201,13 +201,15 @@ theorem outermost_push (a a' : Activation) (rf : ReturnFrame) (stack : List Retu
     rfl
 
 /-- The chunk of a call. -/
-theorem advance_call {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance_call {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     {s : Alloc.State} {t : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
-    (c : Cursor ctx entry s t) (hi : c.a.pc < c.b.insts.length) (sym : String) (args res : List Loc)
+    (c : Cursor ctx entry t0 E s t) (hi : c.a.pc < c.b.insts.length) (sym : String)
+    (args res : List Loc)
     (hinst : c.b.insts[c.a.pc] = .bl sym args res) :
     ∃ s' t', Relation.TransGen (Predecessor (Alloc.step ctx.p)) s' s ∧
-      Relation.TransGen (Predecessor (Asm.step ctx.asm)) t' t ∧ Running ctx entry s' t' := by
+      Relation.TransGen (Predecessor (Asm.step ctx.asm)) t' t ∧ Running ctx entry t0 E s' t' := by
   obtain ⟨a, cur, frs, pos, f, g, b, hs, ht, outer, ok, name, block, pc, at_, hl, need, chain⟩ := c
   simp only at hi hinst
   have hf : ctx.p.functions.find? (·.name == a.function) = some f := by
@@ -332,7 +334,7 @@ theorem advance_call {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.
       refine ⟨by rw [entry', t3high]; unfold Frame.fp at *; omega, ?_⟩
       rw [entry']
       exact SlotRel_congr _ _ _ cell (fun i _ => memAbove _ (by omega)) rel
-  have chain' : Chain ctx t3.low t3.high t3.memory cur' t3.regs
+  have chain' : Chain ctx t0 E t3.low t3.high t3.memory cur' t3.regs
       (⟨{a with pc := a.pc+1}, res⟩ :: s.stack) (cur :: frs) := by
     refine ⟨entry'.symm, hl.sp16, ?_, ?_, ⟨pos + 1, ?_, ?_, ?_⟩, hl.shape, ?_, ?_, ?_⟩
     · rw [t3low]; unfold Frame.entry; omega
@@ -352,7 +354,7 @@ theorem advance_call {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.
     · intro r bits d hr hc
       rw [regsCallee r hr]; exact hl.regs r bits d hc
     · rw [t3low, t3high]
-      apply chain_congr ctx t.low t.high s.stack frs cur t.memory _ t.regs _
+      apply chain_congr ctx t0 E t.low t.high s.stack frs cur t.memory _ t.regs _
         (fun x hx => memAbove x (by unfold Frame.fp at hx; omega))
         (fun r off ho i hi => memAbove _ (by omega))
         (fun r hr _ => regsCallee r hr) chain

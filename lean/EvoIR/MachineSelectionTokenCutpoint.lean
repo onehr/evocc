@@ -99,7 +99,7 @@ structure TokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function) where
     EvoIR.Machine.bind [] targetBlock.args (machineInputs σ (cutpointRegisterWords bounds)) =
       .ok (bankDenote σ bank)
 
-/-- The parameters take the bounds of `known`, as in `scalarCutpoint`. -/
+/-- The parameters take the bounds of `known` and of the entry, as in `scalarCutpoint`. -/
 def tokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
     (sourceLabel : String) (targetId : Nat)
     (known : Option EvoIR.Machine.WidthFacts.Known := none) : Option (TokenCutpoint sf tf) := do
@@ -113,7 +113,8 @@ def tokenCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
     | some b => some ⟨b, found⟩
   let widths ← scalarTokenWidths (sb.val.parameters.map IR.Binding.type)
   if bounded : ∀ width ∈ widths, width ≤ 64 then
-    let bounds := parameterBounds known widths tb.val.args
+    let bounds := parameterBounds known (decide (sf.blocks.head? = some sb.val) && tb.val.id == 0)
+      widths tb.val.args
     let slots : {slots // weaveTokenSlots 0 1 (sb.val.parameters.map IR.Binding.type)
         (cutpointValueWords widths bounds) = some slots} ←
       match woven : weaveTokenSlots 0 1 (sb.val.parameters.map IR.Binding.type)

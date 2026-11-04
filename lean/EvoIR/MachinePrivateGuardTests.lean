@@ -94,7 +94,7 @@ theorem private_checked_all_inputs (values : List Source.Value)
       EvoIR.Machine.SelectionRefines source (target) .int sourceEntry targetEntry := by
   cases checked : privateGuardedFunctionPair source (target) "private_checked" parameters .int with
   | none => simp [admitted, checked] at accepted
-  | some certificate => exact certificate.checked values typed
+  | some certificate => exact certificate.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 #print axioms private_checked_all_inputs
 

@@ -231,15 +231,44 @@ fn narrow_locals_casts_and_operands_are_in_profile() {
 }
 
 #[test]
-fn a_narrow_parameter_or_result_has_its_own_rule() {
+fn a_narrow_parameter_is_in_the_profile() {
     for source in [
         "int f(char c) { return c; }",
+        "int f(signed char c) { return c; }",
+        "int f(unsigned char c) { return c; }",
+        "int f(short c) { return c; }",
         "int f(unsigned short c) { return c; }",
         "int f(_Bool c) { return c; }",
-        "signed char f(int x) { return x; }",
+        "signed char f(short x) { return x; }",
         "int g(short x) { return x; } int f(int x) { return g(x); }",
     ] {
-        refused(source, CoreRefusal::NarrowSignature);
+        let arena = Arena::default();
+        let unit = parse(source, &arena);
+        let report = inspect_core(
+            &unit,
+            &TargetDataLayout::aarch64_unknown_linux_gnu(),
+            &["f"],
+        );
+        assert!(report.is_ok(), "{source}: {report:?}");
+    }
+}
+
+#[test]
+fn a_narrow_result_is_in_the_profile() {
+    for source in [
+        "signed char f(int x) { return x; }",
+        "_Bool f(long x) { return x; }",
+        "unsigned short f(int x) { return x; }",
+        "static char g(int x) { return x; } int f(int x) { return g(x); }",
+    ] {
+        let arena = Arena::default();
+        let unit = parse(source, &arena);
+        let report = inspect_core(
+            &unit,
+            &TargetDataLayout::aarch64_unknown_linux_gnu(),
+            &["f"],
+        );
+        assert!(report.is_ok(), "{source}: {report:?}");
     }
 }
 

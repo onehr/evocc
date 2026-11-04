@@ -13,16 +13,16 @@ Lake ([Installation](install.md#build-from-source)).
 You also need a function in the checked subset. Its name is `core-v1`. In short, it covers
 integer functions:
 
-- the types `int`, `long` and `long long`, signed and unsigned, and for a local, a cast or an
-  operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`;
+- the types `int`, `long` and `long long`, signed and unsigned, and for a parameter, a result, a
+  local, a cast or an operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and
+  `unsigned short`;
 - arithmetic, bitwise, comparison, conditional and logical operators, and casts between these
   types;
 - local variables, `if`, `while`, `do`, `for`, `switch`, `break`, `continue` and `return`;
 - direct calls to other functions in the subset, with no recursion.
 
 Pointers, arrays, structures, global variables, floating point, `goto` and calls to
-outside functions are not in the subset. A parameter or a result of a type below `int` is not in it
-either. The
+outside functions are not in the subset. The
 [verification contract, section 2](https://github.com/onehr/evocc/blob/main/spec/verification.md#2-the-checked-subset-core-v1)
 gives the full list.
 
@@ -327,6 +327,62 @@ $ cat proof-wrap/inputs/proposal-wrap.json
 
 The row of the loop head gives the variable `c` the type `uchar`.
 
+## Check a narrow result
+
+A function may return a type below `int`. AAPCS64 leaves the bits above the width of the result open,
+so the checker compares the low bits of `w0` with the result. A caller compiled by GCC 14 reads bit 0
+of a `_Bool` in a condition and the whole byte in arithmetic. The checker therefore compares the whole
+byte of a `_Bool`, which must be 0 or 1. Make a file `odd.c`:
+
+```c
+_Bool odd(int n) {
+    _Bool b = 0;
+    for (int i = 0; i < n; i++)
+        b = !b;
+    return b;
+}
+```
+
+```console
+$ evo prove odd.c -o odd.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-15254-1793708108949718000/checked/record.json
+$ grep -B2 -A2 ret odd.s
+    mov w0, w1
+    ldp x29, x30, [sp], #16
+    ret
+.Lodd_block5:
+    brk #3004
+```
+
+Every path sets `w1` with `cset`, so `w0` holds 0 or 1. A checked function that calls `odd` must
+extend the result before it reads more than the low bits.
+
+## Check a narrow parameter
+
+A function may take a type below `int`. AAPCS64 leaves the bits above the width of the argument
+open, so the checker proves the function for every value of these bits. A function that reads them
+without an extension is refused. A checked caller passes a narrow argument as its register holds it.
+Make a file `widen.c`:
+
+```c
+int widen(signed char c, unsigned char k) {
+    return c * k;
+}
+```
+
+```console
+$ evo prove widen.c -o widen.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-17259-1793767454934104000/checked/record.json
+$ grep -A6 '^.Lwiden_block0:' widen.s
+.Lwiden_block0:
+    sxtb w0, w0
+    uxtb w1, w1
+    smull x2, w0, w1
+    sbfx x3, x2, #0, #32
+    cmp x2, x3
+    b.ne .Lwiden_block1
+```
+
 ## See a refusal
 
 A refusal is a normal result. It means that a check did not succeed, so EvoCC publishes nothing.
@@ -476,6 +532,10 @@ AArch64 calling convention:
   the same diagnostic, such as `E3004`;
 - if the assembly runs forever, the source runs forever too;
 - the assembly never reaches a state where it cannot continue.
+
+A function that returns a value also leaves the caller's state as it found it: the stack pointer, the
+frame pointer `x29`, the link register `x30`, the registers `x19` to `x28` and the stack memory
+above the entry stack pointer have their entry values.
 
 The Lean kernel checks the theorem once, for all inputs. Each compilation then runs only the
 compiled checker. The theorem uses no axiom beyond the three standard axioms of Lean.

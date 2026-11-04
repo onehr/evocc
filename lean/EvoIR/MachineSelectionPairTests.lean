@@ -37,6 +37,6 @@ theorem admitted_sum_all_inputs (values : List Source.Value)
   have accepted : (straightLinePair source (machine .add) "sum" parameters .uint).isSome = true := by decide
   cases result : straightLinePair source (machine .add) "sum" parameters .uint with
   | none => simp [result] at accepted
-  | some proof => exact proof.checked values typed
+  | some proof => exact proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 end EvoIR.Core.Symbolic.MachineSelection

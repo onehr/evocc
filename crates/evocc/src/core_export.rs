@@ -222,7 +222,8 @@ impl<'u, 'a> Exporter<'u, 'a> {
     }
 
     /// The name of the type of `expression`. A type below `int` takes its name from the tree: the
-    /// operator results are never narrow, and the other forms say their type.
+    /// operator results are never narrow, and the other forms say their type or, for a call, the
+    /// type of the callee.
     fn type_name(&self, expression: &CHirExpr<'_>) -> Result<&'static str> {
         let span = expression.span();
         let integer = evocc_chir::constant::integer_expression_type(
@@ -239,6 +240,17 @@ impl<'u, 'a> Exporter<'u, 'a> {
             CHirExpr::Cast(ty, ..) => *ty,
             CHirExpr::Assign { place, .. } | CHirExpr::Update { place, .. } => place.ty(),
             CHirExpr::Comma(_, right, _) => return self.type_name(right),
+            // A call has the result type of its callee.
+            CHirExpr::Call(callee, ..) => {
+                let CHirExpr::Ident { symbol, .. } = callee else {
+                    return Err(refusal(CoreRefusal::ExternalCall, span));
+                };
+                let function = self.definition(*symbol)?;
+                match self.unit.types().get(function.ty).map(|t| &t.kind) {
+                    Some(TypeKind::Function { return_type, .. }) => *return_type,
+                    _ => return Err(refusal(CoreRefusal::Signature, span)),
+                }
+            }
             _ => return Err(refusal(CoreRefusal::Type, span)),
         };
         let name = qualified_name(self.unit, ty).ok_or(refusal(CoreRefusal::Type, span))?;

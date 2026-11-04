@@ -13,9 +13,9 @@ def scalarTable (sf : IR.Function) (tf : EvoIR.Machine.Function)
     Option (List (ScalarCutpoint sf tf)) :=
   proposal.mapM fun (label, id) => scalarCutpoint sf tf label id known
 
-/-- One attempt. With `hinted` the parameters take the bounds of the width facts of the MIR;
-an attempt that would give every parameter its own width is refused, because the attempt
-without hints has already run. -/
+/-- One attempt. With `hinted` the parameters take the bounds of the width facts of the MIR. The
+entry takes `entryBounds` in both. An attempt whose bounds are the bounds of the attempt without
+hints is refused, because that attempt has already run. -/
 def scalarFunctionPairWith (source : IR.Program) (target : EvoIR.Machine.Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType)
     (proposal : List (String × Nat)) (hinted : Bool) :
@@ -30,7 +30,9 @@ def scalarFunctionPairWith (source : IR.Program) (target : EvoIR.Machine.Program
     | some f => some ⟨f, found⟩
   let table ← scalarTable sf.val tf.val proposal
     (if hinted then some (EvoIR.Machine.WidthFacts.knownBits tf.val) else none)
-  if hinted && table.all (fun point => point.bounds == point.widths) then none
+  if hinted then
+    let base ← scalarTable sf.val tf.val proposal
+    if table.map (·.bounds) == base.map (·.bounds) then none
   let body ← scalarCFG source target sf.val tf.val type table
   let first : {point // table.find? (fun point =>
       decide (sf.val.blocks.head? = some point.sourceBlock) && point.targetBlock.id == 0) = some point} ←
@@ -38,62 +40,48 @@ def scalarFunctionPairWith (source : IR.Program) (target : EvoIR.Machine.Program
         decide (sf.val.blocks.head? = some point.sourceBlock) && point.targetBlock.id == 0) with
     | none => none
     | some point => some ⟨point, found⟩
-  let args := (parameterWords parameters).map CWord.word
-  if signature : sf.val.parameters = args.map (fun word => .bits word.1) then
+  if signature : sf.val.parameters = (parameterWidths parameters).map IR.Ty.bits then
     if blockTypes : first.val.sourceBlock.parameters.map IR.Binding.type = sf.val.parameters then
-      if widths : first.val.widths = args.map Sigma.fst then
-       if exactBounds : first.val.bounds = first.val.widths then
+      if widths : first.val.widths = parameterWidths parameters then
+       if rawEntry : first.val.bounds = entryBounds first.val.widths then
         return ⟨by
-          intro values typed
-          let σ := inputSubst values
-          let next := rebaseWords σ args
+          intro values args typed related
+          have valuesWidths : values.map (fun value => value.type.width) = first.val.widths := by
+            rw [widths]
+            exact values_widths typed
           have entryShape : sf.val.blocks.head? = some first.val.sourceBlock ∧ first.val.targetBlock.id = 0 := by
             simpa only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] using List.find?_some first.property
-          have bounded : ∀ word ∈ args, word.1 ≤ 64 := by
-            intro word member
-            apply first.val.bounded word.1
-            rw [widths]
-            exact List.mem_map.mpr ⟨word, member, rfl⟩
-          have allInputs := parameter_words_cover parameters values typed
-          have sourceInputs : args.map (Word.denote σ) = values.map sourceValueIR := by
-            rw [← allInputs]
-            simp only [args, List.map_map, Function.comp_def]
-            rfl
-          have targetInputs : machineInputs σ args = values.map EvoIR.Machine.sourceArgument := by
-            rw [← allInputs]
-            simp only [args, machineInputs, List.map_map, Function.comp_def]
-            rfl
-          have sourceBind := first.val.sourceBinding next
-          rw [exactBounds, cutpoint_value_words_exact, widths, cutpoint_words_rebase σ args bounded,
-            sourceInputs] at sourceBind
-          have targetBind := first.val.targetBinding next
-          rw [exactBounds, cutpoint_register_words_exact, widths,
-            cutpoint_machine_rebase σ args bounded, targetInputs] at targetBind
+          have sourceBind := first.val.sourceBinding (rawSubst args)
+          rw [rawEntry, entry_value_words values args related _ valuesWidths] at sourceBind
+          have targetBind := first.val.targetBinding (rawSubst args)
+          rw [rawEntry, entry_register_words values args related _ valuesWidths] at targetBind
           have sourceTypes : (values.map sourceValueIR).map IR.Value.type = sf.val.parameters := by
-            rw [← sourceInputs, List.map_map, signature]
+            rw [signature, ← values_widths typed]
+            simp only [List.map_map, Function.comp_def]
             rfl
           have sourceEntered : IR.enter sf.val (values.map sourceValueIR) 1 =
               .ok ⟨sf.val.name, first.val.sourceBlock.name, 0,
-                first.val.scope.denote next (fun _ => .world), 1⟩ := by
+                first.val.scope.denote (rawSubst args) (fun _ => .world), 1⟩ := by
             simp [IR.enter, sourceTypes, entryShape.1, blockTypes, sourceBind,
               bind, Except.bind, pure, Except.pure]
           have targetFound : tf.val.blocks.find? (·.id == 0) = some first.val.targetBlock := by
             simpa only [entryShape.2] using first.val.targetFound
-          have targetEntered : EvoIR.Machine.enter tf.val (values.map EvoIR.Machine.sourceArgument) 1 =
-              .ok ⟨tf.val.name, first.val.targetBlock.id, 0, bankDenote next first.val.bank,
-                1, values.map EvoIR.Machine.sourceArgument⟩ := by
+          have targetEntered : EvoIR.Machine.enter tf.val args 1 =
+              .ok ⟨tf.val.name, first.val.targetBlock.id, 0, bankDenote (rawSubst args) first.val.bank,
+                1, args⟩ := by
             simp [EvoIR.Machine.enter, targetFound, targetBind, bind, Except.bind, pure, Except.pure]
-          let s := sourceState next (fun _ => .world) sf.val first.val.sourceBlock 0 first.val.scope 1 2 []
-          let t := machineState next tf.val first.val.targetBlock 0 first.val.bank 1 2
-            (values.map EvoIR.Machine.sourceArgument) [] ⟨1, []⟩
+          let s := sourceState (rawSubst args) (fun _ => .world) sf.val first.val.sourceBlock 0
+            first.val.scope 1 2 []
+          let t := machineState (rawSubst args) tf.val first.val.targetBlock 0 first.val.bank 1 2
+            args [] ⟨1, []⟩
           refine ⟨s, t, ?_, ?_, ?_⟩
           · simp [IR.initial, sf.property, sourceEntered, s, sourceState,
               bind, Except.bind, pure, Except.pure]
           · simp [EvoIR.Machine.initial, tf.property, targetEntered, t, machineState,
               bind, Except.bind, pure, Except.pure]
           · exact body.checked s t
-              ⟨first.val, List.mem_of_find?_eq_some first.property, next, 1, 2,
-                values.map EvoIR.Machine.sourceArgument, ⟨1, []⟩, rfl, rfl⟩⟩
+              ⟨first.val, List.mem_of_find?_eq_some first.property, rawSubst args, 1, 2,
+                args, ⟨1, []⟩, rfl, rfl⟩⟩
        else none
       else none
     else none

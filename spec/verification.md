@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 2.3.0** | **Pinned ground truth**
+**Revision 3.2.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -22,11 +22,12 @@ driver publishes an output only if the compiled Lean checker accepts each stage 
 check for each selected entry. An accepted result is "checked from typed Core source to final
 assembly text": for the selected entry, every argument list of its parameter types and every ABI
 entry state, the AArch64 semantics of the published text refines the Lean semantics of the exported
-typed Core source (section 5). The kernel checks the theorem once, for all inputs; a run executes
-the compiled checker and sends no proof term to the kernel. Not claimed: that EvoCC compiles each C
-program correctly (the compiler stays untrusted, and the checker can refuse a valid program); the C
-text before the export, GNU C, Linux, the assembler, the linker, the runtime or the hardware;
-ordinary output, which has no proof label; speed or size.
+typed Core source, and each return to the caller restores the stack pointer, `x29`, `x30`, `x19` to
+`x28` and the memory from the entry stack pointer upward (section 5). The kernel checks the theorem
+once, for all inputs; a run executes the compiled checker and sends no proof term to the kernel. Not
+claimed: that EvoCC compiles each C program correctly (the compiler stays untrusted, and the checker
+can refuse a valid program); the C text before the export, GNU C, Linux, the assembler, the linker,
+the runtime or the hardware; ordinary output, which has no proof label; speed or size.
 
 ## 2. The checked subset `core-v1`
 
@@ -59,7 +60,7 @@ The Lean column names `Core.Source`.
 
 | Row | Admitted | Lean |
 |---|---|---|
-| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; for a block-scope object, a cast and an operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`; `const` is kept | `IntType`, `QualifiedType` |
+| Types | `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, with rank and signedness; for a parameter, a block-scope object, a cast, an operand and a result also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`; `const` is kept | `IntType`, `QualifiedType` |
 | Leaves | Integer literal of its exact type, `int` or wider, with width-sized hexadecimal bits; a character constant is an `int` literal; identifier of a parameter or an initialized block-scope object | `Expr.literal`, `Expr.ident` |
 | Unary | `+`, `-`, `~`, `!` | `Expr.unary` |
 | Binary | `+ - * / %`, six comparisons, `&&`, `\|\|`, `& \| ^`, `<<` with an unsigned left operand after the promotion, `>>`, `,` | `Expr.binary` |
@@ -69,7 +70,7 @@ The Lean column names `Core.Source`.
 | Call | Direct call of a prototyped, nonvariadic definition in the selected closure, one argument for each parameter | `Expr.call` |
 | Objects | Block-scope object with no storage class, `auto` or `register`; optional single scalar initializer of the object type | `Object`, `Storage` |
 | Statements | Null, expression, `return` with a value, compound, `if`/`else`, `while`, `do`-`while`, `for` (empty, expression or declaration init), `switch` (below), `break` in a loop or a `switch`, `continue` in a loop | `Stmt`, `Label`, `SwitchLabel` |
-| Functions | One definition with a prototype; integer result and parameters of the type `int` or a wider type; no attribute, asm label or `inline` on any declaration; the body must not fall off its end | `Function`, `Parameter` |
+| Functions | One definition with a prototype; integer result and parameters of an admitted type; no attribute, asm label or `inline` on any declaration; the body must not fall off its end | `Function`, `Parameter` |
 
 The six types below `int` are types of their own in `Core.Source.IntType`: `bool`, `char`, `schar`,
 `uchar`, `short` and `ushort`. Plain `char` is unsigned on `aarch64-unknown-linux-gnu`, with the rank
@@ -99,8 +100,8 @@ missing `break` falls through. `break` leaves the `switch`, and `continue` goes 
 it. The frames of the machine are `switchSelect` and `switchEnd`.
 
 Each other constructor is outside `core-v1`, also when unreachable and also when the ordinary
-compiler supports it: floating point, 128-bit integers, vectors; a parameter or a result of a type
-below `int` (`NarrowSignature`); a signed plain `char`; `sizeof`; a string literal; a pointer, an
+compiler supports it: floating point, 128-bit integers, vectors; a signed plain `char`;
+`sizeof`; a string literal; a pointer, an
 array or an aggregate of a narrow type;
 `volatile`, `_Atomic`, explicit alignment; pointers, arrays, aggregates, address-of, dereference;
 global, `static`, `extern` and thread-local objects; `return` without a value; `goto`, labels other
@@ -177,7 +178,9 @@ A loop under `if (0)` has no block and no row, and the checker refuses it with o
 Each level has a deterministic `step : State → Option State` (`none`: halted) and no fuel. The
 theorem mentions only the first and the last level. The source semantics must match C for `core-v1`
 under the checked UB profile. The AArch64 state has `x0` to `x30` with 32-bit views, `sp`, NZCV and
-byte memory; an access outside `[low, high)` faults; `brk #imm` halts with diagnostic `imm`.
+byte memory; an access outside `[low, high)` faults; `brk #imm` halts with diagnostic `imm`. The
+state has no floating-point register, so no instruction of the subset changes `v8` to `v15`, and the
+contract of section 5.2 does not model them.
 
 ### 3.2 Observation
 
@@ -187,7 +190,21 @@ byte memory; an access outside `[low, high)` faults; `brk #imm` halts with diagn
 `Core.observeSource` gives `.returned v.type v.bits.toNat` for a source halt with value `v`;
 `Core.observeTarget type` gives `.returned type bits.toNat` for an EvoIR halt with `[.bits n bits]`,
 with optional tokens, if `n = type.width`. `Machine.observe`, `Alloc.observe` and `Asm.observe` give
-the low bits of the result type. Other states, malformed halts included, have none.
+`.returned type (bits.setWidth type.resultBits).toNat` for a halt with the register `bits`
+(`Core/Source.lean`):
+
+```lean
+def IntType.resultBits : IntType → Nat
+  | .bool => 8
+  | t => t.width
+```
+
+AAPCS64 leaves the bits above the width of a narrow result open, so the observation of a result of `s` bytes
+is the low `8 * s` bits of `x0`: 8 bits for `char`, `signed char`, `unsigned char` and `_Bool`, 16 bits for
+`short` and `unsigned short`. A caller compiled by GCC 14 reads bit 0 of a `_Bool` in a condition and the
+whole byte in arithmetic, so the byte of a `_Bool` is the observed value. A target with a byte other than 0 or
+1 for a `_Bool` has another observation than the source and is refused. Other states, malformed halts
+included, have none.
 
 ### 3.3 Refinement
 
@@ -325,14 +342,31 @@ plan of `Machine.Transport.proposeProgram`. An accepted result carries its theor
 structure CheckedLowering (source : IR.Program) (ssa target : Program)
     (entry : String) (parameters : List Source.Parameter) (type : Source.IntType) where
   tokens : Bool
-  checked : ∀ values, values.map Source.Value.type = parameters.map (fun p => p.type.type) →
+  checked : ∀ (values : List Source.Value) (args : List Value),
+    values.map Source.Value.type = parameters.map (fun p => p.type.type) →
+    ArgsRelated values args →
     ∃ sourceEntry targetEntry,
       IR.initial source entry (loweringArguments tokens values) = .ok sourceEntry ∧
-      initial target entry (values.map sourceArgument) = .ok targetEntry ∧
+      initial target entry args = .ok targetEntry ∧
       IRToMachineRefines source target type sourceEntry targetEntry
 ```
 
-The hypothesis is a typed value list; `sourceArgument` zero-extends to 64 bits.
+The hypotheses are a typed value list and machine arguments that hold the values by their low bits
+(`MachineEntry.lean`):
+
+```lean
+def ArgRelated (value : Core.Source.Value) (arg : Value) : Prop :=
+  ∃ raw, arg = .int raw ∧ raw.setWidth value.type.width = value.bits ∧
+    (32 ≤ value.type.width → raw = value.bits.setWidth 64)
+
+def ArgsRelated (values : List Core.Source.Value) (args : List Value) : Prop :=
+  values.length = args.length ∧
+  ∀ i (hv : i < values.length) (ha : i < args.length), ArgRelated values[i] args[i]
+```
+
+The bits above the width of a value below 32 bits are arbitrary, as in `AbiSourceEntry`. `sourceArgument`
+zero-extends to 64 bits, and `source_arguments_related` says that the zero extensions hold the values.
+`ScalarSelectionPair.checked` and `TokenSelectionPair.checked` have the same hypotheses.
 `Machine.source_machine_refines` (`MachineCorrespondence.lean`) composes it with the source result.
 
 The selection check compares a source word and a machine word through their canonical forms
@@ -347,7 +381,11 @@ fails, so every pair that the first comparison accepts stays accepted. It accept
 guard of a signed division, a one-bit OR in EvoIR, against the 32-bit OR of two zero-extended `cset`
 results that the backend emits (Section 10). A third pass folds the closed subterms first
 (`Term.foldClosed`), lifts the casts, and lifts each compare as far as it goes (`Term.liftCompares`).
-It runs only after the two earlier passes fail.
+It runs only after the two earlier passes fail. A fourth pass drops a truncation that cuts no bit
+(`dropTrips`, `drop_trips_sound`). `termBits` bounds the significant bits of a term, and `trunc k x`
+is `x` when `x` has at most `k` bits. The compiler keeps `2 & n` in a 32-bit register and EvoIR
+truncates it to the 8 bits of a `char`. The pass also drops the truncation in an unsigned compare of
+a truncation with a constant (`dropCompare`). It runs only after the three earlier passes fail.
 
 The first pass also folds the 32-bit view of a sign extension. `sxtb` and `sxth` extend to 64 bits, and the view cuts
 the result back. So `simplifyCast` turns the truncation of a sign extension into the sign extension to the narrower
@@ -373,9 +411,35 @@ is a guess. The checker tests every edge against it, so a wrong bound gives a re
 bound was chosen.
 
 A function gets the exact relation (`k = w`) first. Only a refusal gets a second attempt with the bounds
-(`scalarFunctionPair`, `tokenFunctionUsing`), so no accepted function changes. The entry of a function keeps `k = w`,
-and the arguments of a call keep the zero extension. The private cutpoints (`MachinePrivate*.lean`) keep the zero
-extension too, so a raw narrow register in a function with private memory is refused.
+(`scalarFunctionPair`, `tokenFunctionUsing`), so no accepted function changes. The entry cutpoint has the bound
+`entryBound w` in both attempts: 64 for `w < 32`, else `w` (`entryBounds`, `MachineSelectionCutpoint.lean`). So the
+register of a parameter below 32 bits is raw at the entry, and the function must extend it before it reads the bits
+above the width. A function with parameters of 32 and 64 bits has the bounds of before.
+
+The entry certificate takes the valuation of the machine arguments (`rawSubst`): input `i` is the integer register
+`i`. `ArgsRelated` gives the IR values and the registers of the entry cutpoint
+(`entry_value_words`, `entry_register_words`). The pairs of the private families and `straightLinePair` keep the zero
+extension, and they refuse an entry with a parameter below 32 bits.
+
+A call follows the compiler: the caller passes a narrow argument as its register holds it, and the callee extends the
+register before it reads it. `tokenCallEntry` reads the registers of the call and checks that each carries the word of
+its argument under the bound of the callee entry (`matchCarries`, `carriesUnder`). The low `w` bits of the register are
+the word, and a parameter of 32 or 64 bits has the zero extension. `token_callee_registers` instantiates the checked
+callee at these registers (`rebaseMachine`). A callee that reads the bits above the width of a narrow parameter without an
+extension is no checked function, because its entry has the bound 64. A caller whose register has other low bits is
+refused. A `_Bool` parameter is read by bit 0, as `AbiSourceEntry` assumes, so the byte of its register is open. The
+demand substitution of a call (`tokenDemandCallEntry`) keeps the zero extension (`token_callee_arguments`). The private cutpoints
+(`MachinePrivate*.lean`) keep the zero extension too, so a raw narrow register in a function with private memory is
+refused.
+
+The register of a narrow result has the same freedom. `ReturnedRaw type bits raw` (`MachineSelectionReturn.lean`)
+says that `raw` holds the IR value in its low `type.resultBits` bits; for a result of 32 or 64 bits it says that
+`raw` is the zero extension, as before. The return leaves (`scalarReturnUnder`, `tokenReturnOpen`) decide it with
+`returnedRawUnder`: the exact zero extension first, the low bits second. At a call, the register that the callee
+returns is a fresh 64-bit variable. The IR result is its low bits (`resultWord`), and the bank word of the result
+register is the variable (`freshWord`). A caller that reads the bits above the width must extend them first, as
+the compiler does with `sxtb`, `uxtb` or `and w, w, #1`. A caller that does not is refused. The private families
+(`MachinePrivate*.lean`) keep the exact relation and take a result of 32 or 64 bits only.
 
 ### 4.5 Allocation: `allocation`
 
@@ -437,6 +501,10 @@ theorem checkAsm_sound (p : Alloc.Program) (asm : File) (hints : List FrameHint)
 The hypotheses are `abi` (`Asm.Proof.AbiEntry`: an ABI entry state with 64-bit machine arguments),
 `rv` (`Asm.Proof.ResultView`: each returned location is at least as wide as the result type) and
 `safe` (`Asm.Proof.Safe`: each reachable allocated state steps or has an observation).
+`Asm.Proof.checkAsm_abi` (`Asm/Soundness.lean`) has the same hypotheses and concludes
+`Asm.Proof.ReturnsAbi asm t0 E` (5.2). The relation of `checkAsm_sound` carries its facts in the
+outermost frame (`Origin`, `Asm/Relation.lean`): the frame record, the save slots and the memory from
+`E` upward keep the entry values.
 `Asm.Proof.source_asm_refines` (`Asm/Baseline.lean`) composes the stages to the AST. The pipeline
 discharges `safe` by allocation, `rv` by `Pipeline.resultView_of_ok`, and replaces `abi` (5.3).
 
@@ -451,8 +519,8 @@ steps; (4) `Pipeline.pairLinked`: the pair has the symbol, name, parameter types
 the selected entry; (5) `Pipeline.rewriteChain`: `checkRewrite` on each step in order, possibly
 none; (6) `checkLowering` on the EvoIR after the last step; (7) the token check: `lowered.tokens`
 must equal `pair.tokens`, so the lowering starts from the EvoIR arguments of the source result; (8)
-`Pipeline.entryViewsOk`: each entry parameter has 32 or 64 bits, and each 32-bit entry parameter has a
-32-bit register in block 0 of the post-SSA entry; (9) `checkAllocation`; (10) `checkAsm`; (11) `resultViewOk`; (12) `printMatches`.
+`Pipeline.entryViewsOk`: each 32-bit entry parameter has a 32-bit register in block 0 of the post-SSA entry,
+and a parameter below 32 bits needs no register class; (9) `checkAllocation`; (10) `checkAsm`; (11) `resultViewOk`; (12) `printMatches`.
 Each check is a Boolean or option test; no check trusts a producer annotation.
 
 `Pipeline.checkPipelineTexts` (`Pipeline/Text.lean`) reads the texts with `Pipeline.readInput` and
@@ -478,7 +546,8 @@ theorem checkPipeline_sound {input : Input} (accepted : checkPipeline input = tr
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E
 
 theorem checkPipelineTexts_sound {texts : Texts} {report : String}
     (accepted : checkPipelineTexts texts = .accepted report) :
@@ -490,13 +559,34 @@ theorem checkPipelineTexts_sound {texts : Texts} {report : String}
           asmEntry E →
         ∃ sourceEntry, Source.initial input.source f.symbol args = .ok sourceEntry ∧
           Asm.Proof.SourceToAsmRefines input.source input.asm f.returnType.type sourceEntry
-            asmEntry
+            asmEntry ∧
+          Asm.Proof.ReturnsAbi input.asm asmEntry E
 ```
 
 `Asm.Proof.SourceToAsmRefines` (`Asm/Baseline.lean`) is `Refines` from the source to AArch64 with
 `observeSource` and `Asm.observe`. The only hypotheses are the accepted check, typed arguments and
 the ABI entry state. The proof joins `check_source_target_refines`, `Pipeline.rewriteChain_refines`,
-`checked`, `checkAllocation_sound_args` and `checkAsm_sound` with `Refines.trans`.
+`checked`, `checkAllocation_sound_args` and `checkAsm_sound` with `Refines.trans`, and takes
+`ReturnsAbi` from `checkAsm_abi`.
+
+`Asm.Proof.ReturnsAbi` and `Asm.Proof.AbiContract` (`Asm/Relation.lean`) state what a return leaves
+to the caller:
+
+```lean
+def AbiContract (t0 : Asm.State) (E : Nat) (t : Asm.State) : Prop :=
+  t.sp = BitVec.ofNat 64 E ∧ t.regs 29 = t0.regs 29 ∧ t.regs 30 = t0.regs 30 ∧
+  (∀ n, 19 ≤ n → n ≤ 28 → t.regs n = t0.regs n) ∧
+  ∀ a, E ≤ a → a < t0.high → t.memory a = t0.memory a
+
+def ReturnsAbi (asm : File) (t0 : Asm.State) (E : Nat) : Prop :=
+  ∀ t bits, Core.Transition.Reaches (Asm.step asm) t0 t → t.control = .halted (.ok bits) →
+    AbiContract t0 E t
+```
+
+Each state that returns a value to the environment has the entry stack pointer `E`, the entry values
+of `x29`, `x30` and `x19` to `x28`, and the entry bytes at the addresses from `E` to the top of the
+stack region. `ret` leaves `x30` as the epilogue restored it, so the final `x30` is the entry `x30`.
+A trap has no contract. The contract has no clause for `x0` to `x18` or for the stack below `E`.
 
 ### 5.3 The ABI entry assumption
 
@@ -526,9 +616,11 @@ argument `8 + k` is in the low bits of the 8-byte slot at `E + 8 * k`, in the st
 
 The caller must obey AAPCS64 for the low bits of each argument and give sufficient stack.
 `AbiSourceEntry.abiEntry` gives `AbiEntry` for the machine arguments (`Asm.Proof.abiArguments`);
-`Pipeline.entryAgrees_of_ok` uses `entryViewsOk` to match them with the zero-extended source
-arguments. A parameter below 32 bits fails `entryViewsOk`, because the ABI leaves the bits above its
-width open and the compiler does not extend them. By `Pipeline.abiSourceEntry_of_abiEntry`, zero-extended `AbiEntry` implies it.
+`Pipeline.entryAgrees_of_ok` uses `entryViewsOk` to match them with the arguments of the post-SSA entry
+(`Pipeline.entryArguments`): the register as it is for a parameter below 32 bits, because the ABI leaves the bits
+above its width open, and the zero-extended source argument otherwise. `Pipeline.entryArguments_related` shows
+`ArgsRelated` for them, which is the hypothesis of `CheckedLowering.checked`. By `Pipeline.abiSourceEntry_of_abiEntry`,
+zero-extended `AbiEntry` implies `AbiSourceEntry`.
 
 ### 5.4 Axioms and how to verify
 
@@ -544,6 +636,15 @@ build` on the pinned toolchain, the self-test, the differential vectors and `too
 which fails on any `sorryAx`, classifies each audited theorem as `kernel-only` or `native-backed`,
 and writes `tests/contracts/lean-p0-receipt.json` with the Lean commit, the toolchain, the registry
 digests and the revision line and SHA-256 of `spec/evoir.md`.
+The receipt also records the text of each trusted definition with a digest, and the statement of each
+main theorem. The definitions include the AArch64 semantics (`Asm`: syntax, state, `step`, `execute`,
+the memory access and `observe`), `IntType.width` and `IntType.resultBits`, the signature rule `IR.tokenized`, the
+entry check `Pipeline.entryViewsOk`, `Machine.ArgRelated` and `Machine.ArgsRelated`, the printer, the allocated program syntax and the stack bound that
+`AbiSourceEntry` names, `AbiSourceEntry`, `SourceToAsmRefines`, `AbiContract`, `ReturnsAbi`,
+`Pipeline.checkPipeline` and `Pipeline.refusal`. The statements include `Pipeline.checkPipeline_sound`,
+`Asm.Proof.source_asm_refines` and `Core.Symbolic.check_source_target_refines`. The digest of an
+inductive type or a structure covers its constructors, with the names and types of the fields. A change
+of one of them changes the receipt.
 `python3 tools/render-status.py --check` fails when that revision or SHA-256 differs from the
 `spec/evoir.md` pin in `spec/pins.json`, so a receipt for another text of `spec/evoir.md` is stale
 until `tools/gate-lean.sh` rewrites it.
@@ -568,12 +669,9 @@ The driver writes these files to `NEW_DIR/inputs/`; `ENTRY` is an entry, `NNN` a
 The SSA and post-SSA programs must come from the ordinary backend
 (`evocc_mir::asm_ast::lower_module_for_proof`, checked UB profile, then
 `evocc_mir::regalloc::checked_out_of_ssa`, which validates its SSA input and runs the E4021
-transport check on the result). The proof path keeps the sign extension of a block parameter, which
-the ordinary backend replaces with a move when the bit-width analysis shows that the parameter is
-small (`CodegenOptions::exact_joins`, set by `--proof-required` and by
-`evocc_mir::asm_ast::proof_options`). The checker has no range fact for a block parameter.
-The SSA, the assembly AST and the published text all come from this lowering, so the text of such a
-program differs from the ordinary output in that instruction.
+transport check on the result). The SSA, the assembly AST and the published text all come from this
+lowering (`evocc_mir::asm_ast::proof_options`). The proof path adds no backend option, so the published
+text of an accepted program is its ordinary text.
 Snapshots, hints and proposals are untrusted. The readers are trusted (section 8): they decode,
 refuse unknown forms, and do not repair. They do not refuse every noncanonical spelling. The JSON
 readers parse with Lean's `Json.parse`, which skips spaces, tabs, carriage returns and line feeds
@@ -686,6 +784,7 @@ The record field `trusted` lists parts 1 to 7. Tests check the parts but do not 
 4. **The printer `Asm.File.print`**: it fixes the text meaning. Tested by `Asm/PrintTests.lean`.
 5. **The Lean semantics of typed Core C and of the AArch64 subset**: the meaning at both ends.
    Tested by agreement with the Rust interpreters and by the native run of `tools/proof-native/`.
+   The receipt pins the AArch64 definitions and the contract `Asm.Proof.AbiContract` (5.4).
 6. **The ABI entry assumption `Asm.Proof.AbiSourceEntry`**: tested by the upper-bits probe.
 7. **The assembler, the linker, the runtime libraries and the hardware**: outside the theorem.
    Tested by the native run with GNU as and ld, and with clang and ld.lld.
@@ -737,14 +836,14 @@ the comparisons, gives no known bit, because its proof uses `bv_decide`. These p
   `Core/WellFormedTests.lean`, `MachineLoweringTests.lean`, `MachineSelectionDivisionTests.lean`
   (the D06 guard pair, the cast-lifting laws and the changed operators that stay refused),
   `MachineSelectionNarrowTests.lean` (the sign-extension and compare rules of Section 4.4 and the forms that
-  stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation on hand-made EvoIR and MIR, run by
-  `evoir-sem --selftest`, with the refused changes),
+  stay refused), `MachineSelectionNarrowCFGTests.lean` (the bounded relation, the narrow results, the narrow parameters and the narrow arguments of a call on hand-made
+  EvoIR and MIR, run by `evoir-sem --selftest`, with the refused changes),
   `Core/NarrowTests.lean` (the rules of C11 for the narrow types of Section 2.2, run by `evoir-sem --selftest`:
   runs of the source, validator cases, reader cases, pairs of source and EvoIR that the checker accepts, and the
   mutated targets that it refuses),
   `Alloc/AcceptanceTests.lean` (with the D06 dead-parameter entry, its refinement theorem and three
   refused changes, and the rename before a class change), `Asm/CheckTests.lean` (with the count
-  view), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
+  view and the observation of a narrow result), `Asm/PrintTests.lean`, `Core/CutpointTests.lean` (with the unset parameters and the heads
   with two rows) and `Core/CallShortRightTests.lean` (the path controls).
 - `crates/evocc/tests/proof_required.rs` also checks the unchanged D06 program of
   `tests/fixtures/d06-guarded-division/` to final assembly text, and its seven changed inputs exit 3.
@@ -757,6 +856,26 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 3.2.0 admits a parameter of the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`
+(Sections 2.2, 4.4 and 5.3). The entry cutpoint has the bound 64 for such a parameter, a call passes the register of the caller
+(`token_callee_registers`), and `entryViewsOk` needs no register class for it. `ScalarSelectionPair.checked`,
+`TokenSelectionPair.checked` and `CheckedLowering.checked` take machine arguments with `ArgsRelated`. `IR.tokenized` takes a
+parameter of 1, 8 or 16 bits, and the Lean receipt pins `entryViewsOk`, `ArgRelated` and `ArgsRelated`. The statements of
+`checkPipeline_sound` and `source_asm_refines` and the record do not change.
+
+Revision 3.1.0 admits a result of the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`
+(Sections 2.2, 3.2 and 4.4). `Machine.observe`, `Alloc.observe` and `Asm.observe` give the low bits of the result register, and
+`IR.checkProgram` takes a result of 1, 8 or 16 bits. The call frontier of `source-to-evoir` (`Core/TargetCallSpan.lean`) types such a result as `bool`, `uchar` or `ushort`. A parameter below 32 bits stays outside (Section 5.3). The statements of the
+theorems and the record do not change.
+
+Revision 3.0.0 adds the ABI contract of a returning function to the conclusion of `checkPipeline_sound`
+and `checkPipelineTexts_sound` (Section 5.2), `checkAsm_abi` (Section 4.6) and the pins of the Lean
+receipt (Section 5.4). The record does not change.
+
+Revision 2.3.1 adds the fourth pass of the selection check (Section 4.4) and removes the option
+`CodegenOptions::exact_joins`: the proof path no longer keeps the sign extension of a block parameter (Section 6).
+The statements of the theorems and the record do not change.
 
 Revision 2.3.0 adds the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short` for objects, casts
 and operands (Section 2.2), the passes of `Term.normalizeCasts` (Section 4.2) and the bit test of a branch (Section 4.4).

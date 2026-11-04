@@ -165,6 +165,9 @@ def targetInstructionSpan {Γ : Var → Nat} (p : IR.Program) (f : IR.Function) 
               let calleeType ← match callee.val.returns with
                 | [.bits 32, .memory, .world] => some Source.IntType.uint
                 | [.bits 64, .memory, .world] => some Source.IntType.ulong
+                | [.bits 16, .memory, .world] => some Source.IntType.ushort
+                | [.bits 8, .memory, .world] => some Source.IntType.uchar
+                | [.bits 1, .memory, .world] => some Source.IntType.bool
                 | _ => none
               if results : inst.results.map IR.Binding.type = callee.val.returns then
                 let body ← callTargetFunction p fuel callee.val calleeType args.val

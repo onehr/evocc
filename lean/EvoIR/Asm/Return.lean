@@ -152,8 +152,7 @@ open Core.Transition (Reaches Predecessor Path)
 
 theorem observe_returned (type : Core.Source.IntType) (s : Alloc.State) (values : List Machine.Value)
     (hc : s.control = .halted (.ok values)) (o : Core.Observation) (h : Alloc.observe type s = some o) :
-    ∃ bits, values = [.int bits] ∧ (type.width = 32 ∨ type.width = 64) ∧
-      o = .returned type (bits.setWidth type.width).toNat := by
+    ∃ bits, values = [.int bits] ∧ o = .returned type (bits.setWidth type.resultBits).toNat := by
   cases values with
   | nil => simp [Alloc.observe, hc] at h
   | cons v rest =>
@@ -165,13 +164,14 @@ theorem observe_returned (type : Core.Source.IntType) (s : Alloc.State) (values 
       | pointer _ _ => simp [Alloc.observe, hc] at h
       | int bits =>
         simp only [Alloc.observe, hc] at h
-        by_cases hw : (type.width == 32 || type.width == 64) = true
-        · rw [if_pos hw] at h
-          cases h
-          refine ⟨bits, rfl, ?_, rfl⟩
-          simp only [Bool.or_eq_true, beq_iff_eq] at hw
-          exact hw
-        · rw [if_neg hw] at h; cases h
+        cases h
+        exact ⟨bits, rfl, rfl⟩
+
+/-- A view of 32 or 64 bits holds the bits that a caller reads of a result. -/
+theorem result_bits_le_view {type : Core.Source.IntType} {w : Machine.Width}
+    (view : type.width ≤ w.bits) : type.resultBits ≤ w.bits := by
+  cases type <;> cases w <;> simp_all [Core.Source.IntType.resultBits, Core.Source.IntType.width,
+    Machine.Width.bits]
 
 theorem mapM_single {α β : Type} (f : α → Except Core.Source.Fault β) (xs : List α) (y : β)
     (h : xs.mapM f = .ok [y]) : ∃ x, xs = [x] ∧ f x = .ok y := by
@@ -294,12 +294,13 @@ theorem outermost_pop (a a' : Activation) (frame : ReturnFrame) (rest : List Ret
     rfl
 
 /-- The chunk of a return. -/
-theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
+theorem advance_ret {ctx : Ctx} {entry : String} {t0 : Asm.State} {E : Nat}
+    (checked : checkAsm ctx.p ctx.asm ctx.hints = true)
     {type : Core.Source.IntType} {s0 : Alloc.State} (safe : Safe ctx.p type s0)
     (rv : ResultView ctx.p entry type)
     {s : Alloc.State} {t : Asm.State} (reach : Reaches (Alloc.step ctx.p) s0 s)
-    (c : Cursor ctx entry s t) (hpc : c.a.pc = c.b.insts.length) (locs : List Loc)
-    (hterm : c.b.term = .ret locs) : Advance ctx entry type s0 s t := by
+    (c : Cursor ctx entry t0 E s t) (hpc : c.a.pc = c.b.insts.length) (locs : List Loc)
+    (hterm : c.b.term = .ret locs) : Advance ctx entry t0 E type s0 s t := by
   obtain ⟨a, cur, frs, pos, f, g, b, hs, ht, outer, ok, name, block, pc, at_, hl, need, chain⟩ := c
   simp only at hpc hterm
   have hf : ctx.p.functions.find? (·.name == a.function) = some f := by
@@ -331,6 +332,8 @@ theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
   simp only [execute, pure, Except.pure] at hret
   have r30 : t1.regs 30 = load64 t.memory (cur.fp + 8) := by
     rw [hregs1, update_same]; rfl
+  have r29 : t1.regs 29 = load64 t.memory cur.fp := by
+    rw [hregs1, update_other _ _ _ _ (by decide), update_same]; rfl
   have r0 : t1.regs 0 = t.regs 0 := by
     rw [hregs1, update_other _ _ _ _ (by decide), update_other _ _ _ _ (by decide),
       restored_low _ ok.layout _ _ _ _ rfl]
@@ -357,6 +360,7 @@ theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
     | cons _ _ => rw [hstack] at chain; cases chain
     | nil =>
     rw [hstack] at chain
+    obtain ⟨_, returnOut, hent, keep, rec29, rec30, restores⟩ := chain
     have hexec := execute_ret_top ctx.p s a f b locs hf block hpc hterm habi values hvals hstack
     let sf : Alloc.State := { s with
       control := .halted (.ok values)
@@ -367,7 +371,7 @@ theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
       rcases safe sf reachF with ⟨_, h⟩ | h
       · simp [Alloc.step, sf] at h
       · exact h
-    obtain ⟨bits, rfl, hw, rfl⟩ := observe_returned type sf _ rfl _ ho
+    obtain ⟨bits, rfl, rfl⟩ := observe_returned type sf _ rfl _ ho
     obtain ⟨l, rfl, hl0⟩ := mapM_single _ locs _ hvals
     obtain ⟨n, w, rfl, hn⟩ := abiRegisters_first [l] habi l (List.mem_singleton_self l)
     have n0 : n = 0 := by
@@ -383,11 +387,23 @@ theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
         (List.mem_of_find?_eq_some block) _ hterm (Loc.gpr 0 w) (List.mem_singleton_self _)
     let tf : Asm.State := {t1 with control := .halted (.ok (t1.regs 0))}
     have hstep2 : Asm.step ctx.asm t1 = some tf := by
-      rw [hret, outside_returnControl ctx.asm t1 (by rw [r30]; exact chain.2)]
+      rw [hret, outside_returnControl ctx.asm t1 (by rw [r30]; exact returnOut)]
     refine .inl ⟨sf, tf, _, .next hstep (.refl _), (pathAppend path1 (.next hstep2 (.refl _))).reaches,
-      by simp [Alloc.step, sf], halted_stuck ctx.asm tf _ rfl, ho, ?_⟩
-    simp only [Asm.observe, tf, r0]
-    rcases hw with hw | hw <;> simp [hw, setWidth_normalizeAt_le w _ _ hW] at hW ⊢
+      by simp [Alloc.step, sf], halted_stuck ctx.asm tf _ rfl, ho, ?_, ?_⟩
+    · simp only [Asm.observe, tf, r0]
+      simp [setWidth_normalizeAt_le w _ _ (result_bits_le_view hW)]
+    · -- The ABI contract: the epilogue restores what the prologue saved, and no
+      -- instruction of the run has written from the entry stack pointer upward.
+      intro _ _
+      have hE : cur.sp + cur.hint.size + 16 = E := by unfold Frame.entry at hent; omega
+      refine ⟨?_, ?_, ?_, fun n n19 n28 => ?_, fun a ha _ => ?_⟩
+      · simp only [tf]; rw [hsp1, hE]
+      · simp only [tf]; rw [r29]; exact rec29
+      · simp only [tf]; rw [r30]; exact rec30
+      · simp only [tf]
+        rw [rcs n (by simp only [isCalleeSaved, Bool.and_eq_true, decide_eq_true_eq]; omega)]
+        exact restores n (by simp only [isCalleeSaved, Bool.and_eq_true, decide_eq_true_eq]; omega)
+      · simp only [tf]; rw [hmem1]; exact keep a ha
   | cons frame rest =>
     cases frs with
     | nil => rw [hstack] at chain; cases chain
@@ -440,10 +456,10 @@ theorem advance_ret {ctx : Ctx} {entry : String} (checked : checkAsm ctx.p ctx.a
       · simp only [t2]; rw [hhigh1]; exact high
       · simp only [t2]; rw [hhigh1]; exact topFr
       · simp only [t2]; rw [hlow1, hspFr]; unfold Frame.entry; omega
-    have chain' : Chain ctx t2.low t2.high t2.memory fr t2.regs rest frs' := by
+    have chain' : Chain ctx t0 E t2.low t2.high t2.memory fr t2.regs rest frs' := by
       simp only [t2]
       rw [hlow1, hhigh1, hmem1]
-      exact chain_congr ctx t.low t.high rest frs' fr t.memory t.memory _ _ (fun _ _ => rfl)
+      exact chain_congr ctx t0 E t.low t.high rest frs' fr t.memory t.memory _ _ (fun _ _ => rfl)
         (fun _ _ _ _ _ => rfl) (fun r hr _ => rcs r hr) tail'
     exact running_intro a' fr frs' pos' f' g'' b' rfl rfl
       (by rw [outermost_pop a a' frame rest rfl, ← hstack]; exact outer) fa' name' block' pc' at'

@@ -114,4 +114,38 @@ theorem source_argument_conforms (value : Core.Source.Value) :
   cases type <;> simp [sourceArgumentClass, sourceArgument, Value.Conforms,
     Core.Source.IntType.width, BitVec.setWidth_setWidth_of_le]
 
+/-- The machine argument `arg` holds the source value `value`: it is an integer register whose
+low bits are the value. A value of 32 or 64 bits has the zero extension. A value below 32 bits
+has any bits above its width, because AAPCS64 leaves them open. -/
+def ArgRelated (value : Core.Source.Value) (arg : Value) : Prop :=
+  ∃ raw, arg = .int raw ∧ raw.setWidth value.type.width = value.bits ∧
+    (32 ≤ value.type.width → raw = value.bits.setWidth 64)
+
+/-- One machine argument for each source value. -/
+def ArgsRelated (values : List Core.Source.Value) (args : List Value) : Prop :=
+  values.length = args.length ∧
+  ∀ i (hv : i < values.length) (ha : i < args.length), ArgRelated values[i] args[i]
+
+theorem sourceArgument_related (value : Core.Source.Value) :
+    ArgRelated value (sourceArgument value) := by
+  rcases value with ⟨type, bits⟩
+  refine ⟨bits.setWidth 64, rfl, ?_, fun _ => rfl⟩
+  cases type <;> simp [Core.Source.IntType.width, BitVec.setWidth_setWidth_of_le]
+
+theorem source_arguments_related (values : List Core.Source.Value) :
+    ArgsRelated values (values.map sourceArgument) :=
+  ⟨by simp, fun i hv ha => by simpa using sourceArgument_related values[i]⟩
+
+/-- Arguments of values of 32 or 64 bits are the zero extensions. -/
+theorem args_related_wide {values : List Core.Source.Value} {args : List Value}
+    (related : ArgsRelated values args) (wide : ∀ value ∈ values, 32 ≤ value.type.width) :
+    args = values.map sourceArgument := by
+  apply List.ext_getElem
+  · simp [related.1.symm]
+  · intro i ha hm
+    have hv : i < values.length := by simpa using hm
+    obtain ⟨raw, found, _, high⟩ := related.2 i hv ha
+    simp only [List.getElem_map, sourceArgument, found]
+    exact congrArg Value.int (high (wide _ (List.getElem_mem hv)))
+
 end EvoIR.Machine
