@@ -611,29 +611,57 @@ fn vector_scalar_conversions_preserve_admitted_unsigned_representations() {
     check("vector-scalar-conversions.c", EXECUTION);
 }
 
+/// An unsigned scalar of the lane width for a signed lane is `E2102` under the
+/// rules of Apple clang (Darwin) and converts under those of GCC 14 (Linux, M6c
+/// item 2e). A wider scalar and a constant that does not fit stay `E2102` on both.
 #[test]
 fn vector_scalar_conversions_keep_narrowing_and_conflicts_refused() {
-    for source in [
+    let sources = [
         "typedef int V __attribute__((vector_size(16))); V f(V v,unsigned x){return v+x;}",
         "typedef unsigned V __attribute__((vector_size(16))); V f(V v,long x){return v+x;}",
         "typedef unsigned char V __attribute__((vector_size(16))); V f(V v){return v+65535;}",
         "typedef unsigned char V __attribute__((vector_size(16))); V f(V v){return v+-129;}",
         "typedef signed char V __attribute__((vector_size(16))); V f(V v){return v+255;}",
-    ] {
-        let arena = evocc_common::Arena::new(4096);
-        let file = evocc_common::FileId::new(0);
-        let mut lexer = evocc_lex::Lexer::new(file, source);
-        let mut tokens = Vec::new();
-        while let Some(token) = lexer.next() {
-            tokens.push(token);
+    ];
+    let targets = [
+        (evocc_types::TargetDataLayout::aarch64_apple_darwin(), None),
+        (
+            evocc_types::TargetDataLayout::aarch64_unknown_linux_gnu(),
+            Some(0),
+        ),
+        (
+            evocc_types::TargetDataLayout::x86_64_unknown_linux_gnu(),
+            Some(0),
+        ),
+        (
+            evocc_types::TargetDataLayout::riscv64_unknown_linux_gnu(),
+            Some(0),
+        ),
+    ];
+    for (layout, admitted) in targets {
+        for (index, source) in sources.iter().enumerate() {
+            let arena = evocc_common::Arena::new(4096);
+            let file = evocc_common::FileId::new(0);
+            let mut lexer = evocc_lex::Lexer::new(file, source);
+            let mut tokens = Vec::new();
+            while let Some(token) = lexer.next() {
+                tokens.push(token);
+            }
+            let mut parser = evocc_parser::Parser::new(tokens, file, source);
+            parser.set_target_layout(layout);
+            let _unit = parser.parse_translation_unit_in(&arena);
+            let expected = if Some(index) == admitted {
+                None
+            } else {
+                Some("E2102")
+            };
+            assert_eq!(
+                parser.diagnostic().map(|d| d.code),
+                expected,
+                "{:?}: {source}",
+                layout.platform()
+            );
         }
-        let mut parser = evocc_parser::Parser::new(tokens, file, source);
-        let _unit = parser.parse_translation_unit_in(&arena);
-        assert_eq!(
-            parser.diagnostic().map(|d| d.code),
-            Some("E2102"),
-            "{source}"
-        );
     }
 }
 
