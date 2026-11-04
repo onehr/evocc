@@ -12,10 +12,18 @@
 #define SUB(op, n) "subl $" #n ", " op
 #define MOVI(dst, imm) "movl " imm ", " dst
 #define STORE(val, ptr) "movl " val ", (" ptr ")"
+#define MOVE(dst, src) "movq " src ", " dst
 #define LOADM(dst, mem) "movl " mem ", " dst
 #define STOREM(val, mem) "movl " val ", " mem
 #define NOP "nop"
 #define SCRATCH "rcx"
+#define SAVED "rbx"
+#define FIXED "rsi"
+#define JNZQ(op, label) "testq " op ", " op "\n\tjnz " label
+#define ADDQ(op, n) "addq $" #n ", " op
+#define FREG "x"
+#define FOP(n) "%" #n
+#define FMOVE(dst, src) "movaps " src ", " dst
 #elif defined(__riscv)
 #define JNZ(op, label) "bnez " op ", " label
 #define JEQ(a, b, label) "beq " a ", " b ", " label
@@ -25,10 +33,18 @@
 #define SUB(op, n) "addiw " op ", " op ", -" #n
 #define MOVI(dst, imm) "li " dst ", " imm
 #define STORE(val, ptr) "sw " val ", 0(" ptr ")"
+#define MOVE(dst, src) "mv " dst ", " src
 #define LOADM(dst, mem) "lw " dst ", " mem
 #define STOREM(val, mem) "sw " val ", " mem
 #define NOP "nop"
 #define SCRATCH "t2"
+#define SAVED "s2"
+#define FIXED "a5"
+#define JNZQ(op, label) "bnez " op ", " label
+#define ADDQ(op, n) "addi " op ", " op ", " #n
+#define FREG "f"
+#define FOP(n) "%" #n
+#define FMOVE(dst, src) "fmv.d " dst ", " src
 #else
 #define JNZ(op, label) "cbnz " op ", " label
 #define JEQ(a, b, label) "cmp " a ", " b "\n\tb.eq " label
@@ -38,10 +54,18 @@
 #define SUB(op, n) "sub " op ", " op ", #" #n
 #define MOVI(dst, imm) "mov " dst ", " imm
 #define STORE(val, ptr) "str " val ", [" ptr "]"
+#define MOVE(dst, src) "mov " dst ", " src
 #define LOADM(dst, mem) "ldr " dst ", " mem
 #define STOREM(val, mem) "str " val ", " mem
 #define NOP "nop"
 #define SCRATCH "x9"
+#define SAVED "x19"
+#define FIXED "x9"
+#define JNZQ(op, label) "cbnz " op ", " label
+#define ADDQ(op, n) "add " op ", " op ", #" #n
+#define FREG "w"
+#define FOP(n) "%d" #n
+#define FMOVE(dst, src) "fmov " dst ", " src
 #endif
 
 /* FORM by_name: a label by name, one input */
@@ -96,7 +120,7 @@ hit: return y + 400;
 /* FORM out_readwrite: a read-write output */
 __attribute__((noinline)) int out_readwrite(int n) {
     int y = n;
-    __asm__ goto(SUB("%0", 5) "\n\t" JNZ("%0", "%l[hit]") : "+r"(y) : : : hit);
+    __asm__ goto(SUB("%0", 5) "\n\t" JNZ("%0", "%l2") : "+r"(y) : : : hit);
     return y + 500;
 hit: return y + 600;
 }
@@ -228,6 +252,84 @@ __attribute__((noinline)) int in_switch(int k, int n) {
     }
 hit: return 2503;
 }
+/* FORM clobber_saved: a callee-saved register is clobbered while values live across the asm */
+__attribute__((noinline)) int clobber_saved(int n) {
+    int a = n + 1, b = n + 2, c = n + 3;
+    __asm__ goto(JNZ("%0", "%l[hit]") : : "r"(n) : SAVED, "memory" : hit);
+    return a * b + c;
+hit: return a + b * c;
+}
+/* FORM fixed_register: an input and an output in the registers that a variable names */
+__attribute__((noinline)) int fixed_register(int n) {
+    register int in __asm__(FIXED) = n;
+    register int out __asm__(FIXED);
+    __asm__ goto(JNZ("%1", "%l[hit]") "\n\t" SET("%0", 6) : "=r"(out) : "r"(in) : : hit);
+    return out + 2800;
+hit: return n + 2900;
+}
+/* FORM dynamic_frame: the asm in a function whose frame grows */
+__attribute__((noinline)) int dynamic_frame(int n) {
+    int *p = __builtin_alloca(sizeof(int) * (n + 4));
+    p[0] = n;
+    p[n + 3] = 7;
+    __asm__ goto(JNZ("%0", "%l[hit]") : : "r"(n) : : hit);
+    return p[0] + p[n + 3] + 3000;
+hit: return p[0] + p[n + 3] + 3100;
+}
+/* FORM address_taken: a label that is the target of the asm and of a computed goto */
+__attribute__((noinline)) int address_taken(int n) {
+    void *where = &&hit;
+    __asm__ goto(JNZ("%0", "%l[hit]") : : "r"(n) : : hit);
+    if (n == 0) goto *where;
+    return 3200;
+hit: return 3201 + (n == 0);
+}
+/* FORM float_output: a double output that crosses the edges */
+__attribute__((noinline)) double float_output(double d, int n) {
+    double y;
+    __asm__ goto(FMOVE(FOP(0), FOP(1)) "\n\t" JNZ("%2", "%l[hit]") : "=&" FREG(y) : FREG(d), "r"(n) : : hit);
+    return y + 0.5;
+hit: return y + 100.25;
+}
+/* FORM many_outputs: six outputs cross the edges and meet a loop */
+__attribute__((noinline)) int many_outputs(int n) {
+    int a, b, c, d, e, f, sum = 0;
+    for (int i = 0; i < 2; i++) {
+        __asm__ goto(SET("%0", 1) "\n\t" SET("%1", 2) "\n\t" SET("%2", 3) "\n\t" SET("%3", 4) "\n\t" SET("%4", 5) "\n\t" SET("%5", 6) "\n\t" JNZ("%6", "%l[hit]")
+                     : "=&r"(a), "=&r"(b), "=&r"(c), "=&r"(d), "=&r"(e), "=&r"(f) : "r"(n + i) : : hit);
+        sum += a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f;
+        continue;
+    hit:
+        sum += 10 * (a + b + c + d + e + f);
+    }
+    return sum + 3300;
+}
+/* FORM nested_exit: the label leaves two loops */
+__attribute__((noinline)) int nested_exit(int n, int m) {
+    int count = 0;
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) {
+            count++;
+            __asm__ goto(JEQ("%0", "%1", "%l[out]") : : "r"(i * n + j), "r"(m) : "cc" : out);
+        }
+    return count + 3400;
+out:
+    return count + 3500;
+}
+/* FORM pointer_output: a pointer output crosses the edge */
+__attribute__((noinline)) int pointer_output(int *p, int *q, int n) {
+    int *r;
+    __asm__ goto(MOVE("%0", "%1") "\n\t" JNZ("%2", "%l[hit]") : "=&r"(r) : "r"(p), "r"(n) : : hit);
+    return *r + 3600;
+hit: return *r + 3700;
+}
+/* FORM long_values: 64-bit operands and outputs */
+__attribute__((noinline)) long long_values(long n) {
+    long y = n;
+    __asm__ goto(JNZQ("%1", "%l[hit]") "\n\t" ADDQ("%0", 3) : "+&r"(y) : "r"(n) : : hit);
+    return y + 3800L;
+hit: return y * 1000000L + 3900L;
+}
 /* FORM static_key: a template that never branches, with the label in a table */
 __attribute__((noinline)) int static_key(int n) {
     __asm__ goto(NOP "\n\t.pushsection goto_keys, \"aw\"\n\t.balign 8\n\t.quad %l[yes]\n\t.popsection" : : : : yes);
@@ -265,6 +367,18 @@ int main(void) {
     printf("qualifiers %d %d %d\n", qualifiers(0), qualifiers(1), qualifiers(2));
     printf("inlined %d %d %d %d\n", inlined(0, 0), inlined(1, 0), inlined(0, 1), inlined(1, 1));
     printf("in_switch %d %d %d %d\n", in_switch(0, 1), in_switch(1, 0), in_switch(1, 1), in_switch(2, 1));
+    printf("clobber_saved %d %d\n", clobber_saved(0), clobber_saved(2));
+    printf("fixed_register %d %d\n", fixed_register(0), fixed_register(5));
+    printf("dynamic_frame %d %d\n", dynamic_frame(0), dynamic_frame(3));
+    printf("address_taken %d %d\n", address_taken(0), address_taken(4));
+    printf("float_output %.2f %.2f\n", float_output(1.5, 0), float_output(2.5, 1));
+    printf("many_outputs %d %d\n", many_outputs(0), many_outputs(5));
+    printf("nested_exit %d %d %d\n", nested_exit(3, 99), nested_exit(3, 4), nested_exit(4, 0));
+    {
+        int u = 11, v = 22;
+        printf("pointer_output %d %d\n", pointer_output(&u, &v, 0), pointer_output(&u, &v, 1));
+    }
+    printf("long_values %ld %ld\n", long_values(0), long_values(2));
     printf("static_key %d %d keys=%ld in_function=%d\n", static_key(0), static_key(1), (long)(__stop_goto_keys - __start_goto_keys),
            __start_goto_keys[0] >= (long)static_key && __start_goto_keys[0] < (long)static_key + 4096);
     return 0;

@@ -1,8 +1,9 @@
 //! `asm goto` on the Linux targets (M6c). AArch64 Linux admitted it before;
-//! x86-64 and RISC-V64 refused it with E4009. The fixture holds 27 forms:
+//! x86-64 and RISC-V64 refused it with E4009. The fixture holds 36 forms:
 //! label operands by name and by number, several labels, input and output
 //! operands, clobbers, a label that is the fallthrough block, labels in loops,
-//! the form inlined, and a template that never branches. Each form runs with
+//! the form inlined, a frame that grows, a label whose address is taken, a
+//! floating output, and a template that never branches. Each form runs with
 //! the arguments that take the fallthrough and every label. GCC 14 is the
 //! oracle: every build prints the same lines at -O0 and -O2.
 
@@ -64,7 +65,9 @@ mod every_form_compiles_on_the_three_linux_targets {
         by_name, by_number, named_input, no_operand, two_labels_names, two_labels_numbers, four_labels,
         out_write_first, out_fall_only, out_readwrite, out_tied, out_two, out_named, mem_operands,
         immediate, clobber_memory, clobber_cc, clobber_register, label_is_fallthrough, loop_back,
-        loop_exit, loop_carried, many_live, qualifiers, inlined, in_switch, static_key,
+        loop_exit, loop_carried, many_live, qualifiers, inlined, in_switch, clobber_saved,
+        fixed_register, dynamic_frame, address_taken, float_output, many_outputs, nested_exit,
+        pointer_output, long_values, static_key,
     );
 }
 
@@ -73,7 +76,7 @@ fn runs(label: &str, target: Target) {
     for outcome in &outcomes {
         assert_eq!(
             outcome.oracle.lines().count(),
-            28,
+            37,
             "{:?}: {}",
             outcome.target,
             outcome.oracle
