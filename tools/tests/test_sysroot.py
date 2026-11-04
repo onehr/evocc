@@ -208,5 +208,25 @@ class Riscv64HeaderExportTests(unittest.TestCase):
         check_files(root, json.loads(RISCV64_CONTRACT.read_text()))
 
 
+class ReleaseArchiveTargetsTests(unittest.TestCase):
+    def test_release_archive_carries_the_headers_of_every_linux_target(self):
+        archive = os.environ.get("EVOCC_RELEASE_ARCHIVE")
+        if not archive:
+            self.skipTest("no release archive was supplied")
+        with tarfile.open(archive) as package:
+            files = {member.name.split("/", 1)[1]: package.extractfile(member).read()
+                     for member in package.getmembers() if member.isfile()}
+        for target in ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", RISCV64):
+            path = ROOT / f"contracts/sysroot-{target}.json"
+            contract = json.loads(path.read_text())
+            for tree, pinned in ((f"sysroot/{target}/", contract["files"]),
+                                 (f"sysroot/licenses/{target}/", contract["licenses"])):
+                with self.subTest(tree=tree):
+                    held = {name.removeprefix(tree): hashlib.sha256(data).hexdigest()
+                            for name, data in files.items() if name.startswith(tree)}
+                    self.assertEqual(held, pinned)
+            self.assertEqual(files[f"sysroot/{target}.json"], path.read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()
