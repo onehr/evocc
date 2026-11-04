@@ -203,7 +203,7 @@
     "tools/ladder/eqsat_steady.py::-::run_plan": 160,
     "tools/ladder/eqsat_steady_audit.py::-::audit_capture": 162,
     "tools/ladder/musl.py::-::main": 218,
-    "tools/ladder/subject.py::-::measure": 209,
+    "tools/ladder/subject.py::-::measure": 199,
     "tools/ladder/tinycc.py::-::main": 153,
     "tools/lean/audit.py::-::main": 262
   },

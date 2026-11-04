@@ -31,8 +31,11 @@ The pieces, in the order a run uses them:
 
 Substitution is by installed object file, exactly as ``tools/k1`` does it: an
 object newer than its source is not rebuilt by make, and the binaries that
-depend on it are relinked. Nothing wraps ``CC``; the reference build stays
-the reference build.
+depend on it are relinked. A libtool archive depends on the ``.lo``
+descriptors, not on the ``.o`` files, so install and restore touch the
+descriptor too. After each relink the lane reads every archive in the tree: a
+member that is the reference object of a substituted unit fails the attempt.
+Nothing wraps ``CC``; the reference build stays the reference build.
 
 The exported headers reach the front end unchanged. Semantic option requests
 reach the driver even when unsupported. Remaining diagnostic/output/assembler
@@ -784,12 +787,26 @@ def snapshot(tree: Path, objects: list[str], pristine: Path) -> None:
         shutil.copyfile(source, destination)
 
 
+def touch_descriptor(tree: Path, unit: str) -> None:
+    """Make make rebuild the libtool archive that holds ``unit``.
+
+    A libtool library depends on its ``.lo`` descriptors and never on the
+    ``.o`` files they name, so a new object alone leaves the old archive.
+    """
+    path = tree / unit
+    folder = path.parent.parent if path.parent.name == ".libs" else path.parent
+    descriptor = folder / (path.stem + ".lo")
+    if descriptor.is_file():
+        os.utime(descriptor, None)
+
+
 def restore(tree: Path, objects: list[str], pristine: Path) -> None:
     for unit in objects:
         source = pristine / unit
         if source.is_file():
             shutil.copyfile(source, tree / unit)
             os.utime(tree / unit, None)
+            touch_descriptor(tree, unit)
 
 
 def install(tree: Path, units: list[str], asm_root: Path) -> None:
@@ -797,6 +814,47 @@ def install(tree: Path, units: list[str], asm_root: Path) -> None:
     for unit in units:
         shutil.copyfile(asm_root / unit, tree / unit)
         os.utime(tree / unit, None)
+        touch_descriptor(tree, unit)
+
+
+def archive_members(data: bytes) -> list[bytes]:
+    """The bodies of the members of a GNU or BSD ``ar`` archive, in order."""
+    members: list[bytes] = []
+    position = 8
+    if not data.startswith(b"!<arch>\n"):
+        return members
+    while position + 60 <= len(data):
+        try:
+            size = int(data[position + 48 : position + 58])
+            # BSD ar writes the name of a long-named member in front of its bytes.
+            name = int(data[position + 3 : position + 16]) if data.startswith(b"#1/", position) else 0
+        except ValueError:
+            break
+        members.append(data[position + 60 : position + 60 + size][name:])
+        position += 60 + size + size % 2
+    return members
+
+
+def stale_members(tree: Path, units: list[str], asm_root: Path, pristine: Path) -> list[str]:
+    """Archive members in ``tree`` that are the reference object of a substituted unit.
+
+    The relink succeeds and the suite passes when an archive keeps its old
+    members, but then the suite judges a build that EvoCC did not touch. A
+    unit whose EvoCC object equals its reference object is not checked: its
+    member cannot be told apart.
+    """
+    reference = {}
+    for unit in units:
+        if (pristine / unit).is_file() and sha256_file(pristine / unit) != sha256_file(asm_root / unit):
+            reference[sha256_file(pristine / unit)] = unit
+    stale = []
+    for archive in sorted(tree.rglob("*.a")):
+        name = archive.relative_to(tree)
+        if archive.is_file() and not {"pristine-objects", "evocc-objects"}.intersection(name.parts):
+            stale += [f"{name}({reference[digest]})"
+                      for digest in map(sha256_bytes, archive_members(archive.read_bytes()))
+                      if digest in reference]
+    return stale
 
 
 MULTIPLE_DEFINITION = re.compile(r"multiple definition of `([^']+)'")
@@ -895,6 +953,7 @@ def trial(
     workspace = subject.workspace or f"/work/{subject.name}/{subject.tree}"
     rebuilt = sorted(set(rebuilt_by_make(tree, subset, asm_root))
                      | set(recompiled(linked["log"], workspace, subset)))
+    stale = stale_members(tree, subset, asm_root, pristine)
     regenerated = []
     if rebuilt and generated_inputs is not None:
         changed = []
@@ -918,10 +977,15 @@ def trial(
                     "signature": _signature(linked["log"])}
         rebuilt = sorted(set(rebuilt_by_make(tree, subset, asm_root))
                          | set(recompiled(linked["log"], workspace, subset)))
+        stale = stale_members(tree, subset, asm_root, pristine)
     if rebuilt:
         return {"units": subset, "passed": False, "stage": "rebuilt",
                 "rebuiltUnits": rebuilt,
                 "signature": "relink replaced subject objects: " + ", ".join(rebuilt)}
+    if stale:
+        return {"units": subset, "passed": False, "stage": "stale-archive",
+                "staleMembers": stale,
+                "signature": ("archives hold reference objects: " + ", ".join(stale))[:400]}
     tested = run_tests(subject, evidence, tag)
     # Some suites copy the tree before running make. Hashes in the original
     # tree cannot detect a reference recompile there; inspect the complete log.
@@ -976,11 +1040,29 @@ def summarise(subject: Subject, rows: list[dict], substituted: list[str], tests:
     refusals = collections.Counter(
         row["code"] for row in rows if row["outcome"] == "refused"
     )
+    stale = len(tests.get("staleMembers", []))
     return (
         f"{subject.name}: {len(substituted) if tests.get('passed') else 0} of "
         f"{len(rows)} units by EvoCC in a passing build; "
-        f"refused by code {dict(refusals.most_common())}"
+        + (f"{stale} archive members hold reference objects; " if stale else "")
+        + f"refused by code {dict(refusals.most_common())}"
     )
+
+
+def receipt_test(subject: Subject, tests: dict, completed: str) -> dict:
+    """The receipt's account of the trial that decided the verdict."""
+    return {
+        "passed": tests["passed"],
+        "status": tests.get("status"),
+        "relinkStatus": tests.get("relinkStatus"),
+        "stage": tests["stage"],
+        "signature": tests["signature"],
+        "regeneratedInputs": tests.get("regeneratedInputs", []),
+        "staleArchiveMembers": len(tests.get("staleMembers", [])),
+        "command": subject.test,
+        "completedTrial": completed,
+        **({"objectFiles": list(subject.test_objects)} if subject.test_objects else {}),
+    }
 
 
 def measure(subject: Subject, args: argparse.Namespace) -> dict:
@@ -1155,17 +1237,7 @@ def measure(subject: Subject, args: argparse.Namespace) -> dict:
         "excludedUnits": excluded,
         "failingUnits": failing,
         "baselineTest": {"passed": baseline["passed"], "status": baseline["status"]},
-        "test": {
-            "passed": final_tests["passed"],
-            "status": final_tests.get("status"),
-            "relinkStatus": final_tests.get("relinkStatus"),
-            "stage": final_tests["stage"],
-            "signature": final_tests["signature"],
-            "regeneratedInputs": final_tests.get("regeneratedInputs", []),
-            "command": subject.test,
-            "completedTrial": f"attempt-{attempt}" if final_tests is verdict else "final",
-            **({"objectFiles": list(subject.test_objects)} if subject.test_objects else {}),
-        },
+        "test": receipt_test(subject, final_tests, f"attempt-{attempt}" if final_tests is verdict else "final"),
         "attempts": attempts,
         "adjustments": {
             "sysroot": adjustments,

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -649,6 +652,190 @@ class InstalledObjectTest(unittest.TestCase):
             self.assertEqual(result['stage'], 'rebuilt')
             self.assertEqual(result['rebuiltUnits'], ['a.o'])
             self.assertEqual((tree / 'a.o').read_bytes(), b'subject')
+
+
+#: ``ar cr x.a a.o some_object_with_a_long_name.o`` as GNU ar 2.44 wrote it in the
+#: sealed container: the long-name table, a member of odd size, a name by reference.
+GNU_ARCHIVE = (
+    b"!<arch>\n//                                              32        `\n"
+    b"some_object_with_a_long_name.o/\n"
+    b"a.o/            0           0     0     644     11        `\nreference-a\n"
+    b"/0              0           0     0     644     25        `\nevocc-a-with-an-odd-size!\n"
+)
+
+
+def ar_member(name: bytes, body: bytes) -> bytes:
+    header = b"%-16s%-12d%-6d%-6d%-8s%-10d`\n" % (name, 0, 0, 0, b"644", len(body))
+    return header + body + b"\n" * (len(body) % 2)
+
+
+class ArchiveMemberTest(unittest.TestCase):
+    def test_members_are_read_as_ar_wrote_them(self) -> None:
+        self.assertTrue(hasattr(ladder, "archive_members"))
+        self.assertEqual(ladder.archive_members(GNU_ARCHIVE)[1:],
+                         [b"reference-a", b"evocc-a-with-an-odd-size!"])
+
+    def test_a_bsd_member_name_is_not_part_of_the_member(self) -> None:
+        self.assertTrue(hasattr(ladder, "archive_members"))
+        data = b"!<arch>\n" + ar_member(b"#1/8", b"a.o\0\0\0\0\0reference-a") + ar_member(b"b.o/", b"b")
+        self.assertEqual(ladder.archive_members(data), [b"reference-a", b"b"])
+
+    def test_what_is_not_a_whole_archive_has_no_members(self) -> None:
+        self.assertTrue(hasattr(ladder, "archive_members"))
+        self.assertEqual(ladder.archive_members(b"not an archive"), [])
+        self.assertEqual(ladder.archive_members(GNU_ARCHIVE[:40]), [])  # the first header is cut
+
+
+#: The rules automake gives a libtool library, cut down: the archive depends on
+#: the ``.lo`` descriptors, and a plain object (``main.o``) is linked directly.
+MAKEFILE = (
+    "all: a.lo b.lo prog\n"
+    "prog: main.o libx.la\n"
+    "\tcat main.o .libs/libx.a > $@\n"
+    "main.o: main.c\n"
+    "\tcp main.c $@\n"
+    "libx.la: {deps}\n"
+    "\tmkdir -p .libs && rm -f .libs/libx.a\n"
+    "\t{python} pack.py .libs/libx.a a.o b.o\n"
+    "\techo old_library=libx.a > $@\n"
+    "a.lo: a.c\n"
+    "\tcp a.c a.o && echo non_pic_object=a.o > $@\n"
+    "b.lo: b.c\n"
+    "\tcp b.c b.o && echo non_pic_object=b.o > $@\n"
+)
+
+#: ``ar`` for any bytes: the host's ar refuses a member that is not an object.
+PACK = (
+    "import sys\n"
+    "out = [b'!<arch>\\n']\n"
+    "for path in sys.argv[2:]:\n"
+    "    data = open(path, 'rb').read()\n"
+    "    out.append(b'%-16s%-12d%-6d%-6d%-8s%-10d`\\n' % (path.encode() + b'/', 0, 0, 0, b'644', len(data)))\n"
+    "    out.append(data + b'\\n' * (len(data) % 2))\n"
+    "open(sys.argv[1], 'wb').write(b''.join(out))\n"
+)
+
+
+class LibtoolArchiveTest(unittest.TestCase):
+    """A libtool archive depends on ``.lo`` descriptors, not on the ``.o`` files."""
+
+    def trials(self, root: Path, deps: str):
+        """Build a tree as the reference build leaves it, then run trials in it."""
+        mount = root / "probe"
+        self.tree = mount / "source"
+        self.tree.mkdir(parents=True)
+        for name in ("a", "b", "main"):
+            (self.tree / f"{name}.c").write_bytes(f"reference-{name}".encode())
+        (self.tree / "pack.py").write_text(PACK)
+        (self.tree / "Makefile").write_text(MAKEFILE.format(deps=deps, python=sys.executable))
+        subprocess.run(["make"], cwd=self.tree, check=True, capture_output=True)
+        self.age()
+        asm, self.pristine, self.evidence = (root / name for name in ("asm", "pristine", "evidence"))
+        for path in (asm, self.pristine, self.evidence):
+            path.mkdir()
+        for name in ("a", "main"):
+            (asm / f"{name}.o").write_bytes(f"evocc-{name}".encode())
+        candidates = ["a.o", "b.o", "main.o"]
+        ladder.snapshot(self.tree, candidates, self.pristine)
+        subject = ladder.Subject(name="probe", rung="test", pin="", url="", sha256="",
+                                 tree="source", build="make", test="true", relink="make")
+
+        def local_container(directory, name, script, timeout=30):
+            return subprocess.run(["bash", "-c", script.replace(f"/work/{name}", str(mount))],
+                                  capture_output=True, text=True, timeout=timeout, check=False)
+
+        def trial(units: list[str]) -> dict:
+            with mock.patch.object(ladder, "BUILD", root), \
+                    mock.patch.object(ladder, "container", side_effect=local_container), \
+                    mock.patch.object(ladder, "run_tests", wraps=ladder.run_tests) as tests:
+                result = ladder.trial(subject, self.tree, candidates, units, asm,
+                                      self.pristine, self.evidence, "probe")
+            self.tests = tests
+            self.age()
+            return result
+
+        return trial
+
+    def age(self) -> None:
+        """Some hosts' make compares whole seconds. In a lane, builds and trials are minutes apart."""
+        old = time.time() - 3600
+        for path in self.tree.rglob("*"):
+            if path.is_file():
+                stamp = old - 100 if path.suffix == ".c" else old
+                os.utime(path, (stamp, stamp))
+
+    def archive(self) -> bytes:
+        return (self.tree / ".libs" / "libx.a").read_bytes()
+
+    def test_the_archive_follows_the_installed_and_the_restored_objects(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            trial = self.trials(Path(directory), "a.lo b.lo")
+            self.assertEqual(trial(["a.o", "main.o"])["stage"], "pass")
+            self.assertNotIn(b"reference-a", self.archive(), "install left the reference member")
+            self.assertIn(b"evocc-a", self.archive())
+            self.assertIn(b"reference-b", self.archive())
+            self.assertIn(b"evocc-main", (self.tree / "prog").read_bytes())
+            self.assertEqual(trial([])["stage"], "pass")
+            self.assertNotIn(b"evocc-a", self.archive(), "restore left the EvoCC member")
+            self.assertIn(b"reference-a", self.archive())
+
+    def test_a_reference_object_left_in_an_archive_fails_the_attempt(self) -> None:
+        self.assertTrue(hasattr(ladder, "stale_members"))
+        with tempfile.TemporaryDirectory() as directory:
+            trial = self.trials(Path(directory), "a.c b.c")  # nothing re-archives
+            result = trial(["a.o", "main.o"])
+            self.assertEqual(result["stage"], "stale-archive")
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["staleMembers"], [".libs/libx.a(a.o)"])
+            self.assertIn(".libs/libx.a(a.o)", result["signature"])
+            self.tests.assert_not_called()
+            self.assertFalse(ladder.is_compiler_failure(result))
+
+    def test_a_position_independent_object_touches_the_descriptor_beside_libs(self) -> None:
+        self.assertTrue(hasattr(ladder, "touch_descriptor"))
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree / "src" / ".libs").mkdir(parents=True)
+            descriptor = tree / "src" / "a.lo"
+            descriptor.write_text("")
+            os.utime(descriptor, (0, 0))
+            ladder.touch_descriptor(tree, "src/.libs/a.o")
+            self.assertGreater(descriptor.stat().st_mtime, 1)
+            ladder.touch_descriptor(tree, "src/b.o")  # no descriptor, nothing to touch
+
+    def test_a_unit_whose_object_did_not_change_cannot_be_stale(self) -> None:
+        self.assertTrue(hasattr(ladder, "stale_members"))
+        with tempfile.TemporaryDirectory() as directory:
+            trial = self.trials(Path(directory), "a.c b.c")
+            shutil.copyfile(self.pristine / "a.o", Path(directory) / "asm" / "a.o")
+            self.assertEqual(trial(["a.o"])["stage"], "pass")
+
+    def test_the_object_stores_are_not_part_of_the_tree_that_is_read(self) -> None:
+        self.assertTrue(hasattr(ladder, "stale_members"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tree" / "evocc-objects").mkdir(parents=True)
+            (root / "pristine").mkdir()
+            (root / "asm").mkdir()
+            for name, body in (("pristine", b"reference"), ("asm", b"evocc")):
+                (root / name / "a.o").write_bytes(body)
+            archive = b"!<arch>\n" + ar_member(b"a.o/", b"reference")
+            (root / "tree" / "lib.a").write_bytes(archive)
+            (root / "tree" / "evocc-objects" / "lib.a").write_bytes(archive)
+            self.assertEqual(ladder.stale_members(root / "tree", ["a.o"], root / "asm", root / "pristine"),
+                             ["lib.a(a.o)"])
+
+    def test_the_receipt_and_the_summary_line_count_the_stale_members(self) -> None:
+        self.assertTrue(hasattr(ladder, "receipt_test"))
+        subject = ladder.Subject(name="probe", rung="test", pin="", url="", sha256="",
+                                 tree="source", build="", test="true", relink="")
+        failed = {"passed": False, "stage": "stale-archive", "signature": "s",
+                  "staleMembers": ["a.a(x.o)", "a.a(y.o)"]}
+        self.assertEqual(ladder.receipt_test(subject, failed, "final")["staleArchiveMembers"], 2)
+        self.assertEqual(ladder.receipt_test(subject, {"passed": True, "stage": "pass", "signature": ""},
+                                            "attempt-1")["staleArchiveMembers"], 0)
+        self.assertIn("2 archive members hold reference objects",
+                      ladder.summarise(subject, [{"outcome": "assembled"}], ["x.o"], failed))
 
 
 if __name__ == "__main__":
