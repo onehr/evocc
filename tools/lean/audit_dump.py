@@ -194,6 +194,12 @@ ENTRY_STATEMENTS = [
     ),
 ]
 
+
+def definition_text(entry):
+    """The text that the receipt digests for one definition of the dump."""
+    return entry["type"] + " := " + entry["body"]
+
+
 DUMP_TEMPLATE = """\
 import Lean
 import EvoIR

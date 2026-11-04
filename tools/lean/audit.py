@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_dump import (  # noqa: E402
-    DUMP_TEMPLATE, ENTRY_STATEMENTS, PIPELINE_DEFINITIONS, PIPELINE_STATEMENTS
+    DUMP_TEMPLATE, ENTRY_STATEMENTS, PIPELINE_DEFINITIONS, PIPELINE_STATEMENTS, definition_text
 )
 from registry_to_lean import (  # noqa: E402
     RegistryError, choose_registries, extract_registry, lean_ident, parse_rule
@@ -1977,12 +1977,11 @@ def main(argv: list[str]) -> int:
     for entry in dump["definitions"]:
         if entry.get("missing"):
             raise AuditFailure(f"the environment has no definition {entry['name']}")
-        text = entry["type"] + " := " + entry["body"]
         definitions.append(
             {
                 "name": entry["name"],
                 "type": " ".join(entry["type"].split()),
-                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "sha256": hashlib.sha256(definition_text(entry).encode("utf-8")).hexdigest(),
             }
         )
 
