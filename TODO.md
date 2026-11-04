@@ -1234,6 +1234,13 @@ Reopening any of them needs a new owner decision after the N03 slices land.
     `Elab.async false`) and `TransferCompare`, which only the umbrella `EvoIR`
     imports: a clean `lake build` peaks at 8.3 GiB in 164 s, and a clean
     `lake build evoir-sem` at 3.9 GiB with no `bv_decide` module.
+    Since 0.2.0: the `headers` jobs of `ci.yml` and `release.yml` export the sysroot of
+    `aarch64-unknown-linux-gnu` only. The tests of the other two targets need
+    `sysroot/x86_64-unknown-linux-gnu` and `sysroot/riscv64-unknown-linux-gnu`
+    (`tools/export-sysroot.sh --target`; the x86-64 image is `Dockerfile.nexlab` with the `FROM` of
+    `contracts/build-environment.json`). Many of these tests run their programs through Apple
+    `container` at `/usr/local/bin/container`, which a hosted runner lacks. No replay has run them
+    on a clean checkout.
 
 - [x] **R06 — Pinned Doom integration** — `DONE`. [History](docs/archive/todo-0.1.0.md#r06).
 
