@@ -1,7 +1,7 @@
 # EvoCC remaining work
 
-Updated **2026-11-01**, initially audited against `8fbced8`; current clauses are
-EvoIR **3.7.0** and EvoMIR **1.23.0** (pinned in `spec/`). This is the Git-tracked execution
+Updated **2026-11-04**, initially audited against `8fbced8`; current clauses are
+EvoIR **3.15.0** and EvoMIR **1.30.0** (pinned in `spec/`). This is the Git-tracked execution
 backlog, not a new test run.
 Task IDs are stable: update or split an item with cross-references; do not recycle
 IDs or silently delete unresolved work. Historical review IDs remain in their
@@ -140,7 +140,7 @@ was found in the read-only process check at this planning checkpoint.
 | AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
 | RELEASE |  | Target backends are closed. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10b, V11, V12, V13 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10b, V11, V12, V13, L12 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -181,6 +181,8 @@ through x86-64 and RISC-V, apart from named fixes.
   - A `switch` on `x & MASK` whose `case` constants cover 0 to `MASK` is rejected at `source-to-evoir`: the lowering drops the test of its last case and the checker has no range fact (7 of 180 `switch` programs in a reach seed).
   - A loop that the lowering removes, under `if (0)` or after `for (;;)`, has no block and no row (25 and 27 of 300 programs in two reach seeds).
   - A signed left shift is outside `core-v1` (exit status 6).
+  - Seven generated programs fail for a cause outside the narrow types: p040, p145 and p208 at `lowering` (p040: a byte set to the constant 0 and masked with `& 2` keeps an `and` that the normalizer cannot fold under a 1-bit bound), and p223, p226, p262 and p370 at allocation (cause not found). The `int` twin of each fails the same way (`out/lean-core-v2/V10g-b/report.md`, finding 1).
+  - The checker timeout of 120 s depends on the load: p183, p177 and p251 time out at load 100 to 190 and pass with 900 s, p115, p106, p346 and p153 time out in the original programs too, and p178 needs 1,796 s (`out/lean-core-v2/V10g-b/report.md`, finding 2).
 - [x] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `DONE`, P1. `8d6f48d2`, `924cdc99`, `0787ddb1`.
 - [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1.
   - V11e: the private cutpoints keep the zero extension, so a raw narrow register in a function with private memory is refused, and
@@ -191,6 +193,13 @@ through x86-64 and RISC-V, apart from named fixes.
 - [ ] **V13 — EvoIR as a standalone Lean library with a conformance suite** — `LATER`, P1.
   Exit: its own Lake library, a text round-trip theorem, and a suite that the Lean and the Rust
   interpreters both run in CI.
+- [ ] **L12 — GNU C forms that a target refuses or converts differently from GCC 14 and Apple clang** — `LATER`, P2.
+  - `(void)(a == b)` on vectors is E2102 `invalid-vector-cast` on every target. GCC 14 and Apple clang accept it (`out/x86-64-0.2.0/m6c/probe/cmp`).
+  - Darwin admits `++` and `&v[i]` on a floating vector (L05b, `floating_vectors.rs`). Apple clang refuses both. A change needs edits to those tests (`out/x86-64-0.2.0/m6c/probe/incaddr`).
+  - A variable of type `typeof(a == b)` is not opaque, but GCC 14 keeps it opaque. Opacity belongs to the expression, not to the type (`out/x86-64-0.2.0/m6c/probe/cmp`).
+  - Darwin refuses a plain pair of vectors with the same size and another lane type (`v4si + v2di`, E2102). Apple clang converts it (`out/x86-64-0.2.0/m6c/probe/plain`).
+  - Every target refuses three `asm goto` forms with E3021: a `double` output in `"=r"`, an `__int128` input in `"r"`, and `__label__` local labels. GCC 14 and Apple clang accept them (`out/x86-64-0.2.0/m6c/probe/goto/gen.py`, the forms `s_double_output`, `s_int128_operand` and `s_local_label`).
+  - GCC 14 refuses `%c` in an `asm` template on RISC-V64. EvoCC leaves it as text (`out/x86-64-0.2.0/m6c/probe/goto/gen.py`).
 - [x] **E01 — One rule registry for the producer, the checker and Lean** — `DONE`, P1. `ad2602dc`, `0e1cd3b4`, `dfd899a8`, `ce61c56f`, `d8d3ee86`, `28ad9c94`, `3c92c8f8`.
 - [x] **E02 — A generic certificate replay checker crate** — `DONE`, P1. `6d577970`, `06b24021`, `2db0c206`, `c736b3c1`.
 - [x] **E03 — An `egg` saturation search, measured: it adds nothing** — `DONE`, P2. `d7b0967c`.

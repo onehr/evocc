@@ -98,6 +98,9 @@ Rule::new("p0_001_add_zero_rhs", Pat::Op("add", &[X, ZERO]), Rhs::Class("x"), TR
 The checker also checks the binding, types and replacement. The producer does not get to declare
 its own proposal correct. [Add a rule](#5-add-a-rule) shows the whole change for a new rule.
 
+The replay does not depend on EvoIR. [`toy_language.rs`](https://github.com/onehr/evocc/blob/main/crates/evocc-replay/tests/toy_language.rs)
+replays the certificates of a second language, natural-number expressions with their own rules.
+
 ## 4. See the change in a real program
 
 On an AArch64 macOS or Linux host, compile the same C file with `-O0`, then with
