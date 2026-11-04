@@ -690,7 +690,23 @@ fn emit_term(
         MTerm::Indirect { target, .. } => {
             body.op(format_args!("jalr zero, 0({})", regs.of(*target)))
         }
-        MTerm::AsmGoto { .. } => unreachable!("RISC-V64 refuses {term:?} before emission"),
+        // The template may jump to a label; control that does not reaches the
+        // fallthrough block.
+        MTerm::AsmGoto {
+            body: assembly,
+            labels,
+            fallthrough,
+            ..
+        } => {
+            let names: Vec<String> = labels
+                .iter()
+                .map(|(block, _)| block_label(function, *block))
+                .collect();
+            super::atomics::assembly(body, assembly, regs, &names);
+            if next != Some(*fallthrough) {
+                jump(body, &block_label(function, *fallthrough), reach);
+            }
+        }
     }
 }
 

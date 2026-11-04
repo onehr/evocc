@@ -72,7 +72,7 @@ const C_INSTRUCTIONS: [&str; 12] = [
     "FrameAddress",
     "Asm",
 ];
-const C_TERMINATORS: [&str; 1] = ["Indirect"];
+const C_TERMINATORS: [&str; 2] = ["Indirect", "AsmGoto"];
 
 /// The forms M3 adds: the d cells that are new forms. The d cells of the
 /// moves, accesses, spills, calls and returns widen forms that M1 admitted.
@@ -92,7 +92,7 @@ const FLOATING_INSTRUCTIONS: [&str; 10] = [
     "SpillStore",
     "SpillReload",
 ];
-const FLOATING_TERMINATORS: [&str; 6] = ["Indirect", "B", "BCond", "Cb", "Tb", "Ret"];
+const FLOATING_TERMINATORS: [&str; 7] = ["Indirect", "B", "BCond", "Cb", "Tb", "Ret", "AsmGoto"];
 
 fn stated_digest(description: &str, version: &str) -> String {
     assert!(description.starts_with(&format!("version {version}\ntarget riscv64\nsha256 ")));
@@ -576,7 +576,7 @@ fn m3_admits_exactly_the_forms_of_its_scope() {
         let stack = ["ArgPlacement", "IncomingAddress", "OutgoingCopy"];
         forms.iter().copied().chain(stack).collect()
     };
-    assert_eq!(outside, with_x86_64(&["Aes", "AsmGoto"]));
+    assert_eq!(outside, with_x86_64(&["Aes"]));
     // What is not yet implemented stays refused by name.
     let refused: BTreeSet<&str> = expansions::INST_EXPANSIONS
         .iter()

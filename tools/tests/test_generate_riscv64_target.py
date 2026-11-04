@@ -47,13 +47,13 @@ M2_INSTRUCTIONS = {
     "Atomic", "AtomicRmw", "Adrp", "AddPageOff", "Adr", "Ldp", "Stp", "MemCopy", "StackAlloc",
     "StackRelease", "FrameAddress", "Asm",
 }
-M2_TERMINATORS = {"Indirect"}
+M2_TERMINATORS = {"Indirect", "AsmGoto"}
 M3_INSTRUCTIONS = {"Floating", "FpEnvCheck", "VaSaveArea"}
 M3_TERMINATORS = set()
 # The forms that carry a scalar floating-point register.
 FLOATING_INSTRUCTIONS = {"Floating", "Asm", "Mov", "MovImm", "Load", "Store", "Bl", "Blr", "SpillStore",
                          "SpillReload"}
-FLOATING_TERMINATORS = {"Indirect", "B", "BCond", "Cb", "Tb", "Ret"}
+FLOATING_TERMINATORS = {"Indirect", "B", "BCond", "Cb", "Tb", "Ret", "AsmGoto"}
 
 
 def regfile():
@@ -200,7 +200,7 @@ class ExpansionTest(unittest.TestCase):
         # The last three are the x86-64 forms that place a record on the stack.
         self.assertEqual(
             outside,
-            {"Aes", "AsmGoto", "IncomingAddress", "OutgoingCopy", "ArgPlacement"},
+            {"Aes", "IncomingAddress", "OutgoingCopy", "ArgPlacement"},
         )
 
     def test_scratch_never_names_the_cycle_or_flags_register(self):

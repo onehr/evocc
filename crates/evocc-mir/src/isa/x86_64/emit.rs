@@ -1129,7 +1129,17 @@ impl Emitter<'_> {
                 self.epilogue();
             }
             MTerm::Brk { imm } => self.line(format!("ud1l {imm}(%eax), %eax")),
-            MTerm::AsmGoto { .. } => return Err("x86-64 asm goto is not supported".into()),
+            // The template may jump to a label; control that does not reaches the
+            // fallthrough block.
+            MTerm::AsmGoto {
+                body,
+                labels,
+                fallthrough,
+                ..
+            } => {
+                self.assembly(body, labels)?;
+                self.line(format!("jmp {}", self.label(*fallthrough)));
+            }
         }
         Ok(())
     }

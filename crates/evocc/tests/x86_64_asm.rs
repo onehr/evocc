@@ -295,12 +295,6 @@ fn every_letter_alternative_modifier_and_clobber_runs_as_gcc_14_runs_it() {
 fn a_form_outside_the_subset_is_refused_with_a_code_and_a_reason() {
     let refused: &[(&str, &str, &str, &str)] = &[
         (
-            "asm goto",
-            "int f(void) { __asm__ goto(\"jmp %l0\" :::: out); return 1; out: return 2; }",
-            "E4009",
-            "asm goto",
-        ),
-        (
             "flag output",
             "int f(int a) { int z; __asm__(\"cmpl $0, %1\" : \"=@ccz\"(z) : \"r\"(a)); return z; }",
             "E3021",

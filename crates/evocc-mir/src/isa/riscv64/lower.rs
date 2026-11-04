@@ -1009,16 +1009,12 @@ impl Scan<'_> {
         for value in inst_results(inst).into_iter().chain(inst_uses(inst)) {
             self.types(block, index, &value.ty);
         }
-        let form = match inst {
-            Inst::Floating(_) | Inst::StrictFloating(_) => return,
+        match inst {
             // A vector is its bits in general registers; only the AES forms of
             // Arm need a vector register.
             Inst::Vector(vector) if matches!(vector.op, evocc_evoir::VectorOp::Aes(_)) => {
-                return self.refuse(E4002, block, index, AES)
+                self.refuse(E4002, block, index, AES);
             }
-            Inst::Vector(_) => return,
-            // An `asm goto` has no expansion: its edges need the allocator.
-            Inst::AsmGoto { .. } => Form("asm goto", "outside R07"),
             Inst::Call {
                 callee,
                 arg_marks,
@@ -1032,7 +1028,7 @@ impl Scan<'_> {
                     .flat_map(|f| &f.param_marks)
                     .chain(declares.flat_map(|d| &d.param_marks))
                     .chain(arg_marks);
-                return self.call(
+                self.call(
                     block,
                     index,
                     marks,
@@ -1051,7 +1047,7 @@ impl Scan<'_> {
                     _ => &[][..],
                 };
                 let marks = marks.iter().chain(arg_marks);
-                return self.call(
+                self.call(
                     block,
                     index,
                     marks,
@@ -1059,9 +1055,8 @@ impl Scan<'_> {
                     results,
                 );
             }
-            _ => return,
-        };
-        self.refuse(E4009, block, index, form);
+            _ => {}
+        }
     }
 
     fn call<'m>(

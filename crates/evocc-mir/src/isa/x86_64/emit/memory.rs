@@ -66,7 +66,7 @@ impl Emitter<'_> {
                 dst, size, align, ..
             } => self.stack_alloc(*dst, *size, *align),
             MInst::StackRelease { address } => self.stack_release(*address),
-            MInst::Asm(body) => self.assembly(body)?,
+            MInst::Asm(body) => self.assembly(body, &[])?,
             _ => return Err(format!("x86-64 integer emission does not admit {inst:?}")),
         }
         Ok(())

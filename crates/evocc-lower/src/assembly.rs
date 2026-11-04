@@ -530,12 +530,11 @@ impl<'a> FunctionLowerer<'a> {
             .into_iter()
             .map(|ty| self.fresh_value(ty))
             .collect::<Vec<_>>();
-        let template = if x86 && source.goto_span.is_none() {
+        let mut template = source_assembly_template(source)?;
+        if x86 {
             x86_64::check_types(&outputs, &inputs).map_err(&refuse)?;
-            x86_64::template(&source.template, &outputs, &inputs).map_err(&refuse)?
-        } else {
-            source_assembly_template(source)?
-        };
+            template = x86_64::template(&template, &outputs, &inputs).map_err(&refuse)?;
+        }
         let clobbers = self.assembly_clobbers(source, &outputs, &inputs)?;
         let assembly = InlineAssembly {
             template,

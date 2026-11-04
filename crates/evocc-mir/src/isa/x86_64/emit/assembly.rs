@@ -4,7 +4,7 @@
 //! its operand; `c` prints an immediate without the `$`.
 
 use super::{physical, regfile, Emitter};
-use crate::{AsmBody, AsmConstraint, AsmOperand, AsmValue};
+use crate::{AsmBody, AsmConstraint, AsmOperand, AsmValue, VReg};
 
 /// The registers that have a high byte: `ah`, `ch`, `dh` and `bh`.
 const HIGH_BYTE: [&str; 4] = ["ah", "ch", "dh", "bh"];
@@ -12,8 +12,13 @@ const HIGH_BYTE: [&str; 4] = ["ah", "ch", "dh", "bh"];
 impl Emitter<'_> {
     /// An `asm`: its template with every reference replaced, one instruction
     /// to a line. `%%` is one percent. Text that is no reference stays, so a
-    /// template with no operand keeps its register names.
-    pub(super) fn assembly(&mut self, body: &AsmBody) -> Result<(), String> {
+    /// template with no operand keeps its register names. `%l[N]` is the label
+    /// of the Nth successor of an `asm goto`, in declaration order.
+    pub(super) fn assembly(
+        &mut self,
+        body: &AsmBody,
+        labels: &[(u32, Vec<VReg>)],
+    ) -> Result<(), String> {
         let operands = body.numbered();
         let template: Vec<char> = body.template.chars().collect();
         let mut text = String::new();
@@ -27,6 +32,22 @@ impl Emitter<'_> {
             if template.get(at + 1) == Some(&'%') {
                 text.push('%');
                 at += 2;
+                continue;
+            }
+            if template.get(at + 1) == Some(&'l') && template.get(at + 2) == Some(&'[') {
+                let close = template[at + 3..]
+                    .iter()
+                    .position(|candidate| *candidate == ']')
+                    .map(|offset| at + 3 + offset)
+                    .ok_or("an asm template has an unterminated label reference")?;
+                let position: String = template[at + 3..close].iter().collect();
+                let (block, _) = position
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|position| labels.get(position))
+                    .ok_or("an asm template names a label that is absent")?;
+                text.push_str(&self.label(*block));
+                at = close + 1;
                 continue;
             }
             let letter = template

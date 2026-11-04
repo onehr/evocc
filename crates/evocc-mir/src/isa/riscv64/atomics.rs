@@ -51,7 +51,7 @@ pub(super) fn emit(body: &mut Body, inst: &MInst, regs: &Regs<'_>) {
             },
             (*operation, kind.size_bytes(), *order),
         ),
-        MInst::Asm(inst) => assembly(body, inst, regs),
+        MInst::Asm(inst) => assembly(body, inst, regs, &[]),
         other => unreachable!("{other:?} is no atomic form"),
     }
 }
@@ -202,8 +202,9 @@ fn read_modify_write(
 /// Section 3.11): `%0` to `%9` and `%[name]` by the register, the immediate or
 /// the symbol of the operand, a `Q` operand by `0(reg)`, and `%%` by one
 /// percent. The text of the template is copied as it stands, one instruction
-/// to a line.
-fn assembly(body: &mut Body, assembly: &AsmBody, regs: &Regs<'_>) {
+/// to a line. `%l[N]` is the label of the Nth successor of an `asm goto`, which
+/// `labels` spells in declaration order.
+pub(super) fn assembly(body: &mut Body, assembly: &AsmBody, regs: &Regs<'_>, labels: &[String]) {
     let operands = assembly.numbered();
     let render = |operand: &AsmOperand| match &operand.value {
         AsmValue::Imm(value) => value.to_string(),
@@ -226,6 +227,16 @@ fn assembly(body: &mut Body, assembly: &AsmBody, regs: &Regs<'_>) {
         } else if template.get(at) == Some(&'%') {
             text.push('%');
             at += 1;
+        } else if template.get(at) == Some(&'l') && template.get(at + 1) == Some(&'[') {
+            let close = template[at..]
+                .iter()
+                .position(|c| *c == ']')
+                .map_or(template.len(), |k| at + k);
+            let position: String = template[at + 2..close].iter().collect();
+            if let Some(label) = position.parse::<usize>().ok().and_then(|n| labels.get(n)) {
+                text.push_str(label);
+            }
+            at = (close + 1).min(template.len());
         } else if let Some(digit) = template.get(at).and_then(|c| c.to_digit(10)) {
             text.push_str(
                 &operands

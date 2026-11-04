@@ -1,6 +1,6 @@
 version expansions.v1
 target riscv64
-sha256 7d236c4f7f8446704429dd8603d586963a1fdae5014a4c9e8bc59a765bac91b6
+sha256 9329cb2235cb33a41e5bedf6240b7c78525b611a8481664f363e08a7d65d895e
 march rv64gc
 mabi lp64d
 emit i,m,a,f,d
@@ -60,4 +60,4 @@ term Cb exits=b admit=floating scratch=SCRATCH_UNIT flags=none
 term Tb exits=b admit=floating scratch=SCRATCH_UNIT flags=none
 term Ret exits=b,c,d admit=floating scratch=SCRATCH_UNIT,SCRATCH_WORK flags=none
 term Brk exits=b admit=general scratch=TRAP_REASON flags=none
-term AsmGoto exits=outside admit=none scratch=- flags=none
+term AsmGoto exits=c,e admit=floating scratch=SCRATCH_UNIT flags=none

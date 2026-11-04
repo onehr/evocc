@@ -56,11 +56,6 @@ fn source_forms_outside_the_scope_are_refused_by_name() {
             "E4009",
             "file-scope assembly",
         ),
-        (
-            "void use(void **p) { __asm__ goto(\"\" :::: out); out: *p = 0; }",
-            "E4009",
-            "asm goto",
-        ),
     ];
     for (source, code, subject) in cases {
         assert_refused(&[], source, code, subject);

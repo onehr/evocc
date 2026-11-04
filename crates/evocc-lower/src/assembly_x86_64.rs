@@ -241,6 +241,15 @@ pub(super) fn template(
             at += 2;
             continue;
         }
+        // The label of an `asm goto` is no operand: lowering has written it as
+        // `%l[name]`, and EvoMIR numbers it.
+        if characters.get(at + 1) == Some(&'l') && characters.get(at + 2) == Some(&'[') {
+            if let Some(close) = characters[at..].iter().position(|letter| *letter == ']') {
+                text.extend(&characters[at..=at + close]);
+                at += close + 1;
+                continue;
+            }
+        }
         let modifier = characters
             .get(at + 1)
             .copied()
