@@ -76,7 +76,8 @@ Compilation:
   -Wall -Wextra      Enable the five supported warnings.
   -Werror -Werror=NAME -Wno-NAME --cap-lints=allow|warn|deny
   -w                 Do not print warnings.
-  --target=aarch64-apple-darwin|aarch64-unknown-linux-gnu|riscv64-unknown-linux-gnu
+  --target=aarch64-apple-darwin|aarch64-unknown-linux-gnu|riscv64-unknown-linux-gnu|
+           x86_64-unknown-linux-gnu
   --sysroot=DIR, -isysroot DIR   The root of the target's headers.
   -mmacosx-version-min=V, -mmacos-version-min=V   The macOS deployment
                      target; MACOSX_DEPLOYMENT_TARGET otherwise; 11.0 without both.
