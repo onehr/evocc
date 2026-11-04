@@ -196,8 +196,14 @@ ENTRY_STATEMENTS = [
 
 
 def definition_text(entry):
-    """The text that the receipt digests for one definition of the dump."""
-    return entry["type"] + " := " + entry["body"]
+    """The text that the receipt digests for one definition of the dump: the whole term.
+
+    The dump prints with every argument, universe level and proof, and adds each auxiliary
+    definition that Lean generated for the term. A "⋯" would mean that a part is missing.
+    """
+    if "⋯" in entry["body"]:
+        raise ValueError(f"the dump of {entry['name']} elides a term")
+    return entry["body"]
 
 
 DUMP_TEMPLATE = """\
@@ -214,6 +220,69 @@ private def auditModuleOf (env : Environment) (n : Name) : Name :=
 private def auditTargets : List Name := [%(targets)s]
 
 private def auditDefinitions : List Name := [%(definitions)s]
+
+/-- Print with every argument, universe level and proof, and without any elision. -/
+private def auditFullOptions (o : Options) : Options :=
+  (((o.setBool `pp.all true).setBool `pp.deepTerms true).set `pp.maxSteps (100000000 : Nat)).setBool
+    `pp.proofs true
+
+/-- The constants that extend `root`, that the type or the value of `root` uses, and that those
+use in turn: what Lean generated for `root` (the function of a recursion, the matchers, the
+proofs of a cast). The body of a theorem does not count. -/
+private partial def auditAuxiliary (env : Environment) (root : Name) (todo : List Name)
+    (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | name :: rest =>
+    match env.find? name with
+    | none => auditAuxiliary env root rest seen
+    | some ci =>
+      let value : Array Name := match ci with
+        | .thmInfo _ => #[]
+        | _ => (ci.value?.map (·.getUsedConstants)).getD #[]
+      let fresh := (ci.type.getUsedConstants ++ value).filter
+        (fun n => root.isPrefixOf n && n != root && !seen.contains n)
+      auditAuxiliary env root (fresh.toList ++ rest) (fresh.foldl (fun set n => set.insert n) seen)
+
+/-- The type and the value of `ci`, printed in full. An inductive type is its constructors: the
+names and the types of the fields, in order. A theorem is its statement when `statement` is set:
+no proof changes what a definition computes. -/
+private def auditConstant (env : Environment) (ci : ConstantInfo) (statement : Bool) :
+    MetaM String := withOptions auditFullOptions do
+  let ty := toString (← Lean.Meta.ppExpr ci.type)
+  let body ← match ci with
+    | .inductInfo info => do
+        let mut parts : Array String := #[]
+        for c in info.ctors do
+          match env.find? c with
+          | some cc =>
+              let fields ← Lean.Meta.forallTelescope cc.type fun xs _ => do
+                let mut text := ""
+                for x in xs do
+                  let decl ← x.fvarId!.getDecl
+                  text := text ++ " (" ++ toString decl.userName ++ " : " ++
+                    toString (← Lean.Meta.ppExpr decl.type) ++ ")"
+                return text
+              parts := parts.push (toString c ++ fields)
+          | none => pure ()
+        pure ("inductive" ++ String.join (parts.toList.map (fun p => " | " ++ p)))
+    | .thmInfo _ =>
+        if statement then pure "<proof>" else do pure (toString (← Lean.Meta.ppExpr ci.value!))
+    | _ =>
+      match ci.value? with
+      | some v => do pure (toString (← Lean.Meta.ppExpr v))
+      | none => pure "<opaque>"
+  return ty ++ " := " ++ body
+
+/-- The whole term of a pinned definition: itself, then each auxiliary constant by name. -/
+private def auditBody (env : Environment) (d : Name) (ci : ConstantInfo) : MetaM String := do
+  let mut text ← auditConstant env ci false
+  let auxiliary := (auditAuxiliary env d [d] {}).toArray.qsort (fun a b => a.toString < b.toString)
+  for name in auxiliary do
+    match env.find? name with
+    | some aux => text := text ++ "\\n" ++ toString name ++ " : " ++ (← auditConstant env aux true)
+    | none => pure ()
+  return text
 
 #eval show CommandElabM Unit from do
   let env ← getEnv
@@ -240,29 +309,9 @@ private def auditDefinitions : List Name := [%(definitions)s]
     match env.find? d with
     | none => defs := defs.push (Json.mkObj [("name", toString d), ("missing", true)])
     | some ci =>
+        -- the type for a reader, as the default printer shows it; the body for the digest
         let ty ← liftTermElabM (do return toString (← Lean.Meta.ppExpr ci.type))
-        let body ← match ci with
-          | .inductInfo info => do
-              -- an inductive type or structure is its constructors: the names and the types
-              -- of the fields, in order
-              let mut parts : Array String := #[]
-              for c in info.ctors do
-                match env.find? c with
-                | some cc =>
-                    let fields ← liftTermElabM (Lean.Meta.forallTelescope cc.type fun xs _ => do
-                      let mut text := ""
-                      for x in xs do
-                        let decl ← x.fvarId!.getDecl
-                        text := text ++ " (" ++ toString decl.userName ++ " : " ++
-                          toString (← Lean.Meta.ppExpr decl.type) ++ ")"
-                      return text)
-                    parts := parts.push (toString c ++ fields)
-                | none => pure ()
-              pure ("inductive" ++ String.join (parts.toList.map (fun p => " | " ++ p)))
-          | _ =>
-            match ci.value? with
-            | some v => liftTermElabM (do return toString (← Lean.Meta.ppExpr v))
-            | none => pure "<opaque>"
+        let body ← liftTermElabM (auditBody env d ci)
         defs := defs.push (Json.mkObj
           [("name", toString d), ("type", ty), ("body", body)])
   -- every theorem the audited modules declare, so an unused sorry cannot hide

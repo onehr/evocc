@@ -1,6 +1,6 @@
 # Verification Contract
 
-**Revision 3.2.0** | **Pinned ground truth**
+**Revision 3.2.1** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -642,9 +642,14 @@ the memory access and `observe`), `IntType.width` and `IntType.resultBits`, the 
 entry check `Pipeline.entryViewsOk`, `Machine.ArgRelated` and `Machine.ArgsRelated`, the printer, the allocated program syntax and the stack bound that
 `AbiSourceEntry` names, `AbiSourceEntry`, `SourceToAsmRefines`, `AbiContract`, `ReturnsAbi`,
 `Pipeline.checkPipeline` and `Pipeline.refusal`. The statements include `Pipeline.checkPipeline_sound`,
-`Asm.Proof.source_asm_refines` and `Core.Symbolic.check_source_target_refines`. The digest of an
-inductive type or a structure covers its constructors, with the names and types of the fields. A change
-of one of them changes the receipt.
+`Asm.Proof.source_asm_refines` and `Core.Symbolic.check_source_target_refines`. The digest of a
+definition covers its whole term. Lean prints the type and the value with every argument, universe level
+and proof, and the dump adds each auxiliary definition that Lean generated for it (the function of a
+recursion, the matchers) and the statement of each auxiliary theorem. The audit refuses a text that
+holds an elided term. The digest does not cover a definition that the term only calls, unless the list
+above names it, and it does not cover the proof of a theorem. The digest of an inductive type or a
+structure covers its constructors, with the names and types of the fields. A change of one of them
+changes the receipt.
 `python3 tools/render-status.py --check` fails when that revision or SHA-256 differs from the
 `spec/evoir.md` pin in `spec/pins.json`, so a receipt for another text of `spec/evoir.md` is stale
 until `tools/gate-lean.sh` rewrites it.
@@ -856,6 +861,9 @@ must keep the Lean and Rust tables equal, update this document, pass these tests
 refresh each receipt that it makes stale.
 
 ## 11. Revision
+
+Revision 3.2.1 states what the digest of a pinned definition covers (Section 5.4): the whole term, with the auxiliary
+definitions that Lean generated for it. The theorems, the checks and the record do not change.
 
 Revision 3.2.0 admits a parameter of the types `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`
 (Sections 2.2, 4.4 and 5.3). The entry cutpoint has the bound 64 for such a parameter, a call passes the register of the caller

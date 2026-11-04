@@ -190,9 +190,9 @@ LATTICE_TARGETS = [
     ),
 ]
 
-# The definitions that say what the theorems mean.  Their pretty-printed text
-# goes into the receipt with a digest, so a reviewer reads the correctness
-# definition once and then compares digests.
+# The definitions that say what the theorems mean.  The receipt holds a digest of
+# the whole term of each (audit_dump.definition_text), so a reviewer reads the
+# correctness definition once and then compares digests.
 RECORDED_DEFINITIONS = [
     "EvoIR.Core.sourceArithmetic",
     "EvoIR.Core.irArithmetic",
@@ -2070,6 +2070,6 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
-    except (AuditFailure, RegistryError) as failure:
+    except (AuditFailure, RegistryError, ValueError) as failure:
         print(f"AUDIT FAILED: {failure}", file=sys.stderr)
         raise SystemExit(1)
