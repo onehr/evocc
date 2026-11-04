@@ -12,12 +12,13 @@
 <p align="center">
   <img src="https://img.shields.io/badge/compiler-Rust-b7410e" alt="Compiler written in Rust">
   <img src="https://img.shields.io/badge/proofs-Lean%204-0f6cbd" alt="Proofs in Lean 4">
-  <img src="https://img.shields.io/badge/target-AArch64%20Linux%20%7C%20macOS-555555" alt="Target: AArch64 Linux and macOS">
+  <img src="https://img.shields.io/badge/target-AArch64%20%7C%20x86--64%20%7C%20RISC--V64-555555" alt="Targets: AArch64 Linux and macOS, x86-64 Linux and RISC-V64 Linux">
   <a href="https://github.com/onehr/evocc/releases"><img src="https://img.shields.io/github/v/release/onehr/evocc?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
 </p>
 
-EvoCC is an experimental C compiler for AArch64 Linux and macOS. AI agents wrote it from scratch
+EvoCC is an experimental C compiler for AArch64 Linux and macOS, x86-64 Linux and RISC-V64 Linux.
+AI agents wrote it from scratch
 in Rust and Lean 4, in under three months, under the direction of one engineer: about 2,400
 commits, 350,000 lines of Rust and 69,000 lines of Lean by release 0.1.0. It has its own
 preprocessor, parser, three intermediate representations, optimizer, register allocator and
@@ -359,16 +360,28 @@ In EqSat mode, a new optimization is an equality with a Lean 4 proof, not a new 
 [Your First Proved Optimization](book/src/first-optimization.md) follows the rule `x + 0 → x`
 through the registry, its Lean proof, the compiler and the checker, and runs it on a real program.
 
-## Scope of 0.1.0
+## Scope of 0.2.0
 
-EvoCC 0.1.0 is experimental.
+EvoCC 0.2.0 is a prototype.
 
-- It targets AArch64 only, on Linux and macOS. Its code is 1.8 to 2.3 times the size of GCC `-O2`
-  output on five library files, and it is not tuned for speed ([evaluation](book/src/evaluate.md)).
+- It compiles for four targets:
+
+  | `--target` | Platform | Scope |
+  | --- | --- | --- |
+  | `aarch64-unknown-linux-gnu` | AArch64 Linux | Programs and the Linux kernel. The only target of `evo prove`. |
+  | `aarch64-apple-darwin` | AArch64 macOS | Programs. |
+  | `x86_64-unknown-linux-gnu` | x86-64 Linux | Userspace programs. |
+  | `riscv64-unknown-linux-gnu` | RISC-V64 Linux (RV64GC, LP64D) | Userspace programs. |
+
+  The tests run x86-64 programs under Rosetta and QEMU, and RISC-V64 programs under QEMU. The
+  proof-required path refuses both targets with exit status 6.
+- Its AArch64 code is 1.8 to 2.3 times the size of GCC `-O2` output on five library files, and it
+  is not tuned for speed ([evaluation](book/src/evaluate.md)).
 - `evo check` checks the path that a run takes, not all inputs. It runs programs that do not call
   the C library ([undefined behavior](book/src/undefined-behavior.md)).
-- Proofs cover `core-v1`: integer functions without pointers, arrays or recursion, from typed Core
-  source to assembly text. Parsing, assembly, linking and other C programs are not proved
+- Proofs cover `core-v1`: integer functions with loops, `switch`, the narrow integer types and
+  calls, without pointers, arrays, global objects, floating point or recursion, from typed Core
+  source to AArch64 Linux assembly text. Parsing, assembly, linking and other C programs are not proved
   ([verification contract](spec/verification.md)).
 - GNU C support is broad but not complete, and full kernel test acceptance is open. The changelog
   lists each [known limit](CHANGELOG.md#known-limits).
@@ -376,7 +389,7 @@ EvoCC 0.1.0 is experimental.
   coding agent at low reasoning effort with two repetitions, and three chat models with three.
   They do not rank models or toolchains ([limits](book/src/evaluation-agents.md#limits)).
 
-## x86-64 Linux, unreleased
+## x86-64 and RISC-V64 Linux, unreleased
 
 The 0.2.0 branch compiles C for x86-64 Linux userspace with `--target=x86_64-unknown-linux-gnu`. In
 the amd64 image, all 220 programs of c-testsuite give the output that the suite expects, and cJSON,
@@ -399,6 +412,16 @@ for the vectors that it passes another way than GCC 14.
 `aarch64-apple-darwin` compiles thread-local variables as Apple clang does
 ([`darwin_tls.rs`](crates/evocc/tests/darwin_tls.rs)). The proof-required path refuses the x86-64
 target.
+
+The 0.2.0 branch also compiles C for RISC-V64 Linux userspace (RV64GC, LP64D) with
+`--target=riscv64-unknown-linux-gnu`. In the arm64 probe image under QEMU, all 220 programs of
+c-testsuite give the output that the suite expects in static, PIE and shared builds, and cJSON,
+zlib, Lua and SQLite pass their own tests with `CC=evocc`. The receipts are the `riscv64-ladder-*`
+files in [`tests/contracts/`](tests/contracts/). The target compiles thread-local storage, inline
+assembly with operands, `asm goto`, `_Complex long double`, `_Float16` and GNU vectors.
+[`riscv64_half_records.rs`](crates/evocc/tests/riscv64_half_records.rs) and
+[`vector_abi.rs`](crates/evocc/tests/vector_abi.rs) cross each call in both directions between
+builds of GCC 14, Clang 19 and EvoCC. The proof-required path refuses the RISC-V64 target.
 
 ## Learn more
 
