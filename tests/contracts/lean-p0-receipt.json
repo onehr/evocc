@@ -19,7 +19,7 @@
     },
     "spec_revision": "**Revision 3.10.0** | **Pinned ground truth**",
     "spec_sha256": "28efaff49fa916bd4dcdc98644702fc77604b0f9c367dd4d165d430a2c844c1a",
-    "lean_commit": "4feb3d1893887a6b9e85e6bb7b5b948b970d87e5",
+    "lean_commit": "8d6f48d2e9269fd8b0b68c981e94b6423f6dc8df",
     "lean_worktree_clean": true,
     "toolchain": "leanprover/lean4:v4.32.2",
     "lean_version": "4.32.2"
@@ -1625,6 +1625,7 @@
       "lean/EvoIR/MachineSelectionCallEntry.lean": [
         "EvoIR.MachineSelectionTokens",
         "EvoIR.MachineSelectionEdges",
+        "EvoIR.MachineSelectionCutpoint",
         "EvoIR.Core.TargetCall"
       ],
       "lean/EvoIR/MachineSelectionCallResume.lean": [
@@ -8304,7 +8305,7 @@
     {
       "name": "EvoIR.Core.IR.checkProgram",
       "type": "EvoIR.Core.IR.Program → Except String Unit",
-      "sha256": "5e2f87b5b80cb83aba294838dfeb4846e9e6048c51e86e1d24da48c14c313e1d"
+      "sha256": "167bd4d958db1dbca30aede6f41027d7761fc3003d83ab89d473e5489955f251"
     },
     {
       "name": "EvoIR.Core.IR.Poison.BanksRelated",
@@ -8569,7 +8570,7 @@
     {
       "name": "EvoIR.Machine.CheckedLowering",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "100bdc9c812999127a5a33022224097d48cb326b21fe4a261c5e17120f77e83c"
+      "sha256": "58d985ed431cac5b0d080046430271d2f34df8b50ef3894f3f3c05164df5f3d0"
     },
     {
       "name": "EvoIR.Machine.checkLoweringWithPlan",
@@ -8584,12 +8585,12 @@
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.ScalarSelectionPair",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "07b241cb3fb3abfd7c82978e97fa7233ef21461c6cf4d88a35deaee10af796b2"
+      "sha256": "21b8053dbc7a9f67461f719ed186e2b85e2d528e6e6ceb10aae827083794fc4d"
     },
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair",
       "type": "EvoIR.Core.IR.Program → EvoIR.Machine.Program → String → List EvoIR.Core.Source.Parameter → EvoIR.Core.Source.IntType → Type",
-      "sha256": "62be75f26960127c43b73f55245d1a7383eacce9621a5c0e74bd814b293518cf"
+      "sha256": "ab2aa966b2dd2ee6c2b55ac936b79e2afb96be870e33f64749572529e29e7034"
     },
     {
       "name": "EvoIR.Core.Symbolic.MachineSelection.sourceSpan",
@@ -9267,6 +9268,21 @@
       "sha256": "e325d552aa6fa1bc46c398395096131fcecc469a69053e58b57c66cc49a10200"
     },
     {
+      "name": "EvoIR.Pipeline.entryViewsOk",
+      "type": "EvoIR.Machine.Program → EvoIR.Core.Source.Function → Bool",
+      "sha256": "91b98fe754927ddef15300cdc07b3f60449a44e571cf097aa5b47b2260241d26"
+    },
+    {
+      "name": "EvoIR.Machine.ArgRelated",
+      "type": "EvoIR.Core.Source.Value → EvoIR.Machine.Value → Prop",
+      "sha256": "27e7fd17c94d1a3252b09571d2d0b9ff26c8e931b9fdc779649e4ddfec1ade56"
+    },
+    {
+      "name": "EvoIR.Machine.ArgsRelated",
+      "type": "List EvoIR.Core.Source.Value → List EvoIR.Machine.Value → Prop",
+      "sha256": "38f2642c16c0f3194699ac1188f9e65883579f3aaab105cedc065e14f09de764"
+    },
+    {
       "name": "EvoIR.Pipeline.checkPipeline",
       "type": "EvoIR.Pipeline.Input → Bool",
       "sha256": "cc2c1d90e5bd3cfca00700b666a3352a88b8bb6ff804c229e8210c311963f27f"
@@ -9278,8 +9294,8 @@
     },
     {
       "name": "EvoIR.Core.IR.tokenized",
-      "type": "List EvoIR.Core.IR.Ty → optParam Bool false → Except String Bool",
-      "sha256": "4b456d1d71f2edae7a642ee179add0c37678df53b5e06baf9d50e5733427940b"
+      "type": "List EvoIR.Core.IR.Ty → Except String Bool",
+      "sha256": "dfad4ffe7b8bb8521c0991c636e9a79c4b710563f6f42624fd3e35783a911c52"
     }
   ],
   "segments": {
@@ -18289,16 +18305,6 @@
         "native_axioms": []
       },
       {
-        "theorem": "EvoIR.Machine.CheckedLowering.checked",
-        "proposition": "∀ {source : EvoIR.Core.IR.Program} {ssa target : EvoIR.Machine.Program} {entry : String} {parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} (self : EvoIR.Machine.CheckedLowering source ssa target entry parameters type) (values : List EvoIR.Core.Source.Value), List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → ∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry (EvoIR.Machine.loweringArguments self.tokens values) = Except.ok sourceEntry ∧ EvoIR.Machine.initial target entry (List.map EvoIR.Machine.sourceArgument values) = Except.ok targetEntry ∧ EvoIR.Machine.IRToMachineRefines source target type sourceEntry targetEntry",
-        "proof_kind": "kernel-only",
-        "core_axioms": [
-          "Quot.sound",
-          "propext"
-        ],
-        "native_axioms": []
-      },
-      {
         "theorem": "EvoIR.Machine.selection_transport_refines",
         "proposition": "∀ {ir : EvoIR.Core.IR.Program} {ssa lowered : EvoIR.Machine.Program} {resultType : EvoIR.Core.Source.IntType} {irEntry : EvoIR.Core.IR.State} {ssaEntry loweredEntry : EvoIR.Machine.State}, EvoIR.Machine.SelectionRefines ir ssa resultType irEntry ssaEntry → EvoIR.Machine.TransportRefines ssa lowered resultType ssaEntry loweredEntry → EvoIR.Machine.IRToMachineRefines ir lowered resultType irEntry loweredEntry",
         "proof_kind": "kernel-only",
@@ -18311,16 +18317,6 @@
       {
         "theorem": "EvoIR.Machine.source_machine_refines",
         "proposition": "∀ {source : EvoIR.Core.Source.Program} {ir : EvoIR.Core.IR.Program} {ssa lowered : EvoIR.Machine.Program} {resultType : EvoIR.Core.Source.IntType} {sourceEntry : EvoIR.Core.Source.State} {irEntry : EvoIR.Core.IR.State} {ssaEntry loweredEntry : EvoIR.Machine.State}, EvoIR.Core.LoweringRefines source ir resultType sourceEntry irEntry → EvoIR.Machine.SelectionRefines ir ssa resultType irEntry ssaEntry → EvoIR.Machine.TransportRefines ssa lowered resultType ssaEntry loweredEntry → EvoIR.Machine.SourceToMachineRefines source lowered resultType sourceEntry loweredEntry",
-        "proof_kind": "kernel-only",
-        "core_axioms": [
-          "Quot.sound",
-          "propext"
-        ],
-        "native_axioms": []
-      },
-      {
-        "theorem": "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair.checked",
-        "proposition": "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {entry : String} {parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} (self : EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair source target entry parameters type) (values : List EvoIR.Core.Source.Value), List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → ∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry (List.map EvoIR.Core.Symbolic.sourceValueIR values ++ [EvoIR.Core.IR.Value.memory { nextId := 1, objects := [] }, EvoIR.Core.IR.Value.world]) = Except.ok sourceEntry ∧ EvoIR.Machine.initial target entry (List.map EvoIR.Machine.sourceArgument values) = Except.ok targetEntry ∧ EvoIR.Machine.SelectionRefines source target type sourceEntry targetEntry",
         "proof_kind": "kernel-only",
         "core_axioms": [
           "Quot.sound",
@@ -19530,6 +19526,37 @@
       {
         "theorem": "EvoIR.Asm.Proof.source_asm_refines",
         "proposition": "∀ {source : EvoIR.Core.Source.Program} {ir : EvoIR.Core.IR.Program} {ssa lowered : EvoIR.Machine.Program} {allocated : EvoIR.Alloc.Program} {allocHints : EvoIR.Alloc.Hints} {asm : EvoIR.Asm.File} {frameHints : List EvoIR.Asm.FrameHint} {type : EvoIR.Core.Source.IntType} {sourceEntry : EvoIR.Core.Source.State} {irEntry : EvoIR.Core.IR.State} {ssaEntry loweredEntry : EvoIR.Machine.State} {name : String} {args : List EvoIR.Machine.Value}, EvoIR.Core.LoweringRefines source ir type sourceEntry irEntry → EvoIR.Machine.SelectionRefines ir ssa type irEntry ssaEntry → EvoIR.Machine.TransportRefines ssa lowered type ssaEntry loweredEntry → EvoIR.Machine.initial lowered name args = Except.ok loweredEntry → EvoIR.Alloc.checkAllocation lowered allocated allocHints = true → EvoIR.Asm.Check.checkAsm allocated asm frameHints = true → ∀ (asmEntry : EvoIR.Asm.State) (E : Nat), EvoIR.Asm.Proof.AbiEntry { p := allocated, asm := asm, hints := frameHints } name args asmEntry E → EvoIR.Asm.Proof.ResultView allocated name type → EvoIR.Asm.Proof.SourceToAsmRefines source asm type sourceEntry asmEntry",
+        "proof_kind": "kernel-only",
+        "core_axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "native_axioms": []
+      },
+      {
+        "theorem": "EvoIR.Machine.CheckedLowering.checked",
+        "proposition": "∀ {source : EvoIR.Core.IR.Program} {ssa target : EvoIR.Machine.Program} {entry : String} {parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} (self : EvoIR.Machine.CheckedLowering source ssa target entry parameters type) (values : List EvoIR.Core.Source.Value) (args : List EvoIR.Machine.Value), List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → EvoIR.Machine.ArgsRelated values args → ∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry (EvoIR.Machine.loweringArguments self.tokens values) = Except.ok sourceEntry ∧ EvoIR.Machine.initial target entry args = Except.ok targetEntry ∧ EvoIR.Machine.IRToMachineRefines source target type sourceEntry targetEntry",
+        "proof_kind": "kernel-only",
+        "core_axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "native_axioms": []
+      },
+      {
+        "theorem": "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair.checked",
+        "proposition": "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {entry : String} {parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} (self : EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair source target entry parameters type) (values : List EvoIR.Core.Source.Value) (args : List EvoIR.Machine.Value), List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → EvoIR.Machine.ArgsRelated values args → ∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry (List.map EvoIR.Core.Symbolic.sourceValueIR values ++ [EvoIR.Core.IR.Value.memory { nextId := 1, objects := [] }, EvoIR.Core.IR.Value.world]) = Except.ok sourceEntry ∧ EvoIR.Machine.initial target entry args = Except.ok targetEntry ∧ EvoIR.Machine.SelectionRefines source target type sourceEntry targetEntry",
+        "proof_kind": "kernel-only",
+        "core_axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "native_axioms": []
+      },
+      {
+        "theorem": "EvoIR.Core.Symbolic.MachineSelection.token_callee_registers",
+        "proposition": "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {name : String} {type : EvoIR.Core.Source.IntType} (function : EvoIR.Core.Symbolic.MachineSelection.CheckedTokenFunction source target name type) (args : List (EvoIR.Core.Symbolic.Word EvoIR.Core.Symbolic.inputWidths)) (registers : List (EvoIR.Core.Symbolic.MachineSelection.WordExpr EvoIR.Core.Symbolic.inputWidths)), function.first.widths = List.map Sigma.fst args → EvoIR.Core.Symbolic.MachineSelection.TokenCalleeRegistersDiagram function args registers",
         "proof_kind": "kernel-only",
         "core_axioms": [
           "Classical.choice",
