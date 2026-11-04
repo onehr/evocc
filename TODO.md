@@ -1161,6 +1161,8 @@ Reopening any of them needs a new owner decision after the N03 slices land.
 
   - [x] **R04i — GNU vectors on x86-64 and RISC-V64, `_Float16` on x86-64, and the last forms that the new targets refused** — `DONE`, P1; `956e0ff3`, `eace2315`, `a6ae86a4`, `0b66dc57`, `6f4d7846`, `912c51ff`, `d4456f67`, `3b413e21`, `75fff4e1`, `2736e1fe`, `55c9765f`, `143f6bb8`, `800e919a`, `1646ccdc`, `e3d7c09f`, `16b7d247`, `268c3b4b`, `5a1da12f`, `793a084c`, `2e4d8beb`, `a757d278`.
 
+  - [x] **R04j — `asm goto` on x86-64 and RISC-V64, and the GNU vector forms that GCC 14 admits** — `DONE`, P1; `5a9c211d`, `d690abb6`, `f67c81d7`, `39901046`, `03db0cdb`, `339c115a`, `e3bf73f4`, `127d9cb0`, `079ffbc0`, `2b2dbb33`, `bf0c8292`, `67ac427c`, `5a6ff509`.
+
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
   reproducibility and proof boundaries against the roadmap. Give each missing
