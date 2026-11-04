@@ -129,7 +129,7 @@ Send these lines to `evo mcp`. The test client also exercises all five tools.
 The first response is:
 
 ```json
-{"jsonrpc":"2.0","id":"start","result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"evo","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":"start","result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"evo","version":"0.2.0"}}}
 ```
 
 The notification has no response. Request 2 lists the five tools above. Request 3
