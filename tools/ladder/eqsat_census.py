@@ -452,10 +452,13 @@ def bounded_capture(argv, root, out, err, resources, started, env, watch=None, u
         code = child.wait()
         try:
             os.killpg(child.pid, 0)
+            members = True
         except ProcessLookupError:
-            completed = True
-        else:
-            completed = not live_process_group(process_group_snapshot(), child.pid)
+            members = False
+        except PermissionError:
+            # macOS answers EPERM when every member of the group is a zombie.
+            members = True
+        completed = not members or not live_process_group(process_group_snapshot(), child.pid)
         require(completed, 'descendants survived the process leader')
         if quiet:
             require(shutil.disk_usage(root).free >= resources['min_free_bytes'], 'disk reserve exhausted')
@@ -466,7 +469,7 @@ def bounded_capture(argv, root, out, err, resources, started, env, watch=None, u
         if not completed:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         child.wait()
         child.stdout.close()
