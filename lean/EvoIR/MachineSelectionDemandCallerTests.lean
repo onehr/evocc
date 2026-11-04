@@ -53,6 +53,6 @@ theorem zero_substituted_call_all_inputs (values : List Source.Value)
   have accepted : (pair (target false 0) (plan false)).isSome = true := by decide
   cases checked : pair (target false 0) (plan false) with
   | none => simp [checked] at accepted
-  | some proof => exact proof.checked values typed
+  | some proof => exact proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 end EvoIR.Core.Symbolic.MachineSelection.DemandCallerTests

@@ -38,8 +38,9 @@ def tokenCallerSuffix (source : IR.Program) (target : EvoIR.Machine.Program)
         let callee ← callees.find? (·.name == name)
         let call ← tokenCallEntry source target sf sb (spc+count) sourceBody.val.scope
           tf targetBody.val.block targetBody.val.pc targetBody.val.bank
-          callee.checked.sourceFunction callee.checked.targetFunction allChecks memoryKey worldKey
-        let calleeBody ← tokenCalleeArguments callee.checked call.val.2.2.arguments
+          callee.checked.sourceFunction callee.checked.targetFunction callee.checked.first.bounds
+          allChecks memoryKey worldKey
+        let calleeBody ← tokenCalleeRegisters callee.checked call.val.2.2.arguments call.val.2.2.registers
         let binding ← resumeBindings types sourceBody.val.scope targetBody.val.bank
           call.val.1.results call.val.2.1 callee.type
         let suffix ← tokenCallerSuffix source target sf tf type table callees depth

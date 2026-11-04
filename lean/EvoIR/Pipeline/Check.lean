@@ -76,12 +76,11 @@ def pairLinked {source : Source.Program} {ir : IR.Program} (f : Source.Function)
   pair.sourceFunction.parameters.map (·.type.type) == f.parameters.map (·.type.type) &&
   pair.sourceFunction.returnType.type == f.returnType.type
 
-/-- Each parameter of the source entry `f` has 32 or 64 bits, and a 32-bit
-parameter has a 32-bit register in block 0 of the post-SSA entry function. The
-write of an argument to a 32-bit register keeps only the low 32 bits. Thus the
-bits of an argument above its width do not change the program. A parameter
-below 32 bits is refused: the ABI leaves the bits above its width open, and the
-compiler does not extend them. -/
+/-- A parameter of the source entry `f` of 32 bits has a 32-bit register in block 0 of the
+post-SSA entry function. The write of an argument to a 32-bit register keeps only the low 32 bits.
+Thus the bits of an argument above its width do not change the program. A parameter below 32 bits
+needs no register class: the ABI leaves the bits above its width open, and the post-SSA entry
+gets the register as it is. -/
 def entryViewsOk (p : Machine.Program) (f : Source.Function) : Bool :=
   match p.functions.find? (·.name == f.name) with
   | none => false
@@ -89,7 +88,8 @@ def entryViewsOk (p : Machine.Program) (f : Source.Function) : Bool :=
     match g.blocks.find? (·.id == 0) with
     | none => false
     | some b => (b.args.zip f.parameters).all fun (r, q) =>
-      q.type.type.width == 64 || (q.type.type.width == 32 && r.class == .gpr32)
+      q.type.type.width < 32 || q.type.type.width == 64 ||
+        (q.type.type.width == 32 && r.class == .gpr32)
 
 /-- Check each rewrite step in sequence. The result is the EvoIR after the
 last step, or the index of the first step that the checker refuses. -/

@@ -71,7 +71,7 @@ theorem carry_all_inputs (values : List Source.Value)
       [("entry", 0), ("next", 1)] with
   | none => simp [selected, found] at accepted
   | some proof =>
-    obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refinement⟩ := proof.checked values typed
+    obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refinement⟩ := proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
     obtain ⟨originalStarted, composed⟩ := sound original normalized plan (by decide) .uint "carry"
       (values.map Symbolic.sourceValueIR) sourceEntry sourceStarted
       (EvoIR.Machine.step .ssa target) (EvoIR.Machine.observe .uint) targetEntry refinement
@@ -105,7 +105,7 @@ theorem dead_loop_all_inputs (values : List Source.Value)
       [("entry", 0), ("loop", 1)] with
   | none => simp [loopSelected, found] at accepted
   | some proof =>
-    obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refinement⟩ := proof.checked values typed
+    obtain ⟨sourceEntry, targetEntry, sourceStarted, targetStarted, refinement⟩ := proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
     obtain ⟨originalStarted, composed⟩ := sound loopOriginal loopNormalized loopPlan (by decide) .uint "dead_loop"
       (values.map Symbolic.sourceValueIR) sourceEntry sourceStarted
       (EvoIR.Machine.step .ssa loopTarget) (EvoIR.Machine.observe .uint) targetEntry refinement

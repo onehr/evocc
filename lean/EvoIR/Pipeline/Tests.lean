@@ -123,6 +123,12 @@ def run : IO Unit := do
     if entryViewsOk wide f then
       throw (IO.userError s!"FAIL {label}: 64-bit entry registers accepted")
     IO.println s!"PASS {label}: entry views accepted, 64-bit entry registers refused"
+    /- A parameter below 32 bits needs no register class: the ABI leaves the bits above its
+    width open, and the register is passed as it is. -/
+    let narrow := {f with parameters := f.parameters.map fun q => {q with type := ⟨.uchar, false⟩}}
+    if !entryViewsOk input.postSSA narrow || !entryViewsOk wide narrow then
+      throw (IO.userError s!"FAIL {label}: a parameter below 32 bits refused")
+    IO.println s!"PASS {label}: a parameter below 32 bits is accepted with a 32-bit or a 64-bit register"
 
 #eval run
 

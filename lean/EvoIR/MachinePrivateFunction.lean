@@ -89,8 +89,10 @@ def privateFunctionPairUsing (source : IR.Program) (target : EvoIR.Machine.Progr
   let args := (parameterWords parameters).map CWord.word
   if widths : function.widths = args.map Sigma.fst then
     if supported : type.width = 32 ∨ type.width = 64 then
+     if wideParameters : (parameterWidths parameters).all (fun width => decide (32 ≤ width)) = true then
       return ⟨by
-        intro values typed
+        intro values margs typed related
+        obtain rfl := EvoIR.Machine.args_related_wide related (values_wide typed wideParameters)
         let σ := inputSubst values
         let next := rebaseWords σ args
         let memory : IR.Memory := ⟨1, []⟩
@@ -131,6 +133,7 @@ def privateFunctionPairUsing (source : IR.Program) (target : EvoIR.Machine.Progr
           exact (function.body next memory memory 1 2 (values.map EvoIR.Machine.sourceArgument)
             [] [] type fresh (by decide) related).finish
               (private_return_boundary_refines source target type memory 1 supported)⟩
+     else none
     else none
   else none
 

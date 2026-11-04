@@ -35,10 +35,10 @@ def acyclicCalls (p : Program) : Nat → String → Bool
       | .call callee => acyclicCalls p depth callee
       | _ => true
 
-/-- A parameter has 32 or 64 bits. A result may have 1, 8 or 16 bits too (`results`). -/
-def tokenized (types : List Ty) (results : Bool := false) : Except String Bool := do
-  let ordinary := fun t => t == .bits 32 || t == .bits 64 ||
-    (results && (t == .bits 1 || t == .bits 8 || t == .bits 16))
+/-- A parameter or a result has 1, 8, 16, 32 or 64 bits. -/
+def tokenized (types : List Ty) : Except String Bool := do
+  let ordinary := fun t => t == .bits 1 || t == .bits 8 || t == .bits 16 || t == .bits 32 ||
+    t == .bits 64
   if types.all ordinary then return false
   if types.length ≥ 2 && types.drop (types.length-2) == [.memory, .world] &&
       (types.dropLast.dropLast).all ordinary then return true
@@ -117,7 +117,7 @@ def checkProgram (p : Program) : Except String Unit := do
   for f in p.functions do
     if !acyclicCalls p p.functions.length f.name then throw "recursive or external call closure"
     let tokens ← tokenized f.parameters
-    if (← tokenized f.returns true) != tokens ||
+    if (← tokenized f.returns) != tokens ||
         f.returns.length != (if tokens then 3 else 1) then throw "core return signature"
     if (effects.lookup f.name) != some f.effects then throw "incorrect derived effects"
     for b in f.blocks do checkBlockTokens f b

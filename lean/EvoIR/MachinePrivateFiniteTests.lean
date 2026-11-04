@@ -57,7 +57,7 @@ theorem private_cell_all_inputs (values : List Source.Value)
       EvoIR.Machine.SelectionRefines (source) (target) .uint sourceEntry targetEntry := by
   cases checked : privateFiniteFunctionPair (source) (target) "cell" parameters .uint with
   | none => simp [admitted, checked] at accepted
-  | some certificate => exact certificate.checked values typed
+  | some certificate => exact certificate.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 #print axioms private_cell_all_inputs
 #print axioms EvoIR.Machine.PrivateMemory.load_uninitialized_transfer

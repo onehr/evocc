@@ -207,6 +207,74 @@ theorem cutpoint_registers_rebase {Γ : Var → Nat} (σ : Subst Γ) (sources : 
     rw [element]
     exact congrArg EvoIR.Machine.Value.int each
 
+/-- The bound of a parameter of the entry. The caller passes a value below 32 bits as its register
+holds it, so the register is raw (64 bits). A value of 32 or 64 bits is the zero extension. -/
+def entryBound (width : Nat) : Nat := if width < 32 then 64 else width
+
+def entryBounds (widths : List Nat) : List Nat := widths.map entryBound
+
+/-- The valuation of an entry: input `index` is the integer register `index` of `args`. -/
+def rawSubst (args : List EvoIR.Machine.Value) : Subst inputWidths := fun name =>
+  match args[name.length]? with
+  | some (.int raw) => raw
+  | _ => 0
+
+theorem raw_subst_input (args : List EvoIR.Machine.Value) (index : Nat) (raw : BitVec 64)
+    (found : args[index]? = some (.int raw)) : rawSubst args (inputName index) = raw := by
+  simp [rawSubst, inputName, found]
+
+/-- The IR values of the entry cutpoint are the source values for the machine arguments `args`. -/
+theorem entry_value_words (values : List Source.Value) (args : List EvoIR.Machine.Value)
+    (related : EvoIR.Machine.ArgsRelated values args) (widths : List Nat)
+    (same : values.map (fun value => value.type.width) = widths) :
+    (cutpointValueWords widths (entryBounds widths)).map (Word.denote (rawSubst args)) =
+      values.map sourceValueIR := by
+  subst same
+  apply List.ext_getElem
+  · simp [cutpointValueWords, entryBounds]
+  · intro i left right
+    have hv : i < values.length := by simpa using right
+    have ha : i < args.length := by have := related.1; omega
+    obtain ⟨raw, found, low, _⟩ := related.2 i hv ha
+    have selected : rawSubst args (inputName i) = raw :=
+      raw_subst_input args i raw (by simp [ha, found])
+    have native : ¬ entryBound values[i].type.width < values[i].type.width := by
+      unfold entryBound; split <;> omega
+    simp only [List.getElem_map, cutpointValueWords, entryBounds, List.getElem_mapIdx,
+      List.getElem_zip, cutpoint_value_word_native _ _ _ native]
+    simp only [cutpointWord, Word.denote, denoteTerm, selected, denoteOp,
+      BitVec.truncate_eq_setWidth, sourceValueIR, low]
+
+/-- The registers of the entry cutpoint are the machine arguments `args`. -/
+theorem entry_register_words (values : List Source.Value) (args : List EvoIR.Machine.Value)
+    (related : EvoIR.Machine.ArgsRelated values args) (widths : List Nat)
+    (same : values.map (fun value => value.type.width) = widths) :
+    machineInputs (rawSubst args) (cutpointRegisterWords (entryBounds widths)) = args := by
+  subst same
+  apply List.ext_getElem
+  · simp [machineInputs, cutpointRegisterWords, entryBounds, related.1]
+  · intro i left right
+    have hv : i < values.length := by have := related.1; omega
+    obtain ⟨raw, found, low, high⟩ := related.2 i hv right
+    have selected : rawSubst args (inputName i) = raw :=
+      raw_subst_input args i raw (by simp [right, found])
+    have insideBounds : i < (entryBounds (values.map fun value => value.type.width)).length := by
+      simpa [entryBounds] using hv
+    have element : (cutpointRegisterWords (entryBounds (values.map fun value => value.type.width)))[i]'(by
+        simpa [cutpointRegisterWords] using insideBounds) =
+        cutpointWord (entryBound values[i].type.width) i := by
+      simp [cutpointRegisterWords, entryBounds]
+    simp only [machineInputs, List.getElem_map]
+    rw [element]
+    simp only [cutpointWord, denoteTerm, selected, denoteOp, BitVec.truncate_eq_setWidth, found]
+    congr 1
+    by_cases narrow : values[i].type.width < 32
+    · simp [entryBound, narrow]
+    · have wide := high (by omega)
+      unfold entryBound
+      rw [if_neg narrow, low]
+      exact wide.symm
+
 theorem scalar_source_binding (block : IR.Block) (words : List (Word inputWidths))
     (scope : Scope inputWidths)
     (bound : bindSlots (fun _ => .world) block.parameters (words.map Slot.word) = some scope)
@@ -250,10 +318,12 @@ private def scalarWidths : List IR.Binding → Option (List Nat)
     let tail ← scalarWidths rest
     return width :: tail
 
-/-- Without `known` every parameter is the zero extension of its IR value. With it, a
-parameter takes the bound that the width facts of the MIR give to its register. -/
-def parameterBounds (known : Option EvoIR.Machine.WidthFacts.Known) (widths : List Nat)
-    (args : List EvoIR.Machine.VReg) : List Nat :=
+/-- A parameter of the entry takes `entryBounds`. Without `known` every other parameter is the zero
+extension of its IR value. With it, a parameter takes the bound that the width facts of the MIR
+give to its register. -/
+def parameterBounds (known : Option EvoIR.Machine.WidthFacts.Known) (entry : Bool)
+    (widths : List Nat) (args : List EvoIR.Machine.VReg) : List Nat :=
+  if entry then entryBounds widths else
   match known with
   | none => widths
   | some known => (widths.zip args).map fun (width, reg) =>
@@ -272,7 +342,8 @@ def scalarCutpoint (sf : IR.Function) (tf : EvoIR.Machine.Function)
     | some b => some ⟨b, found⟩
   let widths ← scalarWidths sb.val.parameters
   if bounded : ∀ width ∈ widths, width ≤ 64 then
-    let bounds := parameterBounds known widths tb.val.args
+    let bounds := parameterBounds known (decide (sf.blocks.head? = some sb.val) && tb.val.id == 0)
+      widths tb.val.args
     let words := cutpointValueWords widths bounds
     let scope : {scope // bindSlots (fun _ => .world) sb.val.parameters
         (words.map Slot.word) = some scope} ←
@@ -315,6 +386,19 @@ theorem exact_word_carries {Γ : Var → Nat} (σ : Subst Γ) (bound : Nat) (sou
   refine ⟨?_, ?_⟩
   · rw [value, BitVec.setWidth_setWidth_of_le _ width, BitVec.setWidth_eq]
   · rw [value, BitVec.setWidth_setWidth_of_le _ fits.2, BitVec.setWidth_setWidth (by omega)]
+
+/-- The zero extensions of the words, as registers, carry the words under the bounds of an entry. -/
+theorem all_carry_entry_inputs {Γ : Var → Nat} (σ : Subst Γ) :
+    ∀ (words : List (Word Γ)), (∀ word ∈ words, word.1 ≤ 64) →
+      AllCarry σ (entryBounds (words.map Sigma.fst)) words (words.map WordExpr.input)
+  | [], _ => trivial
+  | word :: rest, bounded => by
+    have fits : word.1 ≤ entryBound word.1 ∧ entryBound word.1 ≤ 64 := by
+      have := bounded word (List.mem_cons_self ..)
+      unfold entryBound
+      split <;> omega
+    exact ⟨exact_word_carries σ (entryBound word.1) word (.input word) fits rfl,
+      all_carry_entry_inputs σ rest (fun other member => bounded other (List.mem_cons_of_mem _ member))⟩
 
 theorem checked_word_carries {Γ : Var → Nat} (σ : Subst Γ) (bound : Nat) (source : Word Γ)
     (target : WordExpr Γ) (quoted : Term Γ 64) (value : denoteTerm σ quoted = target.denote σ)

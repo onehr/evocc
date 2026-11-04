@@ -57,7 +57,7 @@ theorem identity_all_inputs (tokens : Bool) (values : List Core.Source.Value)
       have noTokens : proof.tokens = false := by
         have checked : (accepted false).map CheckedLowering.tokens = some false := by decide
         simpa [result] using checked
-      simpa only [noTokens] using proof.checked values typed
+      simpa only [noTokens] using proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
   | true =>
     have found : (accepted true).isSome = true := by decide
     cases result : accepted true with
@@ -66,7 +66,7 @@ theorem identity_all_inputs (tokens : Bool) (values : List Core.Source.Value)
       have withTokens : proof.tokens = true := by
         have checked : (accepted true).map CheckedLowering.tokens = some true := by decide
         simpa [result] using checked
-      simpa only [withTokens] using proof.checked values typed
+      simpa only [withTokens] using proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 #print axioms identity_all_inputs
 #print axioms lowerScalarPair
@@ -114,7 +114,7 @@ theorem dead_placeholder_all_inputs (values : List Core.Source.Value)
     have tokens : proof.tokens = true := by
       have checked : deadChecked.map CheckedLowering.tokens = some true := by decide
       simpa [found] using checked
-    simpa only [tokens] using proof.checked values typed
+    simpa only [tokens] using proof.checked values (values.map EvoIR.Machine.sourceArgument) typed (EvoIR.Machine.source_arguments_related values)
 
 /-! Two forms that the selection writes in another order than EvoIR does, on the
 output of the compiler. `7u & a` is `and a, #7`: the immediate is second. `(long)(int)a`

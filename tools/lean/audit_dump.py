@@ -109,10 +109,11 @@ PIPELINE_DEFINITIONS = [
     "EvoIR.Pipeline.Input",
     "EvoIR.Pipeline.RewriteStep",
     "EvoIR.Pipeline.selectEntry",
+    "EvoIR.Pipeline.entryViewsOk",
     "EvoIR.Pipeline.checkPipeline",
     "EvoIR.Pipeline.refusal",
-    # The signature rule of `EvoIR.Core.IR.checkProgram`: a parameter has 32 or 64 bits, and a result
-    # may have 1, 8 or 16 bits too.
+    # The signature rule of `EvoIR.Core.IR.checkProgram`: a parameter and a result have 1, 8, 16, 32
+    # or 64 bits.
     "EvoIR.Core.IR.tokenized",
 ]
 

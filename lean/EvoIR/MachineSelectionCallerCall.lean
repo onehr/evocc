@@ -59,10 +59,11 @@ theorem token_suffix_call (source : IR.Program) (target : EvoIR.Machine.Program)
     (tb : EvoIR.Machine.Block) (tpc : Nat) (bank : Bank inputWidths) (types : List IR.Ty)
     (memoryKey worldKey : Nat) (checks : List (Guard inputWidths))
     (callee : TokenCallee source target) (inst : IR.Instruction) (results : List EvoIR.Machine.VReg)
-    (entry : TokenCallEntryResult inputWidths callee.checked.sourceFunction callee.checked.targetFunction)
+    (entry : TokenRegisterEntry inputWidths callee.checked.sourceFunction callee.checked.targetFunction)
     (called : TokenCallEntryDiagram source target sf sb spc scope inst tf tb tpc bank results
-      callee.checked.sourceFunction callee.checked.targetFunction entry checks memoryKey worldKey)
-    (calleeBody : TokenCalleeArgumentsDiagram callee.checked entry.arguments)
+      callee.checked.sourceFunction callee.checked.targetFunction entry callee.checked.first.bounds
+      checks memoryKey worldKey)
+    (calleeBody : TokenCalleeRegistersDiagram callee.checked entry.arguments entry.registers)
     (binding : ResumeBindings types scope bank inst.results results callee.type)
     (suffix : TokenSuffixDiagram source target sf tf type table sb (spc+1) binding.scope
       tb (tpc+1) binding.bank (types ++ [.memory, .world]) types.length (types.length+1)
@@ -78,8 +79,8 @@ theorem token_suffix_call (source : IR.Program) (target : EvoIR.Machine.Program)
     ⟨callee.checked.sourceFunction.name, entry.sourceBlock.name, 0,
       entry.sourceScope.denote σ (tokenEnvironment memory), nextFrame⟩
     ⟨callee.checked.targetFunction.name, entry.targetBlock.id, 0, bankDenote σ entry.targetBank,
-      nextFrame, machineInputs σ entry.arguments⟩
-    (entry.sourceEntry σ memory nextFrame) (entry.targetEntry σ nextFrame)
+      nextFrame, registerValues σ entry.registers⟩
+    steps.2.2 (entry.sourceEntry σ memory nextFrame) (entry.targetEntry σ nextFrame)
   have continued := opened.bind (nextBoundary := TokenCallerBoundary type table owner sourceStack targetStack) (by
     rintro _ _ ⟨calleeSubst, word, afterMemory, afterFrame, raw, width, related, rfl, rfl⟩
     right
@@ -110,6 +111,6 @@ theorem token_suffix_call (source : IR.Program) (target : EvoIR.Machine.Program)
     exact suffix (returnRaw σ raw) (values ++ [.memory (afterMemory.endFrame nextFrame), .world]) appendedTypes
       (afterMemory.endFrame nextFrame) owner afterFrame incoming sourceStack targetStack observationType
       freshPassed newMemory newWorld)
-  exact continued.prepend (.next steps.1 (.refl _)) (.next steps.2 (.refl _))
+  exact continued.prepend (.next steps.1 (.refl _)) (.next steps.2.1 (.refl _))
 
 end EvoIR.Core.Symbolic.MachineSelection

@@ -279,6 +279,97 @@ private def callAccepted (result : Nat) (target : EvoIR.Machine.Program) : Bool 
       [⟨"g", type, callee⟩]
     tokenFunctionPairUsing (callSource result) target "caller" parameters .uint caller).isSome
 
+/-! A narrow parameter at the entry. The register holds the value in its low bits, and the bits
+above are open (AAPCS64): the entry takes the bound 64. The function widens the parameter with the
+extension of its type, as the compiler does (`uxtb`, `sxth`, `and #1`). A target that reads the bits
+above the width, extends with the wrong sign or width, or reads bits 1 to 7 of a `_Bool` is
+refused. -/
+
+private def narrowParameter (type : Source.IntType) : List Source.Parameter :=
+  [⟨0, ⟨type, false⟩, .none⟩]
+
+/-- `widen(x)` returns the parameter of `width` bits widened to 32 bits by `sext` or `zext`. -/
+private def widenSource (width : Nat) (signed : Bool) : IR.Function :=
+  ⟨"widen", [.bits width], [.bits 32], false, effects, [
+    ⟨"entry", [⟨0, .bits width⟩],
+      [⟨[⟨1, .bits 32⟩], .scalar (.cast (if signed then .sext else .zext) width 32), [0]⟩],
+      .return [1]⟩]⟩
+
+private def widenWith (inst : EvoIR.Machine.Instruction) : EvoIR.Machine.Function :=
+  ⟨"widen", [⟨0, [reg 0], [inst], .ret [reg 1]⟩]⟩
+
+private def widenOf (type : Source.IntType) (signed : Bool) (inst : EvoIR.Machine.Instruction) : Bool :=
+  (scalarFunctionPair ⟨[widenSource type.width signed]⟩ ⟨[widenWith inst]⟩ "widen"
+    (narrowParameter type) .uint [("entry", 0)]).isSome
+
+private def extension (op : EvoIR.Machine.ExtOp) : EvoIR.Machine.Instruction := .extend op (reg 1) (reg 0)
+
+private def keep : EvoIR.Machine.Instruction := .mov (reg 1) (reg 0)
+
+private def bitOne (mask : Nat) : EvoIR.Machine.Instruction := .binaryImm .and (reg 1) (reg 0) mask .w
+
+/-- Two byte parameters, added after their promotion to `int`. -/
+private def sumSource : IR.Function :=
+  ⟨"sum", [.bits 8, .bits 8], [.bits 32], false, effects, [
+    ⟨"entry", [⟨0, .bits 8⟩, ⟨1, .bits 8⟩], [
+      ⟨[⟨2, .bits 32⟩], .scalar (.cast .zext 8 32), [0]⟩,
+      ⟨[⟨3, .bits 32⟩], .scalar (.cast .zext 8 32), [1]⟩,
+      ⟨[⟨4, .bits 32⟩], .scalar (.bin .add 32), [2, 3]⟩], .return [4]⟩]⟩
+
+/-- `first` and `second` say whether the register of each parameter is extended before the addition. -/
+private def sumTarget (first second : Bool) : EvoIR.Machine.Function :=
+  ⟨"sum", [⟨0, [reg 0, reg 1],
+    [if first then .extend .uxtb (reg 2) (reg 0) else .mov (reg 2) (reg 0),
+     if second then .extend .uxtb (reg 3) (reg 1) else .mov (reg 3) (reg 1),
+     .binary .add (reg 4) (reg 2) (reg 3) .w], .ret [reg 4]⟩]⟩
+
+private def sumAccepted (first second : Bool) : Bool :=
+  (scalarFunctionPair ⟨[sumSource]⟩ ⟨[sumTarget first second]⟩ "sum"
+    [⟨0, ⟨.uchar, false⟩, .none⟩, ⟨1, ⟨.uchar, false⟩, .none⟩] .uint [("entry", 0)]).isSome
+
+/-- The same entry with the memory and world tokens of a function that calls. -/
+private def tokenWiden : IR.Program := ⟨[
+  ⟨"widen", [.bits 8, .memory, .world], [.bits 32, .memory, .world], false, effects, [
+    ⟨"entry", [⟨0, .bits 8⟩, ⟨1, .memory⟩, ⟨2, .world⟩],
+      [⟨[⟨3, .bits 32⟩], .scalar (.cast .zext 8 32), [0]⟩], .return [3, 1, 2]⟩]⟩]⟩
+
+private def tokenWidenOf (inst : EvoIR.Machine.Instruction) : Bool :=
+  (tokenFunctionPair tokenWiden ⟨[⟨"widen", [⟨0, [reg 0], [inst], .ret [reg 1]⟩]⟩]⟩ "widen"
+    (narrowParameter .uchar) .uint [("entry", 0)]).isSome
+
+/-! A call that passes a narrow argument. The caller leaves the register as it is, or extends it.
+The callee extends it before it reads it. The callee is checked on its own, so a callee that reads
+the bits above the width is not a callee of the module. -/
+
+private def argCallSource (width : Nat) : IR.Program := ⟨[
+  ⟨"g", [.bits width, .memory, .world], [.bits 32, .memory, .world], true, effects,
+    [⟨"entry", [⟨0, .bits width⟩, ⟨1, .memory⟩, ⟨2, .world⟩],
+      [⟨[⟨3, .bits 32⟩], .scalar (.cast .zext width 32), [0]⟩], .return [3, 1, 2]⟩]⟩,
+  ⟨"caller", [.bits 32, .memory, .world], [.bits 32, .memory, .world], false, effects,
+    [⟨"entry", [⟨0, .bits 32⟩, ⟨1, .memory⟩, ⟨2, .world⟩],
+      (if width == 1 then
+        [⟨[⟨7, .bits 32⟩], .constant 32 0, []⟩, ⟨[⟨3, .bits 1⟩], .scalar (.cmp .ne 32), [0, 7]⟩]
+      else [⟨[⟨3, .bits width⟩], .scalar (.cast .trunc 32 width), [0]⟩]) ++
+      [⟨[⟨4, .bits 32⟩, ⟨5, .memory⟩, ⟨6, .world⟩], .call "g", [3, 1, 2]⟩],
+      .return [4, 5, 6]⟩]⟩]⟩
+
+/-- The callee `g` runs `read`, and the caller runs `prepare` and passes the register `passed`. -/
+private def argCallTarget (read : EvoIR.Machine.Instruction) (prepare : List EvoIR.Machine.Instruction)
+    (passed : Nat) : EvoIR.Machine.Program := ⟨[
+  ⟨"g", [⟨0, [reg 0], [read], .ret [reg 1]⟩]⟩,
+  ⟨"caller", [⟨0, [reg 0], prepare ++ [.bl "g" [reg passed] [reg 3]], .ret [reg 3]⟩]⟩]⟩
+
+private def argCallAccepted (width : Nat) (target : EvoIR.Machine.Program) : Bool :=
+  (do
+    let callee ← tokenFunction (argCallSource width) target "g" .uint [("entry", 0)]
+    let caller ← tokenCallerFunction (argCallSource width) target "caller" .uint [("entry", 0)]
+      [⟨"g", .uint, callee⟩]
+    tokenFunctionPairUsing (argCallSource width) target "caller" parameters .uint caller).isSome
+
+/-- The bit `x != 0` of the caller: a register that is 0 or 1. -/
+private def testedBit : List EvoIR.Machine.Instruction :=
+  [.cmpImm (flag 9) (reg 0) 0 .w, .cset (reg 8) (flag 9) .ne]
+
 private def widen (op : EvoIR.Machine.ExtOp) : EvoIR.Machine.Instruction := .extend op (reg 6) (reg 3)
 
 def narrowCFGSelfTest : IO UInt32 := do
@@ -385,7 +476,54 @@ def narrowCFGSelfTest : IO UInt32 := do
     ("a caller that reads the _Bool result as it is refuses",
       !callAccepted 1 (callTarget false true (.mov (reg 6) (reg 3)))),
     ("a caller that reads the byte of a _Bool result refuses",
-      !callAccepted 1 (callTarget false true (widen .uxtb)))]
+      !callAccepted 1 (callTarget false true (widen .uxtb))),
+    -- A narrow parameter at the entry: the register is raw, and the function extends it.
+    ("unsigned char parameter, uxtb", widenOf .uchar false (extension .uxtb)),
+    ("a target that adds a narrow argument register without its extension refuses",
+      !widenOf .uchar false keep),
+    ("two byte parameters, each extended before the addition", sumAccepted true true),
+    ("two byte parameters added without their extensions refuse", !sumAccepted false false),
+    ("two byte parameters, the first one not extended, refuse", !sumAccepted false true),
+    ("two byte parameters, the second one not extended, refuse", !sumAccepted true false),
+    ("an unsigned char parameter extended with a sign refuses", !widenOf .uchar false (extension .sxtb)),
+    ("an unsigned char parameter extended from 16 bits refuses", !widenOf .uchar false (extension .uxth)),
+    ("signed char parameter, sxtb", widenOf .schar true (extension .sxtb)),
+    ("a target that zero-extends a signed narrow parameter refuses", !widenOf .schar true (extension .uxtb)),
+    ("a signed char parameter read as it is refuses", !widenOf .schar true keep),
+    ("unsigned short parameter, uxth", widenOf .ushort false (extension .uxth)),
+    ("an unsigned short parameter extended from a byte refuses", !widenOf .ushort false (extension .uxtb)),
+    ("short parameter, sxth", widenOf .short true (extension .sxth)),
+    ("a short parameter extended from a byte refuses", !widenOf .short true (extension .sxtb)),
+    ("a short parameter zero-extended refuses", !widenOf .short true (extension .uxth)),
+    ("plain char parameter, uxtb", widenOf .char false (extension .uxtb)),
+    ("_Bool parameter, bit 0", widenOf .bool false (bitOne 1)),
+    ("a callee that reads bits 1 to 7 of a _Bool parameter refuses", !widenOf .bool false (extension .uxtb)),
+    ("a _Bool parameter read as it is refuses", !widenOf .bool false keep),
+    ("a _Bool parameter masked with 3 refuses", !widenOf .bool false (bitOne 3)),
+    ("a narrow parameter with the memory and world tokens", tokenWidenOf (extension .uxtb)),
+    ("tokens: a narrow parameter read as it is refuses", !tokenWidenOf keep),
+    ("tokens: a narrow parameter extended with a sign refuses", !tokenWidenOf (extension .sxtb)),
+    -- A call that passes a narrow argument.
+    ("a caller passes the register of a byte as it is",
+      argCallAccepted 8 (argCallTarget (extension .uxtb) [] 0)),
+    ("a caller passes the extended byte",
+      argCallAccepted 8 (argCallTarget (extension .uxtb) [.extend .uxtb (reg 8) (reg 0)] 8)),
+    ("a caller that passes a register whose low bits differ from the argument refuses",
+      !argCallAccepted 8 (argCallTarget (extension .uxtb) [.binaryImm .add (reg 8) (reg 0) 1 .w] 8)),
+    ("a callee that reads a byte argument without its extension is no callee",
+      !argCallAccepted 8 (argCallTarget keep [] 0)),
+    ("a callee that extends a byte argument with a sign refuses",
+      !argCallAccepted 8 (argCallTarget (extension .sxtb) [] 0)),
+    ("a caller passes the register of a short as it is",
+      argCallAccepted 16 (argCallTarget (extension .uxth) [] 0)),
+    ("a caller that passes the low bits of a short plus one refuses",
+      !argCallAccepted 16 (argCallTarget (extension .uxth) [.binaryImm .add (reg 8) (reg 0) 1 .w] 8)),
+    ("a caller passes the bit x != 0 to a _Bool parameter",
+      argCallAccepted 1 (argCallTarget (bitOne 1) testedBit 8)),
+    ("a caller that passes the register x to a _Bool parameter refuses",
+      !argCallAccepted 1 (argCallTarget (bitOne 1) [] 0)),
+    ("a callee that reads the byte of a _Bool argument is no callee",
+      !argCallAccepted 1 (argCallTarget (extension .uxtb) testedBit 8))]
   let mut failures : UInt32 := 0
   for (name, passed) in controls do
     if !passed then
