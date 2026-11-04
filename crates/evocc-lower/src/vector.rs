@@ -294,9 +294,9 @@ impl<'a> FunctionLowerer<'a> {
         self.pack_vector(ty, elements, span, state)
     }
 
-    /// `++` and `--` on a floating vector add or subtract one in each
-    /// lane, as GCC does. The value is the vector before or after the update.
-    pub(super) fn lower_floating_vector_update(
+    /// `++` and `--` on a vector add or subtract one in each lane, as GCC
+    /// does. The value is the vector before or after the update.
+    pub(super) fn lower_vector_update(
         &mut self,
         operator: UpdateOp,
         ty: TypeId,
@@ -305,10 +305,10 @@ impl<'a> FunctionLowerer<'a> {
         span: SourceSpan,
         state: &mut State,
     ) -> Result<ExprValue, LowerError> {
-        let (kind, _) = evocc_chir::vector::floating(self.unit.types(), ty).ok_or(
+        let (element, _) = evocc_chir::vector::shape(self.unit.types(), ty).ok_or(
             LowerError::UnsupportedExpression {
                 span,
-                feature: "invalid floating vector update",
+                feature: "invalid vector update",
             },
         )?;
         let wide = is_wide_vector(self.unit.types(), self.target, ty);
@@ -333,10 +333,16 @@ impl<'a> FunctionLowerer<'a> {
         };
         let address = self.retain_temporary(address, state);
         let kept = self.retain_temporary(original.value.clone(), state);
-        let one = self.floating_constant(
-            evocc_types::floating::FloatBits::from_unsigned(kind, 1),
-            state,
-        )?;
+        let one = match evocc_chir::vector::floating(self.unit.types(), ty) {
+            Some((kind, _)) => self.floating_constant(
+                evocc_types::floating::FloatBits::from_unsigned(kind, 1),
+                state,
+            )?,
+            None => {
+                let integer = canonical_integer(self.unit.types(), self.target, element, span)?;
+                self.constant(state, integer, 1)?
+            }
+        };
         let op = if matches!(operator, UpdateOp::PreIncrement | UpdateOp::PostIncrement) {
             BinaryOp::Add
         } else {

@@ -295,8 +295,8 @@ impl<'a> FunctionLowerer<'a> {
                 state,
             );
         }
-        if evocc_chir::vector::floating(self.unit.types(), place.value_ty()).is_some() {
-            return self.lower_floating_vector_update(
+        if evocc_chir::vector::shape(self.unit.types(), place.value_ty()).is_some() {
+            return self.lower_vector_update(
                 operator,
                 place.value_ty(),
                 address,

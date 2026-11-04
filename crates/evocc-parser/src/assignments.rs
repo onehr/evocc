@@ -964,9 +964,19 @@ impl<'src, 'arena> Parser<'src, 'arena> {
     }
 
     pub(super) fn update_constraint(&self, target_ty: TypeId) -> UpdateConstraint {
-        // `++` and `--` add or subtract one in each lane of a floating
-        // vector, as GCC 14 does.
-        if evocc_chir::vector::floating(&self.types, target_ty).is_some() {
+        // `++` and `--` add or subtract one in each lane of a vector, as GCC
+        // 14 does. Apple clang refuses them; EvoCC keeps them for the lanes
+        // of a floating vector.
+        if evocc_chir::vector::floating(&self.types, target_ty).is_some()
+            || (!self.target_layout.follows_clang_vector_rules()
+                && matches!(
+                    self.types.get(target_ty).map(|canonical| &canonical.kind),
+                    Some(TypeKind::Vector {
+                        family: evocc_types::VectorFamily::Gnu,
+                        ..
+                    })
+                ))
+        {
             return UpdateConstraint::Scalar;
         }
         match self.operand_type_class(InferredType::Canonical(target_ty)) {

@@ -399,6 +399,16 @@ impl<'arena> PlaceProjection<'arena> {
     }
 }
 
+/// GCC 14 gives the address of a lane of any vector (EvoIR 10.1.14). Apple clang
+/// refuses it, and EvoCC keeps the lane of a floating vector addressable there.
+fn lane_has_address(types: &TypeInterner, target: &TargetDataLayout, container: TypeId) -> bool {
+    !matches!(
+        types.get(container).map(|ty| &ty.kind),
+        Some(TypeKind::Vector { .. })
+    ) || crate::vector::floating(types, container).is_some()
+        || !target.follows_clang_vector_rules()
+}
+
 /// A checked C lvalue description consumed by interpreters and lowering.
 #[derive(Debug, Clone)]
 pub struct MemoryPlace<'arena> {
@@ -590,16 +600,7 @@ impl<'arena> MemoryPlace<'arena> {
                         Some(
                             TypeKind::Array { element, .. } | TypeKind::Vector { element, .. },
                         ) if *element == element_ty => {
-                            // GCC 14 gives the address of a lane of a
-                            // floating vector (EvoIR 10.1.14); a lane of an integer
-                            // vector has no address.
-                            if matches!(
-                                types.get(current).map(|ty| &ty.kind),
-                                Some(TypeKind::Vector { .. })
-                            ) && crate::vector::floating(types, current).is_none()
-                            {
-                                addressable = false;
-                            }
+                            addressable &= lane_has_address(types, target, current);
                             access_qualifiers = merge_qualifiers(
                                 access_qualifiers,
                                 types

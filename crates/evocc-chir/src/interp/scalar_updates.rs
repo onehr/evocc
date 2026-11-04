@@ -97,10 +97,9 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
                 self.offset_function_value(value, ty, CInteger::int(1), direction, span)
             }
             CValue::Aggregate { ty, .. }
-                if crate::vector::floating(self.unit.types(), ty).is_some() =>
+                if crate::vector::shape(self.unit.types(), ty).is_some() =>
             {
                 // One is added to or subtracted from each lane, as GCC does.
-                let (kind, _) = crate::vector::floating(self.unit.types(), ty).unwrap();
                 let operation = crate::vector::VectorExpr {
                     op: crate::vector::VectorOp::Binary(if direction == OffsetDirection::Add {
                         BinaryOp::Add
@@ -111,10 +110,18 @@ impl<'unit, 'arena> Interpreter<'unit, 'arena> {
                     facts: ExprFacts::value(ty),
                     span,
                 };
-                let one = CValue::Floating(evocc_types::floating::FloatBits::from_unsigned(
-                    self.target.float_format(kind),
-                    1,
-                ));
+                let one = match crate::vector::floating(self.unit.types(), ty) {
+                    Some((kind, _)) => {
+                        CValue::Floating(evocc_types::floating::FloatBits::from_unsigned(
+                            self.target.float_format(kind),
+                            1,
+                        ))
+                    }
+                    None => {
+                        let (element, _) = crate::vector::shape(self.unit.types(), ty).unwrap();
+                        CValue::Integer(CInteger::from_raw(1, self.integer_type(element, span)?))
+                    }
+                };
                 self.apply_vector(&operation, &[previous, one])
             }
             CValue::Aggregate { ty, .. } if crate::complex::admitted(self.unit.types(), ty) => {

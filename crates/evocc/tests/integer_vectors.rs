@@ -548,7 +548,7 @@ fn vector_index_checks_keep_the_entire_operand_width() {
 }
 
 #[test]
-fn small_vector_abi_lowers_without_admitting_non_consensus_operations() {
+fn small_vector_abi_lowers_and_darwin_refuses_what_apple_clang_refuses() {
     // L06: tiny vectors at a call boundary follow the target rule; the
     // crossed tests are in tiny_vector_abi.rs.
     let source = include_str!("../../../tests/fixtures/integer-vector-small.c");
@@ -558,14 +558,32 @@ fn small_vector_abi_lowers_without_admitting_non_consensus_operations() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // GCC 14 admits `++` and the address of a lane of an integer vector
+    // (M6c); Apple clang refuses both, so Darwin keeps E2102.
     for source in [
         "typedef int v __attribute__((vector_size(16))); void f(v *p){(*p)++;}",
         "typedef int v __attribute__((vector_size(16))); int *f(v *p){return &(*p)[0];}",
     ] {
         let out = run(source, "--emit=evoir");
         assert!(
-            !out.status.success(),
-            "accepted a non-consensus GNU vector operation: {source}"
+            out.status.success(),
+            "{source}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let file =
+            std::env::temp_dir().join(format!("evocc-vector-darwin-{}.c", std::process::id()));
+        fs::write(&file, source).unwrap();
+        let darwin = Command::new(env!("CARGO_BIN_EXE_evocc"))
+            .args(["--target=aarch64-apple-darwin", "--emit=evoir"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        fs::remove_file(file).unwrap();
+        assert!(!darwin.status.success(), "Darwin admits {source}");
+        assert!(
+            String::from_utf8_lossy(&darwin.stderr).contains("E2102"),
+            "{source}: {}",
+            String::from_utf8_lossy(&darwin.stderr)
         );
     }
 }
