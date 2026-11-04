@@ -148,9 +148,11 @@ was found in the read-only process check at this planning checkpoint.
 Owner decision of 2026-10-28: EvoCC 0.2.0 is extendable, easy to adopt and ready for production
 use. It supports AArch64 (Linux and macOS), x86-64 Linux userspace and RISC-V (RV64GC) Linux
 userspace. The proof-required path stays AArch64 Linux only and refuses the other targets with
-exit status 6. The foundation (Q01 to Q05) shipped in release 0.1.0. Five parts remain: x86-64,
-RISC-V, Lean `core-v2`, the EqSat kit, and the release. AArch64 output stays byte-identical
-through x86-64 and RISC-V, apart from named fixes.
+exit status 6. The owner set the requirement of 0.2.0 on 2026-11-04: RISC-V64, x86-64 and the EqSat
+kit. The proof path of 0.2.0 is V09 to V10h, and its profile keeps the name `core-v1`. V11 moves to
+0.3.0. The foundation (Q01 to Q05) shipped in release 0.1.0. The x86-64 and RISC-V parts, the proof
+path and the EqSat kit are done. The release remains. AArch64 output stays byte-identical through
+x86-64 and RISC-V, apart from named fixes.
 
 - [x] **Q01 — Size limits with a ratchet** — `DONE`, P1. `f40be062`.
 - [x] **Q02 — Split the four largest source files** — `DONE`, P1. `d87152d5`, `1de19c93`, `b1f6490f`, `5fc8b241`.
@@ -183,8 +185,8 @@ through x86-64 and RISC-V, apart from named fixes.
   - A signed left shift is outside `core-v1` (exit status 6).
   - Seven generated programs fail for a cause outside the narrow types: p040, p145 and p208 at `lowering` (p040: a byte set to the constant 0 and masked with `& 2` keeps an `and` that the normalizer cannot fold under a 1-bit bound), and p223, p226, p262 and p370 at allocation (cause not found). The `int` twin of each fails the same way (`out/lean-core-v2/V10g-b/report.md`, finding 1).
   - The checker timeout of 120 s depends on the load: p183, p177 and p251 time out at load 100 to 190 and pass with 900 s, p115, p106, p346 and p153 time out in the original programs too, and p178 needs 1,796 s (`out/lean-core-v2/V10g-b/report.md`, finding 2).
-- [x] **V10 — `char`, `short` and `_Bool` in `core-v2`** — `DONE`, P1. `8d6f48d2`, `924cdc99`, `0787ddb1`.
-- [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1.
+- [x] **V10 — `char`, `short` and `_Bool` in `core-v1`** — `DONE`, P1. `8d6f48d2`, `924cdc99`, `0787ddb1`.
+- [ ] **V11 — Frame objects at the assembly stage: `&local` and local arrays** — `LATER`, P1, 0.3.0.
   - V11e: the private cutpoints keep the zero extension, so a raw narrow register in a function with private memory is refused, and
     so is a function with private memory and a parameter below `int`. `PrivateInput.word` needs the register word and its bound
     (`MachinePrivateBinding.lean`, `Core/PrivateProject.lean`). `CheckedPrivateFunction.wide` keeps the result of such a function at
