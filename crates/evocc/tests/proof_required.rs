@@ -901,33 +901,42 @@ fn a_narrow_truncation_of_a_mask_may_be_compared_with_zero() {
     );
 }
 
-/// A narrow parameter stays outside the profile, until the machine levels admit one. The rule is
-/// `NarrowSignature`. A callee in the closure counts.
+/// Each of the six narrow types may be a parameter. The ABI leaves the bits above the width open,
+/// and the callee extends the parameter before it reads it.
 #[test]
-fn a_narrow_parameter_is_refused() {
-    for text in [
-        "int f(char c) { return c; }",
-        "int f(signed char c) { return c; }",
-        "int f(unsigned short c) { return c; }",
-        "int f(short c) { return c; }",
-        "int f(_Bool c) { return c; }",
-        "char f(short c) { return c; }",
-        "static int g(unsigned char x) { return x; } int f(int x) { return g(x); }",
-        "static char g(unsigned char x) { return x; } int f(int x) { return g(x); }",
-    ] {
-        let source = source_file(text);
-        let directory = new_directory();
-        let output = run_proof(
-            &directory,
-            &lean_checker(),
-            &["--core-entry=f"],
-            &source,
-            &[],
-        );
-        let message = "entry `f` is outside core-v1: NarrowSignature";
-        assert_refused(&output, &directory, UNSUPPORTED, message);
-        std::fs::remove_file(source).unwrap();
-    }
+fn each_narrow_type_may_be_a_parameter() {
+    accept_text(
+        "int p_char(char c) { return c; }\nint p_schar(signed char c) { return c; }\nint p_uchar(unsigned char c) { return c; }\nint p_short(short c) { return c; }\nint p_ushort(unsigned short c) { return c; }\nint p_bool(_Bool c) { return c; }\nint p_mixed(signed char a, unsigned short b, _Bool c) { return a + b + c; }\n",
+        &["p_char", "p_schar", "p_uchar", "p_short", "p_ushort", "p_bool", "p_mixed"],
+    );
+}
+
+/// A caller passes a narrow argument as its register holds it, and the callee extends it. A callee with
+/// external linkage stays a call, and the compiler inlines a static callee without a loop.
+#[test]
+fn a_call_may_pass_narrow_arguments_and_return_a_narrow_result() {
+    accept_text(
+        "unsigned char add8(unsigned char a, signed char b) { return a + b; }\nint f(int x, int y) { return add8(x, y); }\nshort neg(short v) { return -v; }\nshort h(short s) { return neg(neg(s)); }\n",
+        &["add8", "f", "neg", "h"],
+    );
+}
+
+/// A loop reads a narrow parameter and carries it.
+#[test]
+fn a_loop_may_read_a_narrow_parameter() {
+    accept_text(
+        "int sum(unsigned char n) { int s = 0; for (unsigned char i = 0; i < n; i++) s += i; return s; }\nint countdown(signed char n) { int s = 0; while (n > 0) { s += n; n--; } return s; }\nint flags(_Bool b, unsigned short k) { int s = 0; for (int i = 0; i < k; i++) s += b; return s; }\n",
+        &["sum", "countdown", "flags"],
+    );
+}
+
+/// A callee with a loop and a narrow parameter stays a call, and every function of the output is a checked entry.
+#[test]
+fn a_callee_loop_may_read_a_narrow_parameter() {
+    accept_text(
+        "static int g(unsigned char n) { int s = 0; while (n) { s += n; n--; } return s; }\nint f(int x) { return g(x); }\nstatic signed char h(signed char n) { while (n > 0) n -= 3; return n; }\nint k(int x) { return h(x) + h(-x); }\n",
+        &["g", "f", "h", "k"],
+    );
 }
 
 /// Each of the six narrow types may be a result, with parameters of 32 and 64 bits. The ABI leaves

@@ -34,10 +34,6 @@ pub enum CoreRefusal {
     Fallthrough,
     /// EvoIR 3.10: a call that returns twice is outside `core-v1`.
     ReturnsTwice,
-    /// A parameter of an integer type below `int`. A local, a cast, an operand and a result
-    /// may have such a type. The machine levels of the checker take an argument of 32 or 64
-    /// bits only.
-    NarrowSignature,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -220,7 +216,7 @@ impl Closure<'_, '_> {
             if !parameter.attributes.is_empty() {
                 return Err(error(CoreRefusal::Attributes, parameter.span));
             }
-            body.parameter_type(parameter.ty, parameter.span)?;
+            body.ty(parameter.ty, parameter.span)?;
             let symbol = parameter
                 .symbol
                 .ok_or(error(CoreRefusal::Signature, parameter.span))?;
@@ -276,15 +272,6 @@ impl Body<'_, '_> {
         let integer = crate::integer::integer_type_for_rank(rank);
         if !matches!(integer.bits(), 1 | 8 | 16 | 32 | 64) {
             return Err(error(CoreRefusal::Type, span));
-        }
-        Ok(integer)
-    }
-
-    /// The type of a parameter: 32 or 64 bits.
-    fn parameter_type(&self, ty: TypeId, span: SourceSpan) -> Result<CIntegerType> {
-        let integer = self.ty(ty, span)?;
-        if integer.bits() < 32 {
-            return Err(error(CoreRefusal::NarrowSignature, span));
         }
         Ok(integer)
     }
