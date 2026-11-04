@@ -36,7 +36,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_dump import DUMP_TEMPLATE, PIPELINE_DEFINITIONS, PIPELINE_STATEMENTS  # noqa: E402
+from audit_dump import (  # noqa: E402
+    DUMP_TEMPLATE, ENTRY_STATEMENTS, PIPELINE_DEFINITIONS, PIPELINE_STATEMENTS
+)
 from registry_to_lean import (  # noqa: E402
     RegistryError, choose_registries, extract_registry, lean_ident, parse_rule
 )
@@ -327,8 +329,6 @@ RECORDED_DEFINITIONS = [
     "EvoIR.Machine.SourceToMachineRefines",
     "EvoIR.Machine.ObservedProgress",
     "EvoIR.Machine.loweringArguments",
-    "EvoIR.Machine.ArgRelated",
-    "EvoIR.Machine.ArgsRelated",
     "EvoIR.Machine.CheckedLowering",
     "EvoIR.Machine.checkLoweringWithPlan",
     "EvoIR.Machine.checkLowering",
@@ -391,19 +391,6 @@ CORE_PRIMITIVE_TARGETS = [
         "Option (EvoIR.Machine.CheckedLowering source ssa target entry parameters type)",
     ),
     (
-        "EvoIR.Machine.CheckedLowering.checked",
-        "∀ {source : EvoIR.Core.IR.Program} {ssa target : EvoIR.Machine.Program} {entry : String} "
-        "{parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} "
-        "(self : EvoIR.Machine.CheckedLowering source ssa target entry parameters type) "
-        "(values : List EvoIR.Core.Source.Value) (args : List EvoIR.Machine.Value), "
-        "List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → "
-        "EvoIR.Machine.ArgsRelated values args → "
-        "∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry "
-        "(EvoIR.Machine.loweringArguments self.tokens values) = Except.ok sourceEntry ∧ "
-        "EvoIR.Machine.initial target entry args = Except.ok targetEntry ∧ "
-        "EvoIR.Machine.IRToMachineRefines source target type sourceEntry targetEntry",
-    ),
-    (
         "EvoIR.Machine.selection_transport_refines",
         "∀ {ir : EvoIR.Core.IR.Program} {ssa lowered : EvoIR.Machine.Program} "
         "{resultType : EvoIR.Core.Source.IntType} {irEntry : EvoIR.Core.IR.State} "
@@ -421,20 +408,6 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Machine.SelectionRefines ir ssa resultType irEntry ssaEntry → "
         "EvoIR.Machine.TransportRefines ssa lowered resultType ssaEntry loweredEntry → "
         "EvoIR.Machine.SourceToMachineRefines source lowered resultType sourceEntry loweredEntry",
-    ),
-    (
-        "EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair.checked",
-        "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {entry : String} "
-        "{parameters : List EvoIR.Core.Source.Parameter} {type : EvoIR.Core.Source.IntType} "
-        "(self : EvoIR.Core.Symbolic.MachineSelection.TokenSelectionPair source target entry parameters type) "
-        "(values : List EvoIR.Core.Source.Value) (args : List EvoIR.Machine.Value), "
-        "List.map EvoIR.Core.Source.Value.type values = List.map (fun p => p.type.type) parameters → "
-        "EvoIR.Machine.ArgsRelated values args → "
-        "∃ sourceEntry targetEntry, EvoIR.Core.IR.initial source entry "
-        "(List.map EvoIR.Core.Symbolic.sourceValueIR values ++ "
-        "[EvoIR.Core.IR.Value.memory { nextId := 1, objects := [] }, EvoIR.Core.IR.Value.world]) = Except.ok sourceEntry ∧ "
-        "EvoIR.Machine.initial target entry args = Except.ok targetEntry ∧ "
-        "EvoIR.Machine.SelectionRefines source target type sourceEntry targetEntry",
     ),
     (
         "EvoIR.Core.Symbolic.MachineSelection.tokenModulePair",
@@ -458,16 +431,6 @@ CORE_PRIMITIVE_TARGETS = [
         "(args : List (EvoIR.Core.Symbolic.Word EvoIR.Core.Symbolic.inputWidths)), "
         "function.first.widths = List.map Sigma.fst args → "
         "EvoIR.Core.Symbolic.MachineSelection.TokenCalleeArgumentsDiagram function args",
-    ),
-    (
-        "EvoIR.Core.Symbolic.MachineSelection.token_callee_registers",
-        "∀ {source : EvoIR.Core.IR.Program} {target : EvoIR.Machine.Program} {name : String} "
-        "{type : EvoIR.Core.Source.IntType} "
-        "(function : EvoIR.Core.Symbolic.MachineSelection.CheckedTokenFunction source target name type) "
-        "(args : List (EvoIR.Core.Symbolic.Word EvoIR.Core.Symbolic.inputWidths)) "
-        "(registers : List (EvoIR.Core.Symbolic.MachineSelection.WordExpr EvoIR.Core.Symbolic.inputWidths)), "
-        "function.first.widths = List.map Sigma.fst args → "
-        "EvoIR.Core.Symbolic.MachineSelection.TokenCalleeRegistersDiagram function args registers",
     ),
     (
         "EvoIR.Core.Symbolic.MachineSelection.token_demand_callee",
@@ -1594,7 +1557,7 @@ CORE_PRIMITIVE_TARGETS = [
         "EvoIR.Core.IR.initial t \"abs\" [EvoIR.Core.IR.Value.bits 32 x] = Except.ok t₀ ∧ "
         "EvoIR.Core.LoweringRefines s t EvoIR.Core.Source.IntType.int s₀ t₀",
     ),
-] + PIPELINE_STATEMENTS
+] + PIPELINE_STATEMENTS + ENTRY_STATEMENTS
 
 EVALUATOR_TARGETS = [
     (
