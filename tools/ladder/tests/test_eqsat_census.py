@@ -1,14 +1,18 @@
 """Scope/cap denominators must not conflate replay, quota and matcher work."""
 import copy
+import errno
+import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from tools.ladder.eqsat_census import chain_census, report_census, run_smoke, validate_smoke
+from tools.ladder.eqsat_census import bounded_capture, chain_census, report_census, run_smoke, validate_smoke
 from tools.ladder.eqsat_chain import digest
 
 FIXTURE = Path(__file__).resolve().parents[3] / 'tests/fixtures/eqsat-chains/verified-chain/chain.json'
@@ -360,6 +364,36 @@ class SmokeBoundaryTests(unittest.TestCase):
         _, receipt = self.invoke()
         self.assertEqual(receipt['status'], 'COLLECTION_FAILED')
         self.assertIn('watchdog', receipt['error'])
+
+
+class ProcessGroupProbeTest(unittest.TestCase):
+    """macOS answers `killpg(group, 0)` with EPERM when every member of the group is a zombie."""
+
+    RESOURCES = dict(timeout_seconds=60, output_bytes=4096, min_free_bytes=0)
+
+    def capture(self, state):
+        """Run a child that exits at once; `os.killpg` raises EPERM; `state` is the snapshot row of its group."""
+        out, err, groups = io.BytesIO(), io.BytesIO(), []
+
+        def killpg(group, number):
+            groups.append(group)
+            raise PermissionError(errno.EPERM, 'Operation not permitted')
+
+        def snapshot():
+            return ''.join(f'{group + 1} {group} {state}\n' for group in groups)
+
+        with patch('tools.ladder.eqsat_census.os.killpg', side_effect=killpg), \
+                patch('tools.ladder.eqsat_census.process_group_snapshot', side_effect=snapshot):
+            code = bounded_capture([sys.executable, '-c', 'print(7)'], tempfile.gettempdir(), out, err,
+                                   self.RESOURCES, time.monotonic(), dict(os.environ))
+        return code, out.getvalue()
+
+    def test_a_group_of_zombies_is_a_finished_group(self):
+        self.assertEqual(self.capture('Z'), (0, b'7\n'))
+
+    def test_a_live_member_is_still_refused_when_killpg_gives_eperm(self):
+        with self.assertRaisesRegex(Exception, 'descendants survived the process leader'):
+            self.capture('S')
 
 
 if __name__ == '__main__':
