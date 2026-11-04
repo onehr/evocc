@@ -13,16 +13,16 @@ Lake ([Installation](install.md#build-from-source)).
 You also need a function in the checked subset. Its name is `core-v1`. In short, it covers
 integer functions:
 
-- the types `int`, `long` and `long long`, signed and unsigned, and for a local, a cast or an
-  operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and `unsigned short`;
+- the types `int`, `long` and `long long`, signed and unsigned, and for a parameter, a result, a
+  local, a cast or an operand also `_Bool`, `char`, `signed char`, `unsigned char`, `short` and
+  `unsigned short`;
 - arithmetic, bitwise, comparison, conditional and logical operators, and casts between these
   types;
 - local variables, `if`, `while`, `do`, `for`, `switch`, `break`, `continue` and `return`;
 - direct calls to other functions in the subset, with no recursion.
 
 Pointers, arrays, structures, global variables, floating point, `goto` and calls to
-outside functions are not in the subset. A parameter of a type below `int` is not in it
-either. The
+outside functions are not in the subset. The
 [verification contract, section 2](https://github.com/onehr/evocc/blob/main/spec/verification.md#2-the-checked-subset-core-v1)
 gives the full list.
 
@@ -356,6 +356,32 @@ $ grep -B2 -A2 ret odd.s
 
 Every path sets `w1` with `cset`, so `w0` holds 0 or 1. A checked function that calls `odd` must
 extend the result before it reads more than the low bits.
+
+## Check a narrow parameter
+
+A function may take a type below `int`. AAPCS64 leaves the bits above the width of the argument
+open, so the checker proves the function for every value of these bits. A function that reads them
+without an extension is refused. A checked caller passes a narrow argument as its register holds it.
+Make a file `widen.c`:
+
+```c
+int widen(signed char c, unsigned char k) {
+    return c * k;
+}
+```
+
+```console
+$ evo prove widen.c -o widen.s
+checked from typed Core source to final assembly text: $TMPDIR/evo-proof-17259-1793767454934104000/checked/record.json
+$ grep -A6 '^.Lwiden_block0:' widen.s
+.Lwiden_block0:
+    sxtb w0, w0
+    uxtb w1, w1
+    smull x2, w0, w1
+    sbfx x3, x2, #0, #32
+    cmp x2, x3
+    b.ne .Lwiden_block1
+```
 
 ## See a refusal
 
