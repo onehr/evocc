@@ -36,9 +36,9 @@ On Linux, use the name with `aarch64-unknown-linux-gnu`, and use `sha256sum -c -
 The archive holds one directory. The root holds the README, the files `LICENSE`, `NOTICE` and
 `THIRD-PARTY-NOTICES.md`, and its own `SHA256SUMS`. Its `licenses/runtime/` directory holds the
 license texts of the code from other projects inside the programs. Its `sysroot/` directory holds
-the Linux headers for `--target=aarch64-unknown-linux-gnu`, and `sysroot/licenses/` holds the
-license texts of the Debian packages that the headers come from. Its `bin/` directory holds the
-four programs of EvoCC:
+the Linux headers for `--target=aarch64-unknown-linux-gnu`, `--target=x86_64-unknown-linux-gnu` and
+`--target=riscv64-unknown-linux-gnu`, and `sysroot/licenses/` holds the license texts of the Debian
+packages that the headers come from. Its `bin/` directory holds the four programs of EvoCC:
 
 | Program | What it does |
 |---|---|

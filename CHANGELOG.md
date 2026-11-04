@@ -38,6 +38,8 @@ All notable changes to EvoCC are listed in this file. The format follows
 
 - The Lean receipt digests the whole term of each pinned definition. It used to digest the text that Lean prints with its default options. That text elided the proofs inside 12 of the 281 definitions, and for a structural recursion it held only the wrapper `Nat.brecOn`: the body is an auxiliary definition, so a change of the body of 21 definitions kept the digest. The dump now prints with every argument, universe level and proof, and adds the auxiliary definitions that Lean generated for the definition. 264 of the 281 digests change once; no Lean source and no theorem change (`tools/lean/tests/test_audit_dump.py`, `spec/verification.md` 3.2.1).
 
+- The release archive holds the Linux headers of all three Linux targets: `sysroot/TRIPLE/`, the license texts of their Debian packages in `sysroot/licenses/TRIPLE/` and the contract `sysroot/TRIPLE.json`, for `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu` and `riscv64-unknown-linux-gnu`. `tools/release.sh` refuses the archive when a header or a license text differs from its contract (`tools/tests/test_release_sysroots.py`).
+
 ## [0.1.0] - 2026-10-30
 
 The first public version.

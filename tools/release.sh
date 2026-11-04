@@ -27,9 +27,11 @@
 # THIRD-PARTY-NOTICES.md, README.md and SHA256SUMS for those files. It also
 # holds licenses/runtime/: the license texts of musl, libuv and GMP, which the
 # binaries contain. Each text must have the SHA-256 that this script pins, or
-# no archive is written. The archive also includes sysroot/ when the exported
-# Linux headers exist: the headers, the license texts of their Debian packages
-# in sysroot/licenses/ and the contract.
+# no archive is written. The archive also includes, for each of
+# aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu and
+# riscv64-unknown-linux-gnu whose exported Linux headers exist: the headers in
+# sysroot/TRIPLE/, the license texts of their Debian packages in
+# sysroot/licenses/TRIPLE/ and the contract in sysroot/TRIPLE.json.
 # Every header and license text must match the tracked contract and is listed
 # in SHA256SUMS. The archive is deterministic. Entries are sorted, owner and
 # group are 0, and every mtime is SOURCE_DATE_EPOCH, else the commit time of
@@ -210,23 +212,25 @@ if {path: hashlib.sha256(data).hexdigest() for path, data in found.items()} != r
     raise SystemExit("release: licenses/runtime/ differs from the pinned license texts; "
                      "no archive written")
 entries.extend((f"licenses/runtime/{path}", 0o644, data) for path, data in sorted(found.items()))
-sysroot = Path("sysroot/aarch64-unknown-linux-gnu")
-if sysroot.exists():
-    contract_path = Path("contracts/sysroot-aarch64-unknown-linux-gnu.json")
+for triple in ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "riscv64-unknown-linux-gnu"):
+    sysroot = Path("sysroot") / triple
+    if not sysroot.exists():
+        continue
+    contract_path = Path(f"contracts/sysroot-{triple}.json")
     contract = json.loads(contract_path.read_text())
     # The headers, and the license texts of the Debian packages that own them.
     for tree, pinned, kind in ((sysroot, contract["files"], "headers"),
-                               (Path("sysroot/licenses/aarch64-unknown-linux-gnu"),
+                               (Path("sysroot/licenses") / triple,
                                 contract.get("licenses"), "header licenses")):
         found = {path.relative_to(tree).as_posix(): path.read_bytes()
                  for path in tree.rglob("*") if path.is_file()}
         actual = {name: hashlib.sha256(data).hexdigest() for name, data in found.items()}
         if not pinned or actual != pinned:
-            raise SystemExit(f"release: Linux {kind} differ from their contract; no archive written. "
-                             "Run tools/export-sysroot.sh again into an empty directory")
+            raise SystemExit(f"release: {triple} {kind} differ from their contract; no archive written. "
+                             f"Run tools/export-sysroot.sh --target {triple} again into an empty directory")
         entries.extend((f"{tree.as_posix()}/{path}", 0o644, data)
                        for path, data in sorted(found.items()))
-    entries.append(("sysroot/aarch64-unknown-linux-gnu.json", 0o644, contract_path.read_bytes()))
+    entries.append((f"sysroot/{triple}.json", 0o644, contract_path.read_bytes()))
 sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {arc}\n"
                for arc, _, data in sorted(entries))
 entries.append(("SHA256SUMS", 0o644, sums.encode()))
