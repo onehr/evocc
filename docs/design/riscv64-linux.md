@@ -354,9 +354,11 @@ added. R07d must test fenv save/restore and native/interpreter agreement.
 Keep target templates and constraint interpretation separate from AArch64.
 Start with operand-free barriers and then the bounded integer/memory subset
 that the pinned applications use. Support declared uses, outputs, ties,
-early clobbers and named register clobbers. Refuse unknown modifiers,
-constraints and `asm goto` shapes until their control-flow and allocation
-handling have tests. Do not interpret an Arm `Q` or `w` constraint as a
+early clobbers and named register clobbers. Refuse unknown modifiers and
+constraints. `asm goto` is admitted (M6c): the shared terminator carries the
+labels and their edge values through allocation, the template prints `%l[N]` as
+the label of the Nth successor, and a jump to the fall-through block follows
+unless it is next. Do not interpret an Arm `Q` or `w` constraint as a
 RISC-V promise merely because it is present in shared text today.
 
 ### 3.12 Traps
@@ -552,7 +554,7 @@ cell is an explicit refusal, never a dropped operation.
 | `MTerm::Cb`, `MTerm::Tb` | Zero or bit test, then the same range-safe transfer. | b |
 | `MTerm::Ret` | Place the declared ABI results, restore frame and `ret`; reject excess unclassified results. | b/c/d |
 | `MTerm::Brk` | Reason metadata/register followed by `ebreak`; signal status 133 in the measured lane. | b |
-| `MTerm::AsmGoto` | Refuse until a separately tested target constraint/edge implementation exists. | outside |
+| `MTerm::AsmGoto` | The template with each `%l[N]` spelled as the label of the Nth successor, then a jump to the fall-through block unless it is next. | c, e |
 
 `LoadKind` and `StoreKind` scalar subtypes use the same alignment and extension
 rules. Half/bfloat/vector forms without an audited scalar legalization refuse;

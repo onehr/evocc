@@ -1,6 +1,6 @@
 # EvoIR Specification
 
-**Revision 3.14.0** | **Pinned ground truth**
+**Revision 3.15.0** | **Pinned ground truth**
 
 > EvoIR is a typed, contextual equality substrate over explicit state. It is the
 > single semantic contract of the parser, the C lowering, equality saturation,
@@ -1530,7 +1530,7 @@ binding to a register that is also a clobber.
 
 A clobber names a register in any width (`rax`, `eax`, `ax`, `al`, `ah`, `r8d`, `xmm3`) and
 stands for the whole register. A clobber of `rbp` is `E4009` in EvoMIR, as a clobber of `x29` is. No
-clobber names `rsp`: it is `E3021`, as `sp` is on AArch64. `asm goto` is `E4009` on x86-64.
+clobber names `rsp`: it is `E3021`, as `sp` is on AArch64. An `asm goto` template prints `%l[label]` and `%l<N>` as the label of its successor block (the numbering of AArch64 above) and takes the width letters for its other references.
 
 **RISC-V64 operands.** C lowering for `riscv64-unknown-linux-gnu` keeps the constraints of the
 table above and names a register by its ABI name: `zero ra sp gp tp`, `t0` to `t6`, `s0` to `s11`,
@@ -6469,11 +6469,20 @@ Arithmetic has no scalar integer promotion of lanes. Integer-vector assignment
 can preserve equal-width lane representations across signedness; this does
 not make their declaration types compatible. Comparisons yield
 same-width integer masks (all ones/zero); scalar broadcast requires a legal
-element conversion. Compound assignments evaluate the place and RHS once.
+element conversion, and a shift count of any integer type converts to the lane
+type. On the Linux targets a mask is opaque, as in GCC 14: it converts to any
+vector of its size where a value initializes, is assigned, is passed or is
+returned, and so does `~`, unary `-` or `+` of it and an operator whose first
+operand it is. As an operand it pairs with a vector of the same lane count and
+integer lanes of its width, and a plain pair needs lanes that differ in
+signedness only. Apple clang converts a mask to any vector of its size, also as
+an operand; `%`, `&`, `|`, `^` and the shifts keep `E2102` for floating lanes.
+Compound assignments evaluate the place and RHS once.
 Signed shifts retain the GNU truncating rule (6.1) and full-width count
 check; other integer obligations and wrapping options apply per lane.
-An element can be assigned but its address is refused; vector increment/
-decrement is also outside the consensus extension set. GNU dynamic
+An element can be assigned. On the Linux targets its address is the address of
+the lane and `++` and `--` add or subtract one in each lane, as in GCC 14;
+Apple clang refuses both, so they stay `E2102` on Darwin for integer lanes. GNU dynamic
 `__builtin_shuffle` uses lane indices modulo the input lane count, while
 `__builtin_shufflevector` has constant indices (-1 produces an unspecified
 lane); conversion and equal-size reinterpretation are distinct operations.
@@ -6826,7 +6835,8 @@ them.
 **Scalar broadcast.** An integer scalar no wider than an unsigned lane converts
 to the lane's unsigned representation before broadcast, negative values
 included; a signed lane accepts a source only when the source's whole range
-fits. A wider constant broadcasts when its value fits the lane range, or, for
+fits, and on the Linux targets also a non-constant unsigned source of its own
+width, as GCC 14 does. A wider constant broadcasts when its value fits the lane range, or, for
 an unsigned lane, when it is negative and at least that width's signed
 minimum. Every other broadcast is `E2102`.
 
@@ -9293,6 +9303,8 @@ to the signature spelling.
 ---
 
 ## Revision
+
+**Revision 3.15.0, 2026-11-04.** `asm goto` on x86-64 and RISC-V64 (3.11): a template prints `%l[label]` and `%l<N>` as the label of the successor block, as on AArch64, and the x86-64 template takes the width letters. GNU vectors (3.13.6, 10.1.14): a shift count of any integer type converts to the lane type; on the Linux targets a comparison result is opaque, converts to any vector of its size where a value initializes, is assigned, is passed or is returned, and pairs with integer lanes of its width as an operand; a signed lane takes a non-constant unsigned scalar of its width; `++`, `--` and `&v[i]` work on the lanes of an integer vector. Darwin keeps `E2102` for the last three, as Apple clang refuses them, and converts a comparison result to any vector of its size. No registry, row of the Section 6.3 table or proved Core domain changes.
 
 **Revision 3.14.0, 2026-11-03.** The reservation table (2.1, 10.1.18): the module lists the registers of its global register variables, and allocation assigns none of them in any function; the text is `reserve "REG"`. The `lp64d=` piece `f16@N` (9.3, 10.1.3): a record of at most two scalars with a `_Float16` member travels NaN-boxed in a floating-point register on RISC-V64. The `f` constraint of an `asm` operand on RISC-V64 (3.11): it gives `w`, and a binding names `fa0` to `fa7`, `ft0` to `ft9` or `fs0` to `fs11`. No registry, row of the Section 6.3 table or proved Core domain changes.
 

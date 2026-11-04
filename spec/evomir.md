@@ -1,6 +1,6 @@
 # EvoMIR Specification
 
-**Revision 1.29.0** | **Pinned ground truth**
+**Revision 1.30.0** | **Pinned ground truth**
 
 ## Status and scope
 
@@ -433,10 +433,10 @@ This target admits signatures of integers, pointers, `float`, `double`,
 `long double`, `_Float16` and vectors, variadic functions, integer and SSE2 scalar operations, scalar loads and
 stores, register pairs, fixed and dynamic frame objects, spills, branches,
 calls, records that SysV passes in registers or in memory, globals, block
-addresses, `mem.copy`, atomics of one to eight bytes, inline assembly,
+addresses, `mem.copy`, atomics of one to eight bytes, inline assembly with `asm goto`,
 thread-local storage and symbol metadata.
-It refuses more than two integer or two SSE results, binary128, bfloat16,
-`asm goto` and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
+It refuses more than two integer or two SSE results, binary128, bfloat16
+and optional backend variants. Unsupported symbol metadata is refused rather than dropped. The checked
 proof path remains limited to the target in `spec/verification.md`.
 
 ## 2. Values, Registers and Classes
@@ -1852,6 +1852,8 @@ immediate by the profile spelling of the symbol or block; `%l[label]` by the
 block label; `%%` by one percent sign. In `%l[...]`, the bracket holds the
 position of the label in the declared list, counting from zero, or `bN` that
 names that position. The template text is copied verbatim and never parsed.
+An `asm.goto` is its template followed by a branch to its fall-through block,
+which emission omits when that block comes next, on every target.
 
 ### 8.4 External symbols
 
@@ -2403,6 +2405,8 @@ and the checked UB-check profile; each exporter refuses other forms.
 | `core-asm-v1` | `crates/evocc-mir/src/asm_ast.rs` (`evo-asm-ast`) | `lean/EvoIR/Asm/Reader.lean` | The assembly AST and the frame hints |
 
 ## Revision
+
+**Revision 1.30.0, 2026-11-04.** `asm goto` on x86-64 and RISC-V64. The terminator `asm.goto` is the template followed by a branch to the fall-through block, as on AArch64 (Section 8.3); `%l[N]` names the Nth successor of the declared list. The row `AsmGoto` of `targets/riscv64/expansions` is admitted with the exits `c` and `e`. The x86-64 limits (Section 1.5) no longer refuse the form. No AArch64 emitted byte changes.
 
 **Revision 1.29.0, 2026-11-03.** GNU vectors on x86-64 and RISC-V64, and `_Float16` on x86-64. The class `vec128` holds a 16-byte vector on x86-64, which a call passes in an SSE register and returns in `%xmm0` with no x87 form; a pack and an extract go through the 16 bytes below `%rsp` (Section 1.5). On RISC-V64 a vector is its bits in `gpr32` or `gpr64` registers, a pack is shifts and `or`, and `vec.extract` is the form `Vector`, which checks its index and shifts the lane down (Section 2.7). On x86-64 a half crosses a call in the low 16 bits of an SSE register and converts through the libgcc helpers (Section 1.5). The AArch64 forms do not change; no AArch64 emitted byte changes.
 

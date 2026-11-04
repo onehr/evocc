@@ -43,7 +43,7 @@ an implementation, not an ABI oracle and not a performance plan.
 | D6 | The C front end computes the SysV eightbyte classes of a record and writes them into the `byval`/`sret` mark, as it writes `hfa=` today. This is an EvoIR grammar change. | 4.12 |
 | D7 | `long double` is the x87 80-bit format in 16 bytes. EvoIR has the scalar type `f80`. An `f80` lives in an XMM register, and each x87 form runs on the x87 stack through scratch below `%rsp`. | 3.4 |
 | D8 | PIE by default. Defined symbols use RIP-relative `lea`; EvoIR `extern` and `declare` symbols use `@GOTPCREL`; calls to declarations use `@PLT`. No red-zone use, except one transient MXCSR read and the scratch of an x87 form. | 3.6, 3.7 |
-| D9 | `_Float128`, AES, `asm goto` and every optional selection, allocation and frame variant are refused on x86-64. GNU vectors, thread-local storage, inline assembly with operands and register variables are admitted (M5b, M6a, M6b). | 3.3, 3.8, 3.11 |
+| D9 | `_Float128`, AES and every optional selection, allocation and frame variant are refused on x86-64. GNU vectors, thread-local storage, inline assembly with operands, `asm goto` and register variables are admitted (M5b, M6a, M6b, M6c). | 3.3, 3.8, 3.11 |
 | D10 | A trap is `ud1l CODE(%eax), %eax`. It keeps the diagnostic number in the instruction, as `brk #imm16` does, and raises SIGILL (exit 132). | 3.12 |
 | D11 | The proof-required path refuses x86-64 explicitly with exit 6, before any export. The Lean checkers stay AArch64-only. | 8 |
 | D12 | Tests run under Apple `container` with a sealed amd64 twin of `evo-nexlab:sealed`. FP-bit-exact and baseline-ISA lanes run under QEMU, because Rosetta is not a faithful x86 oracle for NaN signs and accepts AVX2. | 5 |
@@ -533,9 +533,10 @@ writes `%rax` for the accumulator; the expansion uses its view of width `W`
   `rmi` and `g` (the immediate form for a constant, else a register, else
   memory), the markers `=`, `+` and `&`, and the modifiers `b h w k q c`. A
   register is named by its x86-64 name in EvoIR (`=r@rax`; any width and `ah`
-  to `dh` in a clobber). `asm goto`, a flag output, an x87 letter, a vector of
+  to `dh` in a clobber). A flag output, an x87 letter, a vector of
   floating lanes, another letter or modifier and a clobber of `rbp` or `rsp` are
-  refused with their code (E3021 or E4009) and a reason that names them. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
+  refused with their code (E3021 or E4009) and a reason that names them. `asm goto` is built (M6c): the
+  template prints `%l[N]` as the label of the Nth successor and a `jmp` follows to the fall-through block. A `VReg` holds the class `gpr32` or `gpr64` only, so C lowering
   writes the width of every general-register reference into the template
   (`%B %H %W %K %Q`; EvoIR 3.11) and the emitter prints `%al`, `%ah`, `%ax`,
   `%eax` or `%rax`. The ISA audit reads the instructions of a template like the
@@ -866,7 +867,7 @@ table in the first slice.
   never applies AAPCS64 even-register rounding.
 - SysV `va_start`/`va_arg` lowering (Section 3.3), built from existing forms.
 - Legalization: explicit FMA becomes an `fma`/`fmaf` helper call.
-- Refusals on x86-64: `f128`, AES, `asm goto`, more than two integer
+- Refusals on x86-64: `f128`, AES, more than two integer
   or two SSE results (E4013), and a record of at most 16 bytes without a
   `sysv` mark.
 
@@ -1235,7 +1236,7 @@ interfaces first. Tests belong to the slice that owns the code under test.
   allocator; LEA and memory-operand selection.
 - Darwin x86-64 and 32-bit x86.
 - The proof-required path and Lean checkers for x86-64 (Section 8).
-- `asm goto` and constraint letters outside the M5b subset.
+- Constraint letters outside the M5b subset.
 
 ## 7. Risks
 
