@@ -82,11 +82,7 @@ on_targets!(increment, INCREMENT, 12,
 fn darwin_keeps_e2102_for_the_forms_that_apple_clang_refuses() {
     refused_like_apple_clang("vfe-address", ELEMENT_ADDRESS, "E2102");
     refused_like_apple_clang("vfe-increment", INCREMENT, "E2102");
-    refused_like_apple_clang(
-        "vfe-signedness",
-        SCALAR_SIGNEDNESS,
-        "E2102",
-    );
+    refused_like_apple_clang("vfe-signedness", SCALAR_SIGNEDNESS, "E2102");
 }
 
 /// A scalar wider than the lane stays refused on every target (F2.c).
@@ -113,11 +109,21 @@ struct Vt {
 }
 
 const fn vt(name: &'static str, lane: &'static str, bytes: usize) -> Vt {
-    Vt { name, lane, bytes, float: false }
+    Vt {
+        name,
+        lane,
+        bytes,
+        float: false,
+    }
 }
 
 const fn fl(name: &'static str, lane: &'static str, bytes: usize) -> Vt {
-    Vt { name, lane, bytes, float: true }
+    Vt {
+        name,
+        lane,
+        bytes,
+        float: true,
+    }
 }
 
 const TYPES: [Vt; 16] = [
@@ -146,10 +152,18 @@ fn find(name: &str) -> &'static Vt {
 /// Pairs (comparison operand type, destination type) in the contexts that
 /// both GCC 14 and Apple clang admit: the destination has the size of the mask.
 const ASSIGNMENT_PAIRS: &[(&str, &[&str])] = &[
-    ("v4si", &["v4si", "v4su", "v2di", "v8hi", "v16qi", "v4sf", "v2df"]),
+    (
+        "v4si",
+        &["v4si", "v4su", "v2di", "v8hi", "v16qi", "v4sf", "v2df"],
+    ),
     ("v4su", &["v4si", "v4su", "v2dl", "v8hu"]),
     ("v4sf", &["v4si", "v4su", "v4sf", "v2du"]),
-    ("v2di", &["v2di", "v2dl", "v2du", "v2dul", "v4si", "v8hi", "v2df", "v4sf"]),
+    (
+        "v2di",
+        &[
+            "v2di", "v2dl", "v2du", "v2dul", "v4si", "v8hi", "v2df", "v4sf",
+        ],
+    ),
     ("v2dl", &["v2dl", "v2di", "v2du"]),
     ("v2df", &["v2dl", "v2di", "v2du", "v4si", "v4sf"]),
     ("v16qi", &["v16qi", "v16qu", "v8hi", "v4si", "v2di"]),
@@ -197,7 +211,12 @@ fn comparison_program(target: Target) -> String {
            }\n}\n",
     );
     for t in &TYPES {
-        writeln!(out, "typedef {} {} __attribute__((vector_size({})));", t.lane, t.name, t.bytes).unwrap();
+        writeln!(
+            out,
+            "typedef {} {} __attribute__((vector_size({})));",
+            t.lane, t.name, t.bytes
+        )
+        .unwrap();
     }
     let mut calls = String::new();
     let mut emit = |out: &mut String, s: &Vt, t: &Vt, context: &str, body: &str, uses_t: bool| {
@@ -207,7 +226,12 @@ fn comparison_program(target: Target) -> String {
         } else {
             format!("{} a, {} b", s.name, s.name)
         };
-        writeln!(out, "__attribute__((noinline)) {} {name}({params}) {{ {body} }}", t.name).unwrap();
+        writeln!(
+            out,
+            "__attribute__((noinline)) {} {name}({params}) {{ {body} }}",
+            t.name
+        )
+        .unwrap();
         let extra = if uses_t { ", t" } else { "" };
         writeln!(
             calls,
@@ -226,10 +250,29 @@ fn comparison_program(target: Target) -> String {
         for destination in *targets {
             let t = find(destination);
             // The argument form needs a function that takes the destination type.
-            writeln!(out, "__attribute__((noinline)) {} take_{}_{}({} x) {{ return x; }}", t.name, s.name, t.name, t.name).unwrap();
-            emit(&mut out, s, t, "init", &format!("{} t = a == b; return t;", t.name), false);
-            emit(&mut out, s, t, "assign", &format!("t = a == b; return t;"), true);
-            emit(&mut out, s, t, "argument", &format!("return take_{}_{}(a == b);", s.name, t.name), false);
+            writeln!(
+                out,
+                "__attribute__((noinline)) {} take_{}_{}({} x) {{ return x; }}",
+                t.name, s.name, t.name, t.name
+            )
+            .unwrap();
+            emit(
+                &mut out,
+                s,
+                t,
+                "init",
+                &format!("{} t = a == b; return t;", t.name),
+                false,
+            );
+            emit(&mut out, s, t, "assign", "t = a == b; return t;", true);
+            emit(
+                &mut out,
+                s,
+                t,
+                "argument",
+                &format!("return take_{}_{}(a == b);", s.name, t.name),
+                false,
+            );
             emit(&mut out, s, t, "return", "return a == b;", false);
         }
     }
@@ -258,7 +301,14 @@ fn comparison_program(target: Target) -> String {
         ("comma", "(0, a == b)"),
     ] {
         let (s, t) = (find("v4si"), find("v8hi"));
-        emit(&mut out, s, t, &format!("shape_{name}"), &format!("{} r = {expression}; return r;", t.name), false);
+        emit(
+            &mut out,
+            s,
+            t,
+            &format!("shape_{name}"),
+            &format!("{} r = {expression}; return r;", t.name),
+            false,
+        );
     }
     out.push_str("int main(void) {\n");
     out.push_str(&calls);
@@ -276,7 +326,10 @@ fn lane_width(t: &Vt) -> usize {
 }
 
 fn comparison_lines(target: Target) -> usize {
-    comparison_program(target).lines().filter(|line| line.contains("printf(\"f_")).count()
+    comparison_program(target)
+        .lines()
+        .filter(|line| line.contains("printf(\"f_"))
+        .count()
 }
 
 macro_rules! comparison_tests {
@@ -307,9 +360,18 @@ fn the_linux_targets_keep_the_refusals_of_gcc_14() {
                   typedef float v4sf __attribute__((vector_size(16)));\n";
     let refused: [(&str, &str); 6] = [
         ("v8hi f(v4si x) { v8hi t = x; return t; }", "E2202"),
-        ("v2di f(v4si a, v4si b, v2di t) { t += a == b; return t; }", "E2102"),
-        ("v4sf f(v4si a, v4si b, v4sf t) { t += a == b; return t; }", "E2102"),
-        ("v8hi f(v4si a, v4si b, v4si x) { v8hi t = x & (a == b); return t; }", "E2202"),
+        (
+            "v2di f(v4si a, v4si b, v2di t) { t += a == b; return t; }",
+            "E2102",
+        ),
+        (
+            "v4sf f(v4si a, v4si b, v4sf t) { t += a == b; return t; }",
+            "E2102",
+        ),
+        (
+            "v8hi f(v4si a, v4si b, v4si x) { v8hi t = x & (a == b); return t; }",
+            "E2202",
+        ),
         ("v2di f(v2di a, v2dl b) { return a + b; }", "E2102"),
         ("v4si f(v4si a, v4sf b) { return a + b; }", "E2102"),
     ];

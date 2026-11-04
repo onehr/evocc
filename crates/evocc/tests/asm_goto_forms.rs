@@ -15,7 +15,9 @@ const PROGRAM: &str = include_str!("fixtures/asm_goto_forms.c");
 /// The macros of the fixture followed by one form, without `main`.
 fn unit(form: &str) -> String {
     let marker = format!("/* FORM {form}:");
-    let start = PROGRAM.find(&marker).unwrap_or_else(|| panic!("no form {form}"));
+    let start = PROGRAM
+        .find(&marker)
+        .unwrap_or_else(|| panic!("no form {form}"));
     let end = PROGRAM[start + 1..]
         .find("/* FORM ")
         .or_else(|| PROGRAM[start + 1..].find("/* MAIN */"))
@@ -40,7 +42,11 @@ fn admitted(form: &str) {
         for level in ["-O0", "-O2"] {
             let name = format!("{}{level}", target.triple());
             if let Err(error) = evocc_assembly(&work, target, level, &source, &name) {
-                refused.push(format!("{:?} {level}: {}", target, error.lines().next().unwrap_or("")));
+                refused.push(format!(
+                    "{:?} {level}: {}",
+                    target,
+                    error.lines().next().unwrap_or("")
+                ));
             }
         }
     }
@@ -62,12 +68,42 @@ macro_rules! admitted_forms {
 mod every_form_compiles_on_the_three_linux_targets {
     use super::*;
     admitted_forms!(
-        by_name, by_number, named_input, no_operand, two_labels_names, two_labels_numbers, four_labels,
-        out_write_first, out_fall_only, out_readwrite, out_tied, out_two, out_named, mem_operands,
-        immediate, clobber_memory, clobber_cc, clobber_register, label_is_fallthrough, loop_back,
-        loop_exit, loop_carried, many_live, qualifiers, inlined, in_switch, clobber_saved,
-        fixed_register, dynamic_frame, address_taken, float_output, many_outputs, nested_exit,
-        pointer_output, long_values, static_key,
+        by_name,
+        by_number,
+        named_input,
+        no_operand,
+        two_labels_names,
+        two_labels_numbers,
+        four_labels,
+        out_write_first,
+        out_fall_only,
+        out_readwrite,
+        out_tied,
+        out_two,
+        out_named,
+        mem_operands,
+        immediate,
+        clobber_memory,
+        clobber_cc,
+        clobber_register,
+        label_is_fallthrough,
+        loop_back,
+        loop_exit,
+        loop_carried,
+        many_live,
+        qualifiers,
+        inlined,
+        in_switch,
+        clobber_saved,
+        fixed_register,
+        dynamic_frame,
+        address_taken,
+        float_output,
+        many_outputs,
+        nested_exit,
+        pointer_output,
+        long_values,
+        static_key,
     );
 }
 
