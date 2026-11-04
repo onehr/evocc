@@ -934,7 +934,7 @@ float in integer registers, and GCC 14 in floating-point registers. EvoCC
 follows GCC 14, because the psABI ignores a zero-length bit-field while it
 flattens a record.
 
-### R07h: GNU vectors and the last forms (M6b)
+### GNU vectors and the last forms (R04i, M6b)
 
 A GNU vector is its bits in general registers: 1, 2 or 4 bytes in a `gpr32`, 8
 bytes in a `gpr64` and 16 bytes in two. Its call convention is that of an

@@ -390,7 +390,13 @@ by register name, and an over-aligned object next to a variable-length array; th
 [`x86_64_asm.rs`](crates/evocc/tests/x86_64_asm.rs),
 [`x86_64_register_variables.rs`](crates/evocc/tests/x86_64_register_variables.rs) and
 [`aligned_frames.rs`](crates/evocc/tests/aligned_frames.rs) compare the output with GCC 14 under
-Rosetta and under QEMU. `aarch64-apple-darwin` compiles thread-local variables as Apple clang does
+Rosetta and under QEMU. The target also compiles GNU vectors and `_Float16`.
+[`vector_forms.rs`](crates/evocc/tests/vector_forms.rs) compares the output with GCC 14, and
+[`vector_abi.rs`](crates/evocc/tests/vector_abi.rs) and
+[`x86_64_half_boundary.rs`](crates/evocc/tests/x86_64_half_boundary.rs) cross each call in both
+directions between builds of GCC 14, Clang 19 and EvoCC. `vector_abi.rs` leaves Clang 19 out
+for the vectors that it passes another way than GCC 14.
+`aarch64-apple-darwin` compiles thread-local variables as Apple clang does
 ([`darwin_tls.rs`](crates/evocc/tests/darwin_tls.rs)). The proof-required path refuses the x86-64
 target.
 

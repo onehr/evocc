@@ -1159,6 +1159,8 @@ Reopening any of them needs a new owner decision after the N03 slices land.
 
   - [x] **R04h — Register variables and an over-aligned object next to a VLA on x86-64** — `DONE`, P1; `7eda7b26`, `d2ed713e`, `a80e83b2`, `3f529000`, `88aff7c4`, `f663dd79`, `f7376db2`.
 
+  - [x] **R04i — GNU vectors on x86-64 and RISC-V64, `_Float16` on x86-64, and the last forms that the new targets refused** — `DONE`, P1; `956e0ff3`, `eace2315`, `a6ae86a4`, `0b66dc57`, `6f4d7846`, `912c51ff`, `d4456f67`, `3b413e21`, `75fff4e1`, `2736e1fe`, `55c9765f`, `143f6bb8`, `800e919a`, `1646ccdc`, `e3d7c09f`, `16b7d247`, `268c3b4b`, `5a1da12f`, `793a084c`, `2e4d8beb`, `a757d278`.
+
 - [ ] **R05 — Release, reproducible bootstrap and proof-claim audit** — `OPEN`, P1.
   Audit the remaining release deliverables, portable builds, packaged artifacts,
   reproducibility and proof boundaries against the roadmap. Give each missing

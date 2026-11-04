@@ -160,7 +160,11 @@ SysvArray }`. It gains a wide-character signedness and a long-double format
 16/16 for storage. A GNU vector is aligned to its size on x86-64
 (`TargetDataLayout::vector_alignment`), and to at most 16 bytes elsewhere. GCC 14
 gives `_Alignof` at most 16 for a type that nothing aligned, so the two
-spellings of alignof differ for a vector of more than 16 bytes (M6b).
+spellings of alignof differ for a vector of more than 16 bytes (M6b). An
+`aligned(N)` on a member aligns the record only when N reaches the alignment of
+the member's type, or the member is packed or a bit-field. The record
+differential found 22 records of three seeds where EvoCC counted every
+`aligned`.
 
 ### 3.3 Calling convention (SysV AMD64)
 
