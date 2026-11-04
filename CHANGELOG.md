@@ -33,6 +33,7 @@ This version is a prototype. It adds two targets and the EqSat kit, and it widen
 - The Lean receipt digests the whole term of each pinned definition. It digested the text that Lean prints with its default options. That text elided proofs in 12 of the 281 definitions and held only the wrapper of 21 recursions, so a change of their bodies kept the digest. 264 of the 281 digests change once. No Lean source and no theorem change (`tools/lean/tests/test_audit_dump.py`, `spec/verification.md` 3.2.1).
 - The release archive holds the Linux headers of all three Linux targets, with their license texts and contracts (`tools/release.sh`, `tools/tests/test_release_sysroots.py`).
 - The version is 0.2.0. The assembly of the three Linux targets names it in its `.ident` line, so the `.comment` section of each Linux object changes. Darwin emits no such line.
+- The jq lane now tests EvoCC's objects inside libtool archives. A libtool archive depends on the `.lo` descriptors, so `make` relinked `jq` from the new `src/main.o` and the old `libjq.a`, and the 70 of 70 units of 0.1.0 held for `src/main.o` only. The lane touches each `.lo` file and fails an attempt when an archive holds the GCC object of a substituted unit (`tools/ladder/subject.py`). The rerun passes `make check` with 69 of 70 units by EvoCC (`tests/contracts/ladder-jq-receipt.json`). The 70th unit, `vendor/decNumber/decNumber.c`, stays GCC's: it has a signed overflow, which is undefined behavior, and EvoCC traps on it.
 
 ### Known limits
 

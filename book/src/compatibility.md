@@ -24,7 +24,7 @@ from recorded UTC run identifiers; they are not source-release or regeneration d
 | [csmith](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-csmith-receipt.json) | commit 0cdc710315cfee9035e22ef4363ca479270d1934 | 01aab995 | INCOMPLETE | 932/1000 programs | 2026-10-27 11:11:51 UTC |
 | [doom](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-doom-receipt.json) | commit dcb7a8dbc7a16ce3dda29382ac9aae9d77d21284 | not recorded | PASS | 81/81 units | 2026-10-27 12:26:36 UTC |
 | [torture](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-e0-receipt.json) | releases/gcc-16.2.0 | 01aab995 | PROFILE_CLEAN | 1543/1692 programs | 2026-10-27 11:08:42 UTC |
-| [jq](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-jq-receipt.json) | jq-1.8.2 | not recorded | PASS | 70/70 units | 2026-10-27 12:14:24 UTC |
+| [jq](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-jq-receipt.json) | jq-1.8.2 | not recorded | INCOMPLETE | 69/70 units | 2026-11-04 17:01:39 UTC |
 | [llvm-test-suite](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-llvm-test-suite-receipt.json) | llvmorg-23.1.0 (2919e55176a572ee085cb46b291c47b7092c363e) | not recorded | PROFILE_CLEAN | 1066/1735 programs | 2026-10-27 12:04:26 UTC |
 | [lua](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-lua-receipt.json) | 5.5.1 | not recorded | PASS | 34/34 units | 2026-10-27 12:17:40 UTC |
 | [mbedtls](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-mbedtls-receipt.json) | 4.2.0 (2026-07-07, github.com/Mbed-TLS/mbedtls) | not recorded | PASS | 382/382 units | 2026-10-27 11:51:08 UTC |
@@ -75,8 +75,8 @@ Refusals: E0112=1, E1001=3, E1205=17, E1207=3, E2102=2, E2202=4, E2203=8, E2204=
 ### jq
 
 Input commit: unknown. Target: aarch64-unknown-linux-gnu.
-Recorded checkout: not recorded; run: 20261027T121424Z.
-Compiler SHA-256: ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525.
+Recorded checkout: not recorded; run: 20261104T170139Z.
+Compiler SHA-256: 1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46.
 Scope: original make check with bundled Oniguruma; mixed-object ramp.
 Compiled: 70.
 

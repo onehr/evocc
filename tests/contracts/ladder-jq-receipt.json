@@ -3,17 +3,17 @@
  "rung": "E10",
  "subject": "jq",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T121424Z",
+ "run": "20261104T170139Z",
  "pin": "jq-1.8.2",
  "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz",
  "tarballSha256": "71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af",
  "tarball": "jq-1.8.2.tar.gz",
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "unitsTotal": 70,
  "unmeasuredBuildUnits": [],
  "unitsEvoccCompiled": 70,
- "unitsSubstituted": 70,
+ "unitsSubstituted": 69,
  "unitsRebuiltByMake": [],
  "substitutedUnits": [
   "vendor/oniguruma/src/regparse.o",
@@ -50,8 +50,8 @@
   "vendor/oniguruma/src/iso8859_6.o",
   "vendor/oniguruma/src/iso8859_7.o",
   "vendor/oniguruma/src/iso8859_8.o",
-  "vendor/oniguruma/src/iso8859_10.o",
   "vendor/oniguruma/src/iso8859_9.o",
+  "vendor/oniguruma/src/iso8859_10.o",
   "vendor/oniguruma/src/iso8859_11.o",
   "vendor/oniguruma/src/iso8859_13.o",
   "vendor/oniguruma/src/iso8859_14.o",
@@ -84,18 +84,23 @@
   "src/util.o",
   "src/jv_dtoa_tsd.o",
   "vendor/decNumber/decContext.o",
-  "vendor/decNumber/decNumber.o",
   "src/main.o"
  ],
  "unitsExcluded": 0,
- "unitsInPassingBuild": 70,
+ "unitsInPassingBuild": 69,
  "outcomes": {
   "assembled": 70
  },
  "refusalsByCode": {},
  "refusals": [],
  "excludedUnits": [],
- "failingUnits": [],
+ "failingUnits": [
+  {
+   "unit": "vendor/decNumber/decNumber.o",
+   "stage": "test",
+   "signature": "make[2]: Leaving directory '/work/jq/jq-1.8.2' | make[1]: *** [Makefile:1191: check-recursive] Error 1 | make[1]: Leaving directory '/work/jq/jq-1.8.2' | make: *** [Makefile:1709: check] Error 2"
+  }
+ ],
  "baselineTest": {
   "passed": true,
   "status": 0
@@ -107,15 +112,16 @@
   "stage": "pass",
   "signature": "",
   "regeneratedInputs": [],
+  "staleArchiveMembers": 0,
   "command": "make check V=1",
-  "completedTrial": "attempt-1"
+  "completedTrial": "final"
  },
  "attempts": [
   {
-   "passed": true,
-   "stage": "pass",
-   "signature": "",
-   "status": 0,
+   "passed": false,
+   "stage": "test",
+   "signature": "make[2]: Leaving directory '/work/jq/jq-1.8.2' | make[1]: *** [Makefile:1191: check-recursive] Error 1 | make[1]: Leaving directory '/work/jq/jq-1.8.2' | make: *** [Makefile:1709: check] Error 2",
+   "status": 2,
    "relinkStatus": 0,
    "regeneratedInputs": [],
    "unitCount": 70
@@ -287,7 +293,15 @@
   ]
  },
  "frontEndGaps": [],
- "defects": [],
- "evidence": ".evidence/ladder/jq/20261027T121424Z",
- "summaryLine": "jq: 70 of 70 units by EvoCC in a passing build; refused by code {}"
+ "defects": [
+  {
+   "unit": "vendor/decNumber/decNumber.o",
+   "failure": "tests/jqtest dies with SIGTRAP in test 139 of tests/jq.test: (1e999999999, 10e999999999) > (1e-1147483646, 0.1e-1147483646)",
+   "cause": "decUnitCompare calls D2U(exp) with exp = 2147483646. D2U adds DECDPUN-1 to the int, and the sum overflows. This is undefined behavior in jq's vendored decNumber. GCC wraps it. EvoCC traps on it.",
+   "repro": "#include <stdio.h>\n#define DECDPUN 3\n#define D2U(d) (((d)+DECDPUN-1)/DECDPUN)\nint units(int exp) { return D2U(exp); }\nint main(int argc, char **argv) {\n  (void)argv;\n  printf(\"%d\\n\", units(2147483645 + argc));\n  return 0;\n}\n",
+   "shownBy": "compile the program with EvoCC and run it: it traps, where a GCC -O2 build prints -715827882. With -fwrapv, the EvoCC build prints the same number, and the build with every unit by EvoCC passes tests/jqtest."
+  }
+ ],
+ "evidence": ".evidence/ladder/jq/20261104T170139Z",
+ "summaryLine": "jq: 69 of 70 units by EvoCC in a passing build; refused by code {}"
 }

@@ -22,6 +22,30 @@ JQ = ladder.Subject(
            'The build creates the missing .remake-version-h stamp with an old time. Otherwise every '
            'later make regenerates src/version.h and recompiles src/main.c with GCC, which would '
            'replace the substituted object before make check.'),
+    defects=(
+        {
+            'unit': 'vendor/decNumber/decNumber.o',
+            'failure': 'tests/jqtest dies with SIGTRAP in test 139 of tests/jq.test: '
+                       '(1e999999999, 10e999999999) > (1e-1147483646, 0.1e-1147483646)',
+            'cause': "decUnitCompare calls D2U(exp) with exp = 2147483646. D2U adds DECDPUN-1 to the int, "
+                     "and the sum overflows. This is undefined behavior in jq's vendored decNumber. "
+                     "GCC wraps it. EvoCC traps on it.",
+            'repro': (
+                '#include <stdio.h>\n'
+                '#define DECDPUN 3\n'
+                '#define D2U(d) (((d)+DECDPUN-1)/DECDPUN)\n'
+                'int units(int exp) { return D2U(exp); }\n'
+                'int main(int argc, char **argv) {\n'
+                '  (void)argv;\n'
+                '  printf("%d\\n", units(2147483645 + argc));\n'
+                '  return 0;\n'
+                '}\n'
+            ),
+            'shownBy': 'compile the program with EvoCC and run it: it traps, where a GCC -O2 build prints '
+                       '-715827882. With -fwrapv, the EvoCC build prints the same number, and the build with '
+                       'every unit by EvoCC passes tests/jqtest.',
+        },
+    ),
 )
 
 if __name__ == '__main__':

@@ -248,11 +248,11 @@
     "jq": {
       "title": "jq 1.8.2: make check",
       "receipt": "tests/contracts/ladder-jq-receipt.json",
-      "source": ".evidence/ladder/jq/20261027T121424Z/test-attempt-1.log",
-      "sourceSha256": "8487aa8362c06c7d4e103357f151151743543cc162dfecfd2b5f24e47b6c0a86",
+      "source": ".evidence/ladder/jq/20261104T170139Z/test-final.log",
+      "sourceSha256": "d8e3bdd6361367cee8d6bb6dbb4a45f2ba4416fecab959c9085ff89151fd580e",
       "segments": [
         {
-          "line": 106,
+          "line": 133,
           "text": [
             "PASS: tests/mantest",
             "PASS: tests/jqtest",

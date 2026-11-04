@@ -47,7 +47,7 @@ code.
 | musl + libc-test | INCOMPLETE | 1,339/1,339 TU in the mixed build | libc-test: the 13 failures of the GCC build, and no added failure |
 | PolyBench/C | PASS | 30/30 kernels | MINI_DATASET array-output correctness, not performance; reference-built allocation utility |
 | LLVM test-suite | PROFILE_CLEAN | 1,066/1,735 programs PASS | 0 compiler failures; 665 not applicable, 2 FP-deferred, 2 oracle-unusable |
-| jq | PASS | 70/70 TU; original `make check` PASS | Real binary128 interface; original `-pthread` preserved; no object fallback |
+| jq | INCOMPLETE | 69/70 TU; original `make check` PASS | Real binary128 interface; original `-pthread` preserved; no object fallback; `decNumber.c` stays GCC's, because its original executes a signed overflow that EvoCC traps |
 | Lua | PASS | 34/34 TU | Matching official `all.lua`, without soft skips |
 | SQLite | PASS | 86/86 TU | Public Tcl `veryquick`: 329,803 tests; not proprietary TH3 |
 

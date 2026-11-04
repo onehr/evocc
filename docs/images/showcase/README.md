@@ -16,7 +16,7 @@ the release campaign and the kernel replay of 2026-10-27, with the compiler of c
 | TinyCC ray tracer | EvoCC-built TinyCC compiles a new C program; that program computes reflections and emits RGB pixels | [11-unit compiler](../../../tests/contracts/ladder-tinycc-receipt.json); TinyCC, not EvoCC, compiles the ray tracer; platform libm |
 | Lua fractal | EvoCC-built Lua performs Mandelbrot iteration and computes every displayed RGB pixel | [34 C units](../../../tests/contracts/ladder-lua-receipt.json); 192×108 image, up to 120 iterations per pixel |
 | SQLite tests | The accepted EvoCC build of `testfixture` ran SQLite's own `veryquick` suite: 0 errors out of 329,803 tests | [86 C units](../../../tests/contracts/ladder-sqlite-receipt.json); Tcl is reference-built; see [test-log cards](#test-log-cards) |
-| jq tests | `make check` ran jq's 9 test programs and Oniguruma's 21, and all passed | [70 C units](../../../tests/contracts/ladder-jq-receipt.json); the build creates a missing version stamp; see [test-log cards](#test-log-cards) |
+| jq tests | `make check` ran jq's 9 test programs and Oniguruma's 21, and all passed | [69 of 70 C units](../../../tests/contracts/ladder-jq-receipt.json); `decNumber.c` is GCC's; the build creates a missing version stamp; see [test-log cards](#test-log-cards) |
 | cJSON tests | `./cJSON_test` parses and prints the example JSON; 26 Unity programs then ran 216 tests with 0 failures | [23 C units](../../../tests/contracts/ladder-cjson-receipt.json); the Unity framework is GCC-built |
 | Linux boot | Kbuild builds the kernel with `make CC=evocc`. It boots on 4 CPUs, runs `/init` and powers down | [2,799 target C units](../../../tests/contracts/kernel-direct-virt-receipt.json); GNU tools assemble, link and build host programs; see [test-log cards](#test-log-cards) |
 | PolyBench field | Existing EvoCC FDTD-2D executable runs 20 steps and dumps a 20×30 magnetic field | [Original kernel](../../../tests/contracts/ladder-polybench-receipt.json); exact output matches retained GCC dump; reference-built allocation harness; field colors normalized to observed min/max |
@@ -148,11 +148,14 @@ also compares the excerpt with the log.
 - The SQLite card comes from the receipt's test command,
   `testfixture test/testrunner.tcl --jobs 2 veryquick`, run as an unprivileged user. All 86 C units
   of `testfixture` come from EvoCC. The Tcl library is reference-built.
-- The jq card comes from run `20261027T121424Z`. All 70 C units come from EvoCC, and the original
-  `make check V=1` passes 30 test programs, 9 from jq and 21 from Oniguruma. The relink and test
-  logs contain no compile command. The release ships `src/version.h` without its
-  `.remake-version-h` stamp, so each `make` would regenerate the header and compile `main.c` again
-  with GCC. The jq build creates the stamp with an old time (B07a in [TODO.md](../../../TODO.md)).
+- The jq card comes from run `20261104T170139Z`. 69 of the 70 C units come from EvoCC, and the
+  original `make check V=1` passes 30 test programs, 9 from jq and 21 from Oniguruma. The 70th unit,
+  `vendor/decNumber/decNumber.c`, stays GCC's. The `defects` entry of the receipt gives the cause.
+  68 of the 69 EvoCC units are members of `libjq.a` or `libonig.a`. The lane reads both archives
+  after the relink and finds no GCC object of a substituted unit. The relink and test logs contain
+  no compile command. The release ships `src/version.h` without its `.remake-version-h` stamp, so
+  each `make` would regenerate the header and compile `main.c` again with GCC. The jq build creates
+  the stamp with an old time (B07a in [TODO.md](../../../TODO.md)).
 - The cJSON card comes from `./cJSON_test`, which prints the examples of the cJSON README. Then 26
   Unity test programs run 216 tests: none fails, and upstream marks one as ignored. The Unity
   framework is GCC-built.
