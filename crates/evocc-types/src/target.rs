@@ -101,6 +101,15 @@ impl TargetDataLayout {
         }
     }
 
+    /// Whether GNU vector expressions follow Apple clang, not GCC 14. Apple
+    /// clang converts any two vectors of one size where GCC 14 converts only a
+    /// comparison result, and it refuses `++`, `--`, the address of a lane and
+    /// an unsigned scalar for a signed lane of the same width.
+    #[must_use]
+    pub const fn follows_clang_vector_rules(&self) -> bool {
+        self.clang_extensions
+    }
+
     /// Whether the target's headers are written for Clang, so the front end
     /// refuses Clang's extensions by name: Blocks, `overloadable`,
     /// `__builtin_os_log_format` and the ACLE builtins (EvoIR 10.1.9 and

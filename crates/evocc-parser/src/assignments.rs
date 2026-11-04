@@ -141,6 +141,9 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             {
                 value = self.incompatible_pointer_cast(typed_target.ty(), value);
             }
+            if op == AssignmentOp::Simple {
+                value = self.convert_opaque_vector(typed_target.ty(), value);
+            }
             self.assignment_constraint(op, typed_target.ty(), value)
         };
         match constraint {

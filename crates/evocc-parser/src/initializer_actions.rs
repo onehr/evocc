@@ -423,12 +423,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                 TypeKind::Struct(_) | TypeKind::Union(_) | TypeKind::Vector { .. },
                 WrittenInitializer::Expression(expression),
             ) => {
-                if self.assignment_constraint(AssignmentOp::Simple, target, expression)
-                    != UpdateConstraint::AggregateBoundary
-                {
-                    self.report("E2202", "invalid-initializer-type", expression.span());
-                    return None;
-                }
+                let expression = self.aggregate_initializer_expression(target, expression)?;
                 // The identity cast must not hide static initializer actions.
                 let expression = match expression {
                     CHirExpr::Cast(cast, literal @ CHirExpr::CompoundLit(ty, _, _), _)

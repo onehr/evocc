@@ -78,6 +78,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
                         {
                             expr = self.incompatible_pointer_cast(target, expr);
                         }
+                        expr = self.convert_opaque_vector(target, expr);
                         if self.assignment_constraint(AssignmentOp::Simple, target, expr)
                             == UpdateConstraint::Invalid
                         {

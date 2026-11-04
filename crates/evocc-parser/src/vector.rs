@@ -184,6 +184,7 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         &mut self,
         expression: &'arena CHirExpr<'arena>,
         element: TypeId,
+        shift_count: bool,
     ) -> Option<&'arena CHirExpr<'arena>> {
         let inferred = self.converted_expression_type(expression)?;
         if let OperandTypeClass::Real(target) =
@@ -281,10 +282,15 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             }
         };
         // GNU vectors admit sign-changing conversion to an unsigned lane
-        // when the scalar representation is no wider. The reverse change
-        // at equal width is an oracle conflict and remains refused.
-        let source_width_admitted = source.bits() <= target.bits()
-            && !(target.is_signed() && !source.is_signed() && source.bits() == target.bits());
+        // when the scalar representation is no wider. The reverse change at
+        // equal width is admitted by GCC 14 and refused by Apple clang. A
+        // shift count of any integer type converts to the lane type.
+        let source_width_admitted = shift_count
+            || (source.bits() <= target.bits()
+                && (!self.target_layout.follows_clang_vector_rules()
+                    || !(target.is_signed()
+                        && !source.is_signed()
+                        && source.bits() == target.bits())));
         let constant_fits = self
             .eval_integer_constant_expression(expression)
             .ok()
@@ -334,17 +340,22 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             self.report("E2102", "invalid-vector-operand", span);
             return None;
         }
-        if let (Some((a, _, _)), Some((b, _, _))) = (left_type, right_type) {
-            if !self.types.compatible_ignoring_top_qualifiers(a, b) {
-                self.report("E2102", "incompatible-vector-types", span);
-                return None;
+        if let (Some(a), Some(b)) = (left_type, right_type) {
+            if !self.types.compatible_ignoring_top_qualifiers(a.0, b.0) {
+                let opaque = self.is_opaque_vector(left) || self.is_opaque_vector(right);
+                if !self.vector_operands_convert(op, a, b, opaque) {
+                    self.report("E2102", "incompatible-vector-types", span);
+                    return None;
+                }
+                right = self.vector_node(VectorOp::Reinterpret, vec![right], a.0, right.span());
             }
         }
         if left_type.is_none() {
-            left = self.vector_broadcast_operand(left, element)?;
+            left = self.vector_broadcast_operand(left, element, false)?;
         }
         if right_type.is_none() {
-            right = self.vector_broadcast_operand(right, element)?;
+            let count = matches!(op, BinaryOp::Shl | BinaryOp::Shr);
+            right = self.vector_broadcast_operand(right, element, count)?;
         }
         let result = if matches!(
             op,
@@ -355,6 +366,162 @@ impl<'src, 'arena> Parser<'src, 'arena> {
             ty
         };
         Some(self.vector_node(VectorOp::Binary(op), vec![left, right], result, span))
+    }
+
+    /// GCC 14 gives a comparison an opaque vector type, which `~`, unary `-`
+    /// and `+`, and an operator whose first operand is opaque keep. A cast
+    /// ends it.
+    fn is_opaque_vector(&self, expression: &CHirExpr<'_>) -> bool {
+        match expression {
+            CHirExpr::Vector(operation) => match &operation.op {
+                VectorOp::Binary(
+                    BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge,
+                ) => true,
+                VectorOp::Binary(_)
+                | VectorOp::Unary(UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot) => operation
+                    .operands
+                    .first()
+                    .is_some_and(|operand| self.is_opaque_vector(operand)),
+                _ => false,
+            },
+            CHirExpr::Comma(_, value, _) => self.is_opaque_vector(value),
+            _ => false,
+        }
+    }
+
+    /// An opaque vector converts to any vector of its size where a value
+    /// initializes, is assigned, is passed or is returned.
+    pub(super) fn convert_opaque_vector(
+        &mut self,
+        target: TypeId,
+        value: &'arena CHirExpr<'arena>,
+    ) -> &'arena CHirExpr<'arena> {
+        let Some((ty, _, _)) = self.vector_expression_type(value) else {
+            return value;
+        };
+        let size = |parser: &Self, ty| {
+            parser
+                .target_layout
+                .layout_of(&parser.types, ty)
+                .ok()
+                .map(|layout| layout.size_bytes)
+        };
+        if !self.is_opaque_vector(value)
+            || self.types.compatible_ignoring_top_qualifiers(ty, target)
+            || !matches!(
+                self.types.get(target).map(|canonical| &canonical.kind),
+                Some(TypeKind::Vector { .. })
+            )
+            || size(self, ty).is_none()
+            || size(self, ty) != size(self, target)
+        {
+            return value;
+        }
+        self.vector_node(VectorOp::Reinterpret, vec![value], target, value.span())
+    }
+
+    /// The expression that initializes the aggregate `target`: an opaque vector
+    /// converted to the vector type, or the expression as it is. An expression
+    /// of another type is `E2202`.
+    pub(super) fn aggregate_initializer_expression(
+        &mut self,
+        target: TypeId,
+        expression: &'arena CHirExpr<'arena>,
+    ) -> Option<&'arena CHirExpr<'arena>> {
+        let expression = self.convert_opaque_vector(target, expression);
+        if self.assignment_constraint(AssignmentOp::Simple, target, expression)
+            != UpdateConstraint::AggregateBoundary
+        {
+            self.report("E2202", "invalid-initializer-type", expression.span());
+            return None;
+        }
+        Some(expression)
+    }
+
+    /// Whether the second operand of `op` converts to the type of the first
+    /// when their vector types differ. GCC 14 pairs vectors of one lane count
+    /// whose lanes differ only in signedness; a comparison result also pairs
+    /// with integer lanes of the same width, as `long` with `long long`. Apple
+    /// clang pairs any comparison result with a vector of its size. The
+    /// operators on integers still need integer lanes.
+    fn vector_operands_convert(
+        &self,
+        op: BinaryOp,
+        left: (TypeId, TypeId, u16),
+        right: (TypeId, TypeId, u16),
+        opaque: bool,
+    ) -> bool {
+        let size = |ty| {
+            self.target_layout
+                .layout_of(&self.types, ty)
+                .ok()
+                .map(|layout| layout.size_bytes)
+        };
+        let integer = |element| self.canonical_integer_type(element).ok();
+        let integers = integer(left.1).zip(integer(right.1));
+        let integer_only = matches!(
+            op,
+            BinaryOp::Mod
+                | BinaryOp::BitAnd
+                | BinaryOp::BitOr
+                | BinaryOp::BitXor
+                | BinaryOp::Shl
+                | BinaryOp::Shr
+        );
+        if size(left.0).is_none()
+            || size(left.0) != size(right.0)
+            || (integer_only && integers.is_none())
+        {
+            return false;
+        }
+        if self.target_layout.follows_clang_vector_rules() {
+            return opaque;
+        }
+        if left.2 != right.2 {
+            return false;
+        }
+        match integers {
+            Some((a, b)) => {
+                a.bits() == b.bits() && (opaque || self.same_lane_rank(left.1, right.1))
+            }
+            None => {
+                integer(left.1).is_none()
+                    && integer(right.1).is_none()
+                    && self
+                        .types
+                        .compatible_ignoring_top_qualifiers(left.1, right.1)
+            }
+        }
+    }
+
+    /// Whether two integer lane types are one type but for signedness.
+    fn same_lane_rank(&self, left: TypeId, right: TypeId) -> bool {
+        let rank = |ty| match self.types.get(ty).map(|canonical| &canonical.kind) {
+            Some(TypeKind::Int(rank)) => Some(match rank {
+                IntRank::Char | IntRank::SignedPlainChar | IntRank::UChar => IntRank::SChar,
+                IntRank::UShort => IntRank::Short,
+                IntRank::UInt => IntRank::Int,
+                IntRank::ULong => IntRank::Long,
+                IntRank::ULongLong => IntRank::LongLong,
+                other => *other,
+            }),
+            _ => None,
+        };
+        match (rank(left), rank(right)) {
+            (Some(a), Some(b)) => a == b,
+            _ => matches!(
+                (
+                    self.types.get(left).map(|canonical| &canonical.kind),
+                    self.types.get(right).map(|canonical| &canonical.kind)
+                ),
+                (Some(TypeKind::GnuInt128(_)), Some(TypeKind::GnuInt128(_)))
+            ),
+        }
     }
 
     pub(super) fn make_vector_unary(

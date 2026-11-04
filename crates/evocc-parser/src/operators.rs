@@ -615,7 +615,8 @@ impl<'src, 'arena> Parser<'src, 'arena> {
         operand: &'arena CHirExpr<'arena>,
     ) -> Option<&'arena CHirExpr<'arena>> {
         let Some(TypeKind::Union(tag)) = self.types.get(target).map(|ty| ty.kind.clone()) else {
-            return Some(operand);
+            // An opaque vector converts to the vector type of its parameter.
+            return Some(self.convert_opaque_vector(target, operand));
         };
         let inferred = self.converted_expression_type(operand)?;
         let source = self.materialize_inferred_type(inferred.ty, Some(operand))?;
