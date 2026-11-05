@@ -81,9 +81,8 @@ Line 7 of [`mean.c`](examples/mean.c) at four stages of the release compiler:
   </picture>
 </p>
 
-These results are for AArch64 Linux. The 0.2.0 compiler measured 12 of the 15 application lanes on
-2026-11-04 and Doom on 2026-11-05. The compiler of commit `8177cff2` measured the kernel, Csmith, the
-GCC torture tests and the LLVM test suite on 2026-10-27. Records:
+These results are for AArch64 Linux. The 0.2.0 compiler measured the 15 application lanes and Doom on
+2026-11-04 and 2026-11-05. The compiler of commit `8177cff2` measured the kernel on 2026-10-27. Records:
 [Linux kernel](tests/contracts/kernel-direct-virt-receipt.json),
 [SQLite test log](docs/images/showcase/captures.json),
 [application lanes, Doom and c-testsuite](tests/contracts/bench-receipt.json),

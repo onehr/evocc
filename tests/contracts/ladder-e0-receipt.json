@@ -3,8 +3,8 @@
  "rung": "E0",
  "authority": "docs/archive/roadmap.md, milestone ladder",
  "latest": {
-  "run": "20261104T180123Z",
-  "subject": "5b8311cd",
+  "run": "20261105T041905Z",
+  "subject": "afaa570c",
   "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
   "sourcePreparation": "byte-preserving; no empty-parameter rewriting or encoding replacement",
   "optionPolicy": "target-selected supported options applied to compilation and diagnosis; unsupported options or mismatching selectors are not-applicable with source-bound evidence; unknown applicability is requirement-unresolved, never an exclusion or PASS; all original identities remain",
@@ -56,32 +56,73 @@
    "timeoutPolicy": "multiply only by the original dg-timeout-factor"
   },
   "suites": {
-   "ctest": {
+   "torture": {
     "pin": {
-     "repo": "https://github.com/c-testsuite/c-testsuite.git",
-     "commit": "5c7275656d75",
-     "subdir": "tests/single-exec"
+     "repo": "https://github.com/gcc-mirror/gcc.git",
+     "ref": "releases/gcc-16.2.0",
+     "subdir": "gcc/testsuite/gcc.c-torture/execute"
     },
-    "sourceDirectory": ".build/ladder/ctest/tests/single-exec",
-    "sourceCommit": "5c7275656d751de0e68b2d340a95b5681858ed07",
-    "programs": 220,
+    "sourceDirectory": ".build/ladder/torture/gcc/testsuite/gcc.c-torture/execute",
+    "sourceCommit": "78d4ac73dd391005b895a6148cd9831e28e1208b",
+    "programs": 1692,
     "adjustedEmptyParameterLists": 0,
     "outcomes": {
-     "pass": 220
+     "pass": 1556,
+     "not-applicable": 61,
+     "refused": 69,
+     "fail": 6
     },
     "dispositionCounts": {
-     "PASS": 220,
+     "PASS": 1543,
      "compiler-failure": 0,
      "FP-deferred": 0,
-     "not-applicable": 0,
-     "oracle-unusable": 0
+     "not-applicable": 146,
+     "oracle-unusable": 3
     },
-    "refusalsByCode": {},
-    "failuresByInterpreterVerdict": {},
-    "appliedOptions": {},
-    "programsWithUnhandledRequirements": 0
+    "refusalsByCode": {
+     "E1205": 17,
+     "E2949": 9,
+     "E2203": 8,
+     "E2940": 5,
+     "E2920": 5,
+     "E2202": 4,
+     "E2933": 3,
+     "E2903": 3,
+     "E1001": 3,
+     "E1207": 3,
+     "E2939": 2,
+     "other": 2,
+     "E2935": 1,
+     "E3101": 1,
+     "E0112": 1,
+     "E2204": 1,
+     "E2929": 1
+    },
+    "failuresByInterpreterVerdict": {
+     "E3008 interpreter-fuel-exhausted": 2,
+     "E3039 external-call-not-executable": 2,
+     "E3004 signed-integer-overflow": 1,
+     "E3001 read-of-uninitialized-object": 1
+    },
+    "appliedOptions": {
+     "-std=gnu89": 75,
+     "-fgnu89-inline": 12,
+     "-std=gnu17": 13,
+     "-std=c99": 1,
+     "-fwrapv": 12,
+     "-ffast-math": 1,
+     "-fno-strict-overflow": 1,
+     "-O": 1,
+     "-O2": 2,
+     "-fpic": 1,
+     "-std=c89": 1,
+     "-fomit-frame-pointer": 1,
+     "-Og": 1,
+     "-fno-strict-aliasing": 1
+    },
+    "programsWithUnhandledRequirements": 60
    }
   }
  },
- "evidence": ".evidence/ladder/e0/20261104T180123Z"
+ "evidence": ".evidence/ladder/e0/20261105T041905Z"
 }

@@ -3,9 +3,9 @@
  "rung": "E0c",
  "authority": "docs/archive/roadmap.md, milestone ladder",
  "latest": {
-  "run": "20261027T111151Z",
-  "subject": "c65f6723",
-  "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+  "run": "20261105T043457Z",
+  "subject": "afaa570c",
+  "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
   "csmith": {
    "repo": "https://github.com/csmith-project/csmith.git",
    "commit": "0cdc710315cfee9035e22ef4363ca479270d1934",
@@ -14,6 +14,7 @@
    "builtOn": "host"
   },
   "target": "aarch64-unknown-linux-gnu",
+  "evoccFlags": [],
   "campaigns": {
    "base": {
     "options": [
@@ -110,7 +111,7 @@
     }
    }
   },
-  "workers": 2,
+  "workers": 4,
   "programs": 1000,
   "agreeing": 932,
   "refusalsByCode": {},
@@ -123,5 +124,5 @@
    "tests/fixtures/csmith-reductions/signed-shift-trap.c"
   ]
  },
- "evidence": ".evidence/ladder/csmith/20261027T111151Z"
+ "evidence": ".evidence/ladder/csmith/20261105T043457Z"
 }

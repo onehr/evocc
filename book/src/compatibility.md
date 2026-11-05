@@ -21,11 +21,11 @@ from recorded UTC run identifiers; they are not source-release or regeneration d
 | Receipt / lane | Input version / ref / commit | EvoCC checkout | Retained result | Passing / total | Run date |
 |---|---|---|---|---|---|
 | [cjson](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-cjson-receipt.json) | v1.7.19 (2025-09-09, github.com/DaveGamble/cJSON) | not recorded | PASS | 23/23 units | 2026-11-04 18:03:39 UTC |
-| [csmith](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-csmith-receipt.json) | commit 0cdc710315cfee9035e22ef4363ca479270d1934 | 01aab995 | INCOMPLETE | 932/1000 programs | 2026-10-27 11:11:51 UTC |
+| [csmith](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-csmith-receipt.json) | commit 0cdc710315cfee9035e22ef4363ca479270d1934 | afaa570c | INCOMPLETE | 932/1000 programs | 2026-11-05 04:34:57 UTC |
 | [doom](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-doom-receipt.json) | commit dcb7a8dbc7a16ce3dda29382ac9aae9d77d21284 | not recorded | PASS | 81/81 units | 2026-11-05 04:09:06 UTC |
-| [ctest](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-e0-receipt.json) | commit 5c7275656d751de0e68b2d340a95b5681858ed07 | 5b8311cd | PASS | 220/220 programs | 2026-11-04 18:01:23 UTC |
+| [torture](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-e0-receipt.json) | releases/gcc-16.2.0 | afaa570c | PROFILE_CLEAN | 1543/1692 programs | 2026-11-05 04:19:05 UTC |
 | [jq](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-jq-receipt.json) | jq-1.8.2 | not recorded | INCOMPLETE | 69/70 units | 2026-11-04 18:21:04 UTC |
-| [llvm-test-suite](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-llvm-test-suite-receipt.json) | llvmorg-23.1.0 (2919e55176a572ee085cb46b291c47b7092c363e) | not recorded | PROFILE_CLEAN | 1066/1735 programs | 2026-10-27 12:04:26 UTC |
+| [llvm-test-suite](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-llvm-test-suite-receipt.json) | llvmorg-23.1.0 (2919e55176a572ee085cb46b291c47b7092c363e) | not recorded | PROFILE_CLEAN | 1066/1735 programs | 2026-11-05 04:23:54 UTC |
 | [lua](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-lua-receipt.json) | 5.5.1 | not recorded | PASS | 34/34 units | 2026-11-04 18:27:03 UTC |
 | [mbedtls](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-mbedtls-receipt.json) | 4.2.0 (2026-07-07, github.com/Mbed-TLS/mbedtls) | not recorded | PASS | 382/382 units | 2026-11-04 18:07:23 UTC |
 | [musl](https://github.com/onehr/evocc/blob/main/tests/contracts/ladder-musl-receipt.json) | musl 1.2.6 (2026-03-20, musl.libc.org/releases.html) | not recorded | INCOMPLETE | 1339/1339 units | 2026-11-04 18:05:53 UTC |
@@ -49,8 +49,8 @@ Compiled: 23.
 ### csmith
 
 Input commit: 0cdc710315cfee9035e22ef4363ca479270d1934. Target: aarch64-unknown-linux-gnu.
-Recorded checkout: 01aab995; run: 20261027T111151Z.
-Compiler SHA-256: ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525.
+Recorded checkout: afaa570c; run: 20261105T043457Z.
+Compiler SHA-256: 1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46.
 Scope: original seeds; unavailable oracles are not passes.
 Raw outcomes: agree=932, oracle-unusable=68.
 
@@ -62,14 +62,15 @@ Compiler SHA-256: 1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c
 Scope: pinned headless doomgeneric/Freedoom demos; explicit wrap profile and video-init port repair; not interactive/audio acceptance. 350 frames each of two bundled demos; two repeats; no audio/window/input acceptance.
 Compiled: 81.
 
-### ctest
+### torture
 
-Input commit: 5c7275656d751de0e68b2d340a95b5681858ed07. Target: aarch64-unknown-linux-gnu.
-Recorded checkout: 5b8311cd; run: 20261104T180123Z.
+Input commit: 78d4ac73dd391005b895a6148cd9831e28e1208b. Target: aarch64-unknown-linux-gnu.
+Recorded checkout: afaa570c; run: 20261105T041905Z.
 Compiler SHA-256: 1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46.
-Scope: self-checking programs and expected stdout.
-Raw outcomes: pass=220.
-Reviewed dispositions: FP-deferred=0, PASS=220, compiler-failure=0, not-applicable=0, oracle-unusable=0.
+Scope: mixed integer/FP suite; selected options consumed, evidenced inapplicability retained, unknown requirements remain unresolved.
+Raw outcomes: fail=6, not-applicable=61, pass=1556, refused=69.
+Reviewed dispositions: FP-deferred=0, PASS=1543, compiler-failure=0, not-applicable=146, oracle-unusable=3.
+Refusals: E0112=1, E1001=3, E1205=17, E1207=3, E2202=4, E2203=8, E2204=1, E2903=3, E2920=5, E2929=1, E2933=3, E2935=1, E2939=2, E2940=5, E2949=9, E3101=1, other=2.
 
 ### jq
 
@@ -82,8 +83,8 @@ Compiled: 70.
 ### llvm-test-suite
 
 Input commit: 2919e55176a572ee085cb46b291c47b7092c363e. Target: aarch64-unknown-linux-gnu.
-Recorded checkout: not recorded; run: 20261027T120426Z.
-Compiler SHA-256: ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525.
+Recorded checkout: not recorded; run: 20261105T042354Z.
+Compiler SHA-256: 1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46.
 Scope: SingleSource C objects with original lit outputs; C++ excluded by language, mixed ramp.
 Compiled: 1690.
 Baseline failures: 2.

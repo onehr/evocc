@@ -12,10 +12,10 @@ Linux 6.18.44 is the kernel target.
 
 ## Status of 0.2.0 — 2026-11-05
 
-For AArch64 Linux, the 0.2.0 compiler (`evocc 0.2.0 (ab9cca9ed518)`, `1793f811…` on macOS) ran 12 of
-the 15 application lanes on 2026-11-04 and Doom on 2026-11-05 ([receipt](../tests/contracts/bench-receipt.json)).
-These lanes have 9 PASS and 3 INCOMPLETE, and no lane has a compiler failure. GCC torture, Csmith,
-the LLVM test suite and the kernel keep the measurements of 2026-10-27 below.
+For AArch64 Linux, the 0.2.0 compiler (`evocc 0.2.0 (ab9cca9ed518)`, `1793f811…` on macOS) ran the 15
+application lanes and Doom on 2026-11-04 and 2026-11-05 ([receipt](../tests/contracts/bench-receipt.json)).
+The application lanes have 9 PASS, 2 PROFILE_CLEAN and 4 INCOMPLETE, and no lane has a compiler
+failure. The kernel keeps the measurement of 2026-10-27 below.
 
 For x86-64 and RISC-V64 Linux, the records are the `x86_64-ladder-*` and `riscv64-ladder-*` receipts
 in [`tests/contracts/`](../tests/contracts/) and
