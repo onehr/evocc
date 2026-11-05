@@ -222,25 +222,25 @@
     "sqlite": {
       "title": "SQLite 3.53.4: testrunner.tcl veryquick",
       "receipt": "tests/contracts/ladder-sqlite-receipt.json",
-      "source": ".evidence/ladder/sqlite/20261027T121832Z/test-attempt-1.log",
-      "sourceSha256": "832c04e4ff8ac22e45a60c0c061261bfcec12eb5ed0263ccc34e8191dd1c7395",
+      "source": ".evidence/ladder/sqlite/20261104T182803Z/test-attempt-1.log",
+      "sourceSha256": "04d3c72fd000581ad41edcc93eafa5f5ba647af84203771b6eeffe6d58ea44f9",
       "segments": [
         {
           "line": 1,
           "text": [
             "splitting work across 2 cores",
-            "built testset in 83ms.."
+            "built testset in 78ms.."
           ]
         },
         {
-          "line": 49,
+          "line": 35,
           "text": [
-            "01:32 tcl(1128/1238) r2 ETC 00:06",
-            "01:34 tcl(1163/1238) r2 ETC 00:03",
-            "01:36 tcl(1238/1238) ETC 00:00",
+            "01:04 tcl(1168/1238) r2 ETC 00:06",
+            "01:06 tcl(1237/1238) r1 ETC 00:01",
+            "01:07 tcl(1238/1238) ETC 00:00",
             "Test database is /tmp/sqlite-test/testrunner.db",
             "Test log is /tmp/sqlite-test/testrunner.log",
-            "0 errors out of 329803 tests in 01:36 on d0a79f7d-2e29-43ed-a34c-34410ea5996c Linux 64-bit"
+            "0 errors out of 329803 tests in 01:07 on 5d31dd7c-5cfe-4d58-8d36-6a2547c0099b Linux 64-bit"
           ]
         }
       ]
@@ -248,11 +248,11 @@
     "jq": {
       "title": "jq 1.8.2: make check",
       "receipt": "tests/contracts/ladder-jq-receipt.json",
-      "source": ".evidence/ladder/jq/20261104T170139Z/test-final.log",
-      "sourceSha256": "d8e3bdd6361367cee8d6bb6dbb4a45f2ba4416fecab959c9085ff89151fd580e",
+      "source": ".evidence/ladder/jq/20261104T182104Z/test-final.log",
+      "sourceSha256": "a2972be49df005531eae0e44de68b7c90ae9f10d17eced0c21e3fa1af31644a3",
       "segments": [
         {
-          "line": 133,
+          "line": 131,
           "text": [
             "PASS: tests/mantest",
             "PASS: tests/jqtest",
@@ -272,8 +272,8 @@
     "cjson": {
       "title": "cJSON 1.7.19: ./cJSON_test",
       "receipt": "tests/contracts/ladder-cjson-receipt.json",
-      "source": ".evidence/ladder/cjson/20261027T114729Z/test-attempt-1.log",
-      "sourceSha256": "73bcd3e51d16cd2de7c9d295f58280b1468a9f86e277d0fef4c6368c518e1f08",
+      "source": ".evidence/ladder/cjson/20261104T180339Z/test-attempt-1.log",
+      "sourceSha256": "2ddf48e9deefb3d0139b927f5f42d1316bea6e2a969cf18eafeaec75c4ae1371",
       "segments": [
         {
           "line": 1,
@@ -296,26 +296,26 @@
     "linux": {
       "title": "Linux 6.18.44: serial console",
       "receipt": "tests/contracts/kernel-direct-virt-receipt.json",
-      "source": ".evidence/kernel-direct-r010-f1/subject-boot-hvf-host/boot.log",
-      "sourceSha256": "e8e8260dbbf89a85b4792ed038ea4d3cdae507a079c421295be7f1d7251f4a37",
+      "source": ".evidence/kernel-direct-v020/subject-boot-hvf-host/boot.log",
+      "sourceSha256": "b6e2de97a591b9a5463d805c4d2fb1f501c801ce614f5d66e119cd98ddbab77a",
       "segments": [
         {
           "line": 2,
           "text": [
-            "[    0.000000] Linux version 6.18.44 (evo@nexlab) (evocc 0.1.0 (08bf09bd7631 2026-10-27), GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT Sun Aug 9 18:25:35 UTC 2026"
+            "[    0.000000] Linux version 6.18.44 (evo@nexlab) (evocc 0.2.0 (c8f36c4822f2 2026-11-05), GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT Sun Aug 9 18:25:35 UTC 2026"
           ]
         },
         {
           "line": 77,
           "text": [
-            "[    0.002940] smp: Brought up 1 node, 4 CPUs"
+            "[    0.002954] smp: Brought up 1 node, 4 CPUs"
           ]
         },
         {
           "line": 243,
           "text": [
-            "[    0.080656] Run /init as init process",
-            "[    0.098675] reboot: Power down"
+            "[    0.100720] Run /init as init process",
+            "[    0.122844] reboot: Power down"
           ]
         }
       ],
@@ -325,36 +325,36 @@
           "line": "[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x610f0000]"
         },
         "cpus": {
-          "seconds": 0.00294,
-          "line": "[    0.002940] smp: Brought up 1 node, 4 CPUs"
+          "seconds": 0.002954,
+          "line": "[    0.002954] smp: Brought up 1 node, 4 CPUs"
         },
         "cpuCount": 4,
         "memory": {
-          "seconds": 0.005052,
-          "line": "[    0.005052] Memory: 1975796K/2097152K available (29184K kernel code, 1374K rwdata, 6428K rodata, 2112K init, 607K bss, 84152K reserved, 32768K cma-reserved)"
+          "seconds": 0.005193,
+          "line": "[    0.005193] Memory: 1975796K/2097152K available (29184K kernel code, 1374K rwdata, 6428K rodata, 2112K init, 607K bss, 84152K reserved, 32768K cma-reserved)"
         },
         "availableKiB": 1975796,
         "totalKiB": 2097152,
         "devices": {
-          "seconds": 0.005334,
-          "line": "[    0.005334] devtmpfs: initialized"
+          "seconds": 0.005563,
+          "line": "[    0.005563] devtmpfs: initialized"
         },
         "init": {
-          "seconds": 0.080656,
-          "line": "[    0.080656] Run /init as init process"
+          "seconds": 0.10072,
+          "line": "[    0.100720] Run /init as init process"
         },
         "poweroff": {
-          "seconds": 0.098675,
-          "line": "[    0.098675] reboot: Power down"
+          "seconds": 0.122844,
+          "line": "[    0.122844] reboot: Power down"
         },
-        "nonce": "k1-20261027T105120Z-b91af96b"
+        "nonce": "k1-20261105T055708Z-91f272cb"
       }
     },
     "toybox": {
       "title": "Toybox 0.8.14: make tests",
       "receipt": "tests/contracts/ladder-toybox-receipt.json",
-      "source": ".evidence/ladder/toybox/20261027T114817Z/substituted-tests.log",
-      "sourceSha256": "379f8ba5a3ee9d40bfa181f242ecfe97e9c71779b7f78e64fa6af2512257f901",
+      "source": ".evidence/ladder/toybox/20261104T180428Z/substituted-tests.log",
+      "sourceSha256": "e661b8fa2b0c2c017103aeca1b1c421acf226fd3963b6f59d72113545d55707d",
       "segments": [
         {
           "line": 1683,
@@ -394,7 +394,7 @@
     "cjson.svg": "0cacce847d31a7be0db769a1df4016f296df92e3eef48b2b6ad14958b8912393",
     "doom.png": "ac144eb05734948c9a9845e1bae7f29a2580538b801ea5758d696c9de702690b",
     "jq.svg": "edf95d1f85359f794f5ad5d40ed4ed23cd7f9d98f84a3dc92c72330f2bbf64a8",
-    "linux.svg": "162d107e5f53be8565905a9a295d8639136fbd0c9c6d919a0d276e73ef9db631",
+    "linux.svg": "dafa41601a6758ef376f6fd53386f9f73b74a2b64f558328b87f16fa2381fc05",
     "lua.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "lua.stdout.txt": "51fbd9fe5eab7406a88e396300338896103f90348193686bbab0e18cf7ffaf05",
     "lua.svg": "57f6d1e81037863cbea4a487f3adf0e93eba19409634caa28e9a58810505e975",
@@ -419,7 +419,7 @@
     "quakespasm-gcc.stderr.txt": "251318d6b2309923541bcc1daa4f5b07dc07f72eb41167a07b4f6cbdc0f38564",
     "quakespasm-gcc.stdout.txt": "895492c4ab82db90ba3794b2b788c42dea8daecef0e536bb200fedac2e552cbd",
     "quakespasm.png": "61c710316b4211c95e1fecb9e4490774c868878c472f634cb1137117f27bc813",
-    "sqlite.svg": "965c95044352a3ac2a89724b1aa3d0c03c6ee7b39d79789ec6b4b05e33347cff",
+    "sqlite.svg": "48735b7c8e608ac8cee2747a6d7fd973278d0f9a7917cac9e22b084724906674",
     "tinycc.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "tinycc.stdout.txt": "f017165156b6d661338487afc4ced1878ee9d8ca49ae70c0d38c52bee542757e",
     "tinycc.svg": "84acd9fb0510e9beaf66ebad6b824acd59d05e776224a950d24161ad11fd1688",

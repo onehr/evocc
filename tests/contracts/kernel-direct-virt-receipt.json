@@ -1,7 +1,7 @@
 {
   "mode": "direct-kbuild",
   "status": "BUILD_BOOT_SELECTED_SELFTEST_PASS",
-  "recordedAt": "2026-10-27T11:01:29.730423+00:00",
+  "recordedAt": "2026-11-05T05:58:44.576827+00:00",
   "kernelVersion": "6.18.44",
   "configuration": "Retained arm64 virtconfig input, olddefconfig with EvoCC; capability changes disclosed below.",
   "sourceRoot": ".build/case/kbuild-probe/src",
@@ -14,11 +14,11 @@
     "different": [],
     "symlinkDifferences": []
   },
-  "outputRoot": ".build/case/kbuild-probe/out-r010-f1",
+  "outputRoot": ".build/case/kbuild-probe/out-v020",
   "inputConfig": ".toolchain/records/frozen-kernel-gcc.config",
   "inputConfigSha256": "4245f8e651667a992a8b49252f3a40b3748ff56657828ef42e3a7ef39edcaf5d",
-  "subjectConfig": ".evidence/kernel-direct-r010-f1/subject.config",
-  "configSha256": "3247ca8ea655520d067161a253fb0ef143c3a8a9c7ea7ebcd84665e24d72f8f1",
+  "subjectConfig": ".evidence/kernel-direct-v020/subject.config",
+  "configSha256": "7e19c02116d2be4b2db58ef224526604ed7c15fd3f020d8edea0ffe1791cc3ae",
   "configChanges": {
     "CONFIG_ARCH_SUPPORTS_SHADOW_CALL_STACK": {
       "reference": "y",
@@ -54,20 +54,20 @@
     },
     "CONFIG_CC_VERSION_TEXT": {
       "reference": "\"gcc-14 (Debian 14.2.0-19) 14.2.0\"",
-      "subject": "\"evocc 0.1.0 (08bf09bd7631 2026-10-27)\""
+      "subject": "\"evocc 0.2.0 (c8f36c4822f2 2026-11-05)\""
     },
     "CONFIG_HAVE_KCSAN_COMPILER": {
       "reference": "y",
       "subject": "n"
     }
   },
-  "compiler": "EvoCC 0.1.0; one frozen release build of 08bf09bd7631, identified per object",
-  "compilerCommit": "08bf09bd7631816efaa035a7f00383a37d90d4a7",
+  "compiler": "EvoCC 0.2.0; one release build of c8f36c4822f2, identified per object",
+  "compilerCommit": "c8f36c4822f215995700ed34e7f764af25a3cf0e",
   "compilerSnapshots": {
-    "3520c267d22f370d1429c7043f8f9c8abc41c5c5797a9a97148dd4beb60a7602": "evocc-linux-musl.gz"
+    "1b066ec16221b9c593e0f80597eaa8dcf31ee0b1c041d3196eaa22be623132b0": "evocc-linux-musl.gz"
   },
   "targetCObjectsByCompilerSha256": {
-    "3520c267d22f370d1429c7043f8f9c8abc41c5c5797a9a97148dd4beb60a7602": 2799
+    "1b066ec16221b9c593e0f80597eaa8dcf31ee0b1c041d3196eaa22be623132b0": 2799
   },
   "compilerUnchangedWithinEachBuildInvocation": true,
   "compilerUnchangedDuringBuild": true,
@@ -90,15 +90,15 @@
     "missingRecordedOutputs": 0,
     "unaccountedCurrentCompilerInvocations": 0
   },
-  "objectProvenance": ".evidence/kernel-direct-r010-f1/object-provenance.json",
-  "objectProvenanceSha256": "5171d4b114d58a87a4b0b9d2e77c6a639262e66aa10acd1ef4f98b11ccd86a90",
+  "objectProvenance": ".evidence/kernel-direct-v020/object-provenance.json",
+  "objectProvenanceSha256": "5f44741c219d24904882a4897eb21d6a7873c3c0df4d0dc56bc7a264a878d297",
   "buildLogs": {
-    "build.log": "97eae84b1f034f8da7b1407c3844c362ac86fb340c8b4528b615900d6e2c945c"
+    "build.log": "27f4158a5a98d28d35b4dedd70d6cec007a50a2a25299a4224ef1947a236ca12"
   },
   "imageBytes": 40204800,
-  "imageSha256": "6df1602bbb74eef56d9d35280e0cf17d5100fd7e93c480f0172cc4e03a19706a",
+  "imageSha256": "3a9d4c8432f8c10948da2f066c7fb770dfddce3113dcf7be9171f7d86859cca0",
   "vmlinuxBytes": 1125983264,
-  "vmlinuxSha256": "74a5b9082f5a302835401857e6e4d27e5e72fc4ba3de3e00f3f14952b36b0b48",
+  "vmlinuxSha256": "26052df7f475425915ade04c06d633671273ab079bff7372800ceb86a19590df",
   "unsupportedOptions": [
     "-fconserve-stack",
     "-femit-struct-debug-baseonly",
@@ -107,58 +107,58 @@
     "-fno-var-tracking",
     "-fverbose-asm"
   ],
-  "evidence": ".evidence/kernel-direct-r010-f1",
+  "evidence": ".evidence/kernel-direct-v020",
   "captureLimitBytes": 524288000,
   "boots": {
     "reference-boot-hvf": {
       "verdict": "PASS",
       "bootLane": "hvf-host",
       "imageSha256": "b6f206dea584b7e28f0c0ab255a9d6e68b30970f7e31f81210571c9929373f35",
-      "nonce": "k1-20261027T105119Z-287f13c1",
-      "serialLogSha256": "930e2df43130d6a8a2471c7589a19cc06ed9067d6d07538c78d12768da8a01e9",
-      "flownAt": "2026-10-27T10:51:19Z",
-      "receipt": ".evidence/kernel-direct-r010-f1/reference-boot-hvf-host/boot.json",
+      "nonce": "k1-20261105T055706Z-acc8b001",
+      "serialLogSha256": "fdc418b38f9d78ada403215ec7b11c86c0195a5d987df76b6b6b33c84990b77d",
+      "flownAt": "2026-11-05T05:57:07Z",
+      "receipt": ".evidence/kernel-direct-v020/reference-boot-hvf-host/boot.json",
       "pointerAuthentication": true
     },
     "reference-boot-tcg": {
       "verdict": "PASS",
       "bootLane": "tcg-cortex-a72",
       "imageSha256": "b6f206dea584b7e28f0c0ab255a9d6e68b30970f7e31f81210571c9929373f35",
-      "nonce": "k1-20261027T105119Z-6c5a22d3",
-      "serialLogSha256": "4b02302779b8c1c35cae704f29639ab73993b6d94aa61c9a2f6d87bff20830ff",
-      "flownAt": "2026-10-27T10:51:20Z",
-      "receipt": ".evidence/kernel-direct-r010-f1/reference-boot-tcg-cortex-a72/boot.json",
+      "nonce": "k1-20261105T055707Z-6920f748",
+      "serialLogSha256": "ecc0fe1c7306555fa5d49626c1febd023fb016993343ee76d2ffb876d3baff84",
+      "flownAt": "2026-11-05T05:57:08Z",
+      "receipt": ".evidence/kernel-direct-v020/reference-boot-tcg-cortex-a72/boot.json",
       "pointerAuthentication": false
     },
     "subject-boot-hvf": {
       "verdict": "PASS",
       "bootLane": "hvf-host",
-      "imageSha256": "6df1602bbb74eef56d9d35280e0cf17d5100fd7e93c480f0172cc4e03a19706a",
-      "nonce": "k1-20261027T105120Z-b91af96b",
-      "serialLogSha256": "e8e8260dbbf89a85b4792ed038ea4d3cdae507a079c421295be7f1d7251f4a37",
-      "flownAt": "2026-10-27T10:51:21Z",
-      "receipt": ".evidence/kernel-direct-r010-f1/subject-boot-hvf-host/boot.json",
+      "imageSha256": "3a9d4c8432f8c10948da2f066c7fb770dfddce3113dcf7be9171f7d86859cca0",
+      "nonce": "k1-20261105T055708Z-91f272cb",
+      "serialLogSha256": "b6e2de97a591b9a5463d805c4d2fb1f501c801ce614f5d66e119cd98ddbab77a",
+      "flownAt": "2026-11-05T05:57:09Z",
+      "receipt": ".evidence/kernel-direct-v020/subject-boot-hvf-host/boot.json",
       "pointerAuthentication": true
     },
     "subject-boot-tcg": {
       "verdict": "PASS",
       "bootLane": "tcg-cortex-a72",
-      "imageSha256": "6df1602bbb74eef56d9d35280e0cf17d5100fd7e93c480f0172cc4e03a19706a",
-      "nonce": "k1-20261027T105121Z-f761d58e",
-      "serialLogSha256": "9cb3bb5d28c6569c237f5c24be98490ab330d4fe353862c4d4d3de1e2172f6b2",
-      "flownAt": "2026-10-27T10:51:23Z",
-      "receipt": ".evidence/kernel-direct-r010-f1/subject-boot-tcg-cortex-a72/boot.json",
+      "imageSha256": "3a9d4c8432f8c10948da2f066c7fb770dfddce3113dcf7be9171f7d86859cca0",
+      "nonce": "k1-20261105T055709Z-fbde7805",
+      "serialLogSha256": "126a9e963ff4aadda6e61dd94e9af42e14e51b5346c1fc5cfdba3d59d17a7a26",
+      "flownAt": "2026-11-05T05:57:11Z",
+      "receipt": ".evidence/kernel-direct-v020/subject-boot-tcg-cortex-a72/boot.json",
       "pointerAuthentication": false
     }
   },
   "qemu": {
     "path": "/opt/homebrew/bin/qemu-system-aarch64",
-    "sha256": "2239f9f1d01b6c06764fada9300c5701990c3f113b1c3533a19c993f08096642",
+    "sha256": "2280d70539753775bd0afaeaaadfcdd8abe6f0367036410f4e1b77aa662098a1",
     "contractSha256": "af7f6f87c135fa5f08652cda8bc79c01ee560f2ce8e5666c964ad9dda5884232",
     "matchesContract": false,
-    "version": "11.1.2",
+    "version": "11.1.3",
     "allowDrift": true,
-    "scope": "Explicit QEMU drift, not a replay on the locked 11.0.3 binary."
+    "scope": "Explicit QEMU drift, not a replay on the locked 11.0.3 binary. The 0.1.0 run used 11.1.2."
   },
   "selftests": {
     "status": "PASS",
@@ -171,8 +171,8 @@
     "scratchSha256": "fdc5bea1306f5d8582f0763e9f5e4e86b00686cf230ae33818fa301b34b86c09",
     "regressions": [],
     "baselineFailures": [],
-    "summary": ".evidence/kernel-direct-r010-f1/selftests/summary.json",
-    "summarySha256": "960ae72b0d324103379b54450aee18c0b44bb453b8f8461f6492573cd241ddbd",
+    "summary": ".evidence/kernel-direct-v020/selftests/summary.json",
+    "summarySha256": "1e34e0092d6f5842a153127449450e7c13b135f092af2329d3d0df97dd9e447c",
     "programs": [
       {
         "id": "mincore.mincore_selftest",
@@ -311,8 +311,8 @@
       }
     ],
     "serialLogSha256": {
-      "reference": "e810605bd5e5b8ada83b7fbe662ad3d410d3f3fbdb5d38a11a0794881bcbe87a",
-      "subject": "b0bdf27b58632a3ecd8de771246d2534ba7f19c2c288e9d329d9f9c8d3f6e9c2"
+      "reference": "c417ab141bb43bed4911871ae020088894e0fa1a22ab28ab2b81e1e81b4ef11d",
+      "subject": "d7362a1cd3311d1b754c9ea0ddc8be67d6c8925cbc45f881acc812c7ee02dee5"
     },
     "reference": {
       "programs": {
@@ -331,188 +331,6 @@
       }
     }
   },
-  "originalKvm": {
-    "record": ".evidence/kernel-direct-r010-f1/original-kvm/runtime.json",
-    "sha256": "a48a2100446891c359d98e4e914f5dbd0c25ddb1470f20250afa1ec910a763dd",
-    "results": [
-      {
-        "side": "gcc",
-        "program": "kvm.demand_paging_test",
-        "bootExit": 0,
-        "testExit": 0,
-        "modesStarted": 10,
-        "modesCompleted": 10,
-        "modes": [
-          "PA-bits:48,  VA-bits:48,  4K pages",
-          "PA-bits:48,  VA-bits:48, 16K pages",
-          "PA-bits:48,  VA-bits:48, 64K pages",
-          "PA-bits:40,  VA-bits:48,  4K pages",
-          "PA-bits:40,  VA-bits:48, 16K pages",
-          "PA-bits:40,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:48,  4K pages",
-          "PA-bits:36,  VA-bits:48, 16K pages",
-          "PA-bits:36,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:47, 16K pages"
-        ],
-        "uptimeBefore": "18:52  up 11 days, 23:52, 14 users, load averages: 8.18 6.54 5.75"
-      },
-      {
-        "side": "evocc",
-        "program": "kvm.demand_paging_test",
-        "bootExit": 0,
-        "testExit": 124,
-        "modesStarted": 7,
-        "modesCompleted": 6,
-        "modes": [
-          "PA-bits:48,  VA-bits:48,  4K pages",
-          "PA-bits:48,  VA-bits:48, 16K pages",
-          "PA-bits:48,  VA-bits:48, 64K pages",
-          "PA-bits:40,  VA-bits:48,  4K pages",
-          "PA-bits:40,  VA-bits:48, 16K pages",
-          "PA-bits:40,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:48,  4K pages"
-        ],
-        "uptimeBefore": "18:53  up 11 days, 23:54, 14 users, load averages: 7.19 6.73 5.91"
-      },
-      {
-        "side": "gcc",
-        "program": "kvm.memslot_modification_stress_test",
-        "bootExit": 0,
-        "testExit": 0,
-        "modesStarted": 10,
-        "modesCompleted": 10,
-        "modes": [
-          "PA-bits:48,  VA-bits:48,  4K pages",
-          "PA-bits:48,  VA-bits:48, 16K pages",
-          "PA-bits:48,  VA-bits:48, 64K pages",
-          "PA-bits:40,  VA-bits:48,  4K pages",
-          "PA-bits:40,  VA-bits:48, 16K pages",
-          "PA-bits:40,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:48,  4K pages",
-          "PA-bits:36,  VA-bits:48, 16K pages",
-          "PA-bits:36,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:47, 16K pages"
-        ],
-        "uptimeBefore": "18:55  up 11 days, 23:56, 12 users, load averages: 3.81 5.65 5.59"
-      },
-      {
-        "side": "evocc",
-        "program": "kvm.memslot_modification_stress_test",
-        "bootExit": 0,
-        "testExit": 124,
-        "modesStarted": 7,
-        "modesCompleted": 6,
-        "modes": [
-          "PA-bits:48,  VA-bits:48,  4K pages",
-          "PA-bits:48,  VA-bits:48, 16K pages",
-          "PA-bits:48,  VA-bits:48, 64K pages",
-          "PA-bits:40,  VA-bits:48,  4K pages",
-          "PA-bits:40,  VA-bits:48, 16K pages",
-          "PA-bits:40,  VA-bits:48, 64K pages",
-          "PA-bits:36,  VA-bits:48,  4K pages"
-        ],
-        "uptimeBefore": "18:57  up 11 days, 23:57, 12 users, load averages: 2.97 4.98 5.34"
-      }
-    ],
-    "scope": "Two original KVM programs, unchanged arguments and payload, 120 seconds per program. Boot success is not test success."
-  },
-  "equalWorkDiagnostics": {
-    "pairs": [
-      {
-        "program": "kvm.demand_paging_256m",
-        "snapshot": 7,
-        "mode": 3,
-        "bytesPerVcpu": 268435456,
-        "attribution": ".evidence/kernel-direct-r010-f1/demand256-inline.json",
-        "sides": {
-          "gcc": {
-            "result": ".evidence/kernel-direct-r010-f1/equal-work-gcc-kvm.demand_paging_256m/result.json",
-            "resultSha256": "b745f8f88920e4cb714024c2e7ff3a5cdbf8743f7def235858112daaf119830b",
-            "kernelInstructions": 604618823,
-            "userGuestInstructions": 69970638,
-            "totalInstructions": 674589461,
-            "transportRunInstructions": 11885295,
-            "transportFraction": 0.01965750080526355,
-            "entries": {
-              "__handle_mm_fault": 65682,
-              "___pte_offset_map": 327878
-            }
-          },
-          "evocc": {
-            "result": ".evidence/kernel-direct-r010-f1/equal-work-evocc-kvm.demand_paging_256m/result.json",
-            "resultSha256": "1d0196f96b805204e466ed02f2f62327da60ca1790bfb58d0f86a23d7d377e73",
-            "kernelInstructions": 1675958351,
-            "userGuestInstructions": 70177391,
-            "totalInstructions": 1746135742,
-            "transportRunInstructions": 102702917,
-            "transportFraction": 0.0612801129208968,
-            "entries": {
-              "__handle_mm_fault": 65682,
-              "___pte_offset_map": 327878
-            }
-          }
-        },
-        "totalInstructionRatio": 2.58844207173287,
-        "kernelInstructionRatio": 2.7719255293512424
-      },
-      {
-        "program": "kvm.memslot_256m",
-        "snapshot": 7,
-        "mode": 3,
-        "bytesPerVcpu": 268435456,
-        "attribution": ".evidence/kernel-direct-r010-f1/memslot256-inline.json",
-        "sides": {
-          "gcc": {
-            "result": ".evidence/kernel-direct-r010-f1/equal-work-gcc-kvm.memslot_256m/result.json",
-            "resultSha256": "c8589a38562ffaf89876488192801f636c8a708bcca423246f153e4f81abf464",
-            "kernelInstructions": 606765847,
-            "userGuestInstructions": 69913001,
-            "totalInstructions": 676678848,
-            "transportRunInstructions": 11910263,
-            "transportFraction": 0.019629092604482073,
-            "entries": {
-              "__handle_mm_fault": 65679,
-              "___pte_offset_map": 327883
-            }
-          },
-          "evocc": {
-            "result": ".evidence/kernel-direct-r010-f1/equal-work-evocc-kvm.memslot_256m/result.json",
-            "resultSha256": "b89ce71acd78fcccac4f28a53b059924732350788f72294402f130de67e961be",
-            "kernelInstructions": 1683431529,
-            "userGuestInstructions": 70166998,
-            "totalInstructions": 1753598527,
-            "transportRunInstructions": 103090264,
-            "transportFraction": 0.06123816871912704,
-            "entries": {
-              "__handle_mm_fault": 65679,
-              "___pte_offset_map": 327883
-            }
-          }
-        },
-        "totalInstructionRatio": 2.5914782650336368,
-        "kernelInstructionRatio": 2.7744335600352272
-      }
-    ],
-    "scope": "Retained fixed-work -m 3 -b 256M payload, four vCPUs, snapshot 7 from VM creation to destruction. Diagnostic timeout is 1200 seconds, not the original 120-second acceptance budget. Counts charge the full translated block on entry, including faulting blocks; concurrent waits and interrupts remain. Long transport means at least six consecutive frame accesses or moves. This is not native timing or causal attribution to an individual repair."
-  },
-  "gate": {
-    "command": "tools/gate-changed.sh --full-workspace --offline",
-    "exitCode": 0,
-    "suites": 522,
-    "passed": 3928,
-    "failed": 0,
-    "ignored": 62,
-    "log": ".evidence/kernel-direct-r010-f1/full-workspace-release.log",
-    "logSha256": "4b0e51e100f70d66cc5993abff0df7fba60a8fb5e3e5580164b4de6712287fdd",
-    "cleanTree": true
-  },
-  "leanGate": {
-    "command": "tools/gate-lean.sh",
-    "exitCode": 0,
-    "log": ".evidence/kernel-direct-r010-f1/lean-release.log",
-    "logSha256": "68080189bc9fdb902de141d8c68b97d66fdfbe7d42fce9b6585c2450d2f8f189",
-    "cleanTree": true
-  },
   "returnSigning": {
     "scope": "pac-ret omits signing only when the allocated return address stays in x30; any stored return address remains signed. pac-ret+leaf remains distinct. This run checks boot with and without pointer authentication, not ftrace or kprobes.",
     "compileOptions": {
@@ -526,350 +344,17 @@
   },
   "toolchainScope": "EvoCC compiles target C. GNU tools build host programs, assemble and link; GCC also preprocesses one device-tree source. Userspace test programs are GCC-built.",
   "storage": {
-    "hostFreeBytes": 46237876224,
-    "caseVolumeFreeBytes": 46237876224,
-    "captureAllocatedKiB": 99808,
-    "retained": "The October 19 output tree (out-k16) and its runtime, the GCC reference, the exact payloads and the compressed frozen compiler remain.",
+    "hostFreeBytes": 82832715776,
+    "caseVolumeFreeBytes": 50214227968,
+    "captureAllocatedKiB": 59344,
+    "retained": "The 0.1.0 output tree (out-r010-f1) and its runtime, the GCC reference, the exact payloads and the compressed 0.2.0 compiler remain.",
     "removed": "No runtime, source tree or sealed fixture removed. Compiler snapshots were losslessly compressed."
   },
   "notRun": [
     "Historical 7008-unit configuration: raw config and runtime pair remain unavailable.",
     "Full 970-program kselftest acceptance.",
-    "KUnit, ftrace, kprobes, sched_ext and ublk: disabled in this configuration."
+    "KUnit, ftrace, kprobes, sched_ext and ublk: disabled in this configuration.",
+    "Original KVM programs, original pidfd program, equal-work diagnostics and repository gates: not run in this measurement."
   ],
-  "claimCeiling": "Every target C unit was built with one identified compiler in a fresh output tree, in one uninterrupted Kbuild run. Two boot lanes and nine paired upstream programs are checked. Original KVM and pidfd outcomes are separate; a timeout is not PASS. No full Linux acceptance or formal kernel-correctness claim.",
-  "originalPidfd": {
-    "record": ".evidence/kernel-direct-r010-f1/original-pidfd/summary.json",
-    "sha256": "f344d20fdc44a290b28c8206a41028452e6d0d61063ff5f3d09022ae6e7092b6",
-    "status": "INCOMPLETE",
-    "scope": "One unchanged upstream pidfd program on the retained virtconfig pair; 45-second program and 105-second boot limits. Not the deleted 7008-unit composition or full kselftest acceptance.",
-    "protocol": {
-      "perProgramTimeoutSeconds": 45,
-      "bootOverheadSeconds": 60,
-      "consoleLoglevel": 5,
-      "hugePages": 1
-    },
-    "payload": {
-      "compiler": "gcc-14",
-      "image": "sha256:e8d52bdced1fa49a5a56cde7e1173c54bd81832cc111441f6a31148ec03ead93",
-      "commands": [
-        [
-          "mkdir",
-          "-p",
-          "/work/selftest/srcw/arch/arm64",
-          "/work/selftest/srcw/scripts"
-        ],
-        [
-          "cp",
-          "-a",
-          "/work/src/scripts/subarch.include",
-          "/work/selftest/srcw/scripts/"
-        ],
-        [
-          "cp",
-          "-a",
-          "/work/src/tools",
-          "/work/selftest/srcw/tools"
-        ],
-        [
-          "cp",
-          "-a",
-          "/work/src/arch/arm64/tools",
-          "/work/selftest/srcw/arch/arm64/tools"
-        ],
-        [
-          "make",
-          "-s",
-          "-C",
-          "/work/src",
-          "O=/work/selftest/headers-build",
-          "ARCH=arm64",
-          "HOSTCC=gcc-14",
-          "headers_install",
-          "INSTALL_HDR_PATH=/work/selftest/headers"
-        ],
-        [
-          "make",
-          "-s",
-          "-C",
-          "/work/selftest/srcw/tools/testing/selftests/pidfd",
-          "OUTPUT=/work/selftest/build/pidfd",
-          "ARCH=arm64",
-          "CC=gcc-14",
-          "KHDR_INCLUDES=-isystem /work/selftest/headers/include",
-          "LDFLAGS=-static",
-          "/work/selftest/build/pidfd/pidfd_test"
-        ],
-        [
-          "cp",
-          "/work/selftest/build/pidfd/pidfd_test",
-          "/work/selftest/root/pidfd.pidfd_test"
-        ],
-        [
-          "gcc-14",
-          "-static",
-          "-O2",
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "/work/harness/perf/sleep.c",
-          "-o",
-          "/work/selftest/root/bin-sleep"
-        ],
-        [
-          "gcc-14",
-          "-static",
-          "-O2",
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "-isystem",
-          "/work/selftest/headers/include",
-          "/work/harness/perf/bpf-load-proxy.c",
-          "-o",
-          "/work/selftest/root/bpf.load_proxy"
-        ],
-        [
-          "gcc-14",
-          "-static",
-          "-O2",
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "/work/harness/selftest-init.c",
-          "-o",
-          "/work/selftest/root/init"
-        ]
-      ],
-      "container": [
-        "/usr/local/bin/container",
-        "run",
-        "--rm",
-        "--platform",
-        "linux/arm64",
-        "--network",
-        "none",
-        "-v",
-        "/Users/onehrxn/dev/30days/c30/.build/case/kbuild-probe/src:/work/src:ro",
-        "-v",
-        "/Users/onehrxn/dev/30days/c30/.build/case/kbuild-probe/scratch/k2-perf/payload-pidfd-bpf4:/work/selftest",
-        "-v",
-        "/Users/onehrxn/dev/30days/c30/tools/k1:/work/harness:ro",
-        "-v",
-        "/Users/onehrxn/dev/30days/c30/.build/reference/gcc-lane-1/usr/gen_init_cpio:/work/bin/gen_init_cpio:ro",
-        "evo-nexlab:sealed",
-        "sh",
-        "-c",
-        "set -eu\nmkdir -p /work/selftest/srcw/arch/arm64 /work/selftest/srcw/scripts\ncp -a /work/src/scripts/subarch.include /work/selftest/srcw/scripts/\ncp -a /work/src/tools /work/selftest/srcw/tools\ncp -a /work/src/arch/arm64/tools /work/selftest/srcw/arch/arm64/tools\nmake -s -C /work/src O=/work/selftest/headers-build ARCH=arm64 HOSTCC=gcc-14 headers_install INSTALL_HDR_PATH=/work/selftest/headers\nmake -s -C /work/selftest/srcw/tools/testing/selftests/pidfd OUTPUT=/work/selftest/build/pidfd ARCH=arm64 CC=gcc-14 'KHDR_INCLUDES=-isystem /work/selftest/headers/include' LDFLAGS=-static /work/selftest/build/pidfd/pidfd_test\ncp /work/selftest/build/pidfd/pidfd_test /work/selftest/root/pidfd.pidfd_test\ngcc-14 -static -O2 -Wall -Wextra -Werror /work/harness/perf/sleep.c -o /work/selftest/root/bin-sleep\ngcc-14 -static -O2 -Wall -Wextra -Werror -isystem /work/selftest/headers/include /work/harness/perf/bpf-load-proxy.c -o /work/selftest/root/bpf.load_proxy\ngcc-14 -static -O2 -Wall -Wextra -Werror /work/harness/selftest-init.c -o /work/selftest/root/init\n/work/bin/gen_init_cpio -t 1786299935 /work/selftest/spec.txt > /work/selftest/initramfs.cpio\n"
-      ],
-      "initSourceSha256": "08ee4ccb471c287e1cb18480c3fe69e99a317d83ee28234630159ded00735d6b",
-      "filesystemCommand": [
-        "/opt/homebrew/opt/e2fsprogs/sbin/mke2fs",
-        "-q",
-        "-F",
-        "-t",
-        "ext4",
-        "-b",
-        "1024",
-        "-E",
-        "lazy_itable_init=0,lazy_journal_init=0",
-        "/Users/onehrxn/dev/30days/c30/.build/case/kbuild-probe/scratch/k2-perf/payload-pidfd-bpf4/scratch.img",
-        "65536"
-      ],
-      "filesystemToolSha256": "099fbe0688569037d9ee5dcf19273b9bbae4fbab6a7841e5a1196fe88ed6542c",
-      "initramfsSha256": "9fc1da06e4f17a47925f5d987342ec5c46de85bcb91def21a54f8ba1c40b5f32",
-      "scratchSha256": "a01f6ef91444e026608d3e781534118c7704ccf083b5d1e19992f5e5d68fae6c",
-      "sourceRoot": "/Users/onehrxn/dev/30days/c30/.build/case/kbuild-probe/src",
-      "perProgramTimeoutSeconds": 45,
-      "hugePages": 1,
-      "wrappers": [],
-      "extras": [
-        {
-          "id": "bpf.load_proxy",
-          "source": "tools/k1/perf/bpf-load-proxy.c",
-          "sourceSha256": "f939e2c34fb4b8952d1428d39e6e5eb8e51191a92f6ef0bc63200b9b2ce900ba",
-          "timeoutSeconds": 600,
-          "binarySha256": "73245167963ce1290d6ece468ba7bd4a7286c3734c152b49700593f6b8bcfd6f"
-        }
-      ],
-      "bins": [
-        {
-          "path": "/bin/sleep",
-          "source": "tools/k1/perf/sleep.c",
-          "sourceSha256": "e251113a3809e629c94ea378ed139054d4406edcc1e437aa1eb4f9be2183d5a5",
-          "binarySha256": "2962e5f74454f8d8f29c3b877e3abf54e17b8aa0cc9ecc3e66dc0a1c0bdc64de"
-        }
-      ],
-      "programs": [
-        {
-          "id": "pidfd.pidfd_test",
-          "source": "tools/testing/selftests/pidfd/pidfd_test.c",
-          "sourceSha256": "ad83b9ed85e8f6f204563e7960048e896a94338043c91297f3cb4c53c5e17514",
-          "binarySha256": "fd0355e0c94439f88f6daadd7629994fab0da17465ad6efadaae509d1365fe7b"
-        }
-      ]
-    },
-    "regressions": [],
-    "baselineFailures": [],
-    "coverageGaps": [
-      "pidfd.pidfd_test"
-    ],
-    "classificationCorrection": "Comparison recomputed from the retained program records. The original summary is unchanged. Identical nested SKIP is missing coverage, not failure or regression; overall status remains INCOMPLETE.",
-    "results": {
-      "reference": {
-        "exitCode": 0,
-        "programs": [
-          {
-            "id": "pidfd.pidfd_test",
-            "outcome": "PASS",
-            "subtests": {
-              "PASS": 7,
-              "FAIL": 0,
-              "SKIP": 1
-            },
-            "cases": [
-              {
-                "number": 1,
-                "name": "pidfd_poll check for premature notification on child thread exec test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 2,
-                "name": "pidfd_poll check for premature notification on child thread exec test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 3,
-                "name": "pidfd_poll check for premature notification on non-emptygroup leader exit test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 4,
-                "name": "pidfd_poll check for premature notification on non-emptygroup leader exit test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 5,
-                "name": "pidfd_send_signal check for support test: pidfd_send_signal() syscall is supported. Tests can be executed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 6,
-                "name": "pidfd_send_signal send SIGUSR1 test: Sent signal",
-                "outcome": "PASS"
-              },
-              {
-                "number": 7,
-                "name": "pidfd_send_signal signal exited process test: Failed to send signal as expected",
-                "outcome": "PASS"
-              },
-              {
-                "number": 8,
-                "name": "# SKIP pidfd_send_signal signal recycled pid test: Skipping test",
-                "outcome": "SKIP"
-              }
-            ],
-            "planned": 8,
-            "valid": true,
-            "nestedFailureSummaries": [],
-            "nestedSkipSummaries": [
-              {
-                "line": "# Totals: pass:7 fail:0 xfail:0 xpass:0 skip:1 error:0",
-                "passed": 7,
-                "skipped": 1
-              }
-            ],
-            "nestedSummaryErrors": [],
-            "bpfSummaries": [],
-            "fpuSummaries": [],
-            "exitCode": 0
-          }
-        ],
-        "outcomes": {
-          "PASS": 1
-        },
-        "subtests": {
-          "PASS": 7,
-          "SKIP": 1
-        }
-      },
-      "subject": {
-        "exitCode": 0,
-        "programs": [
-          {
-            "id": "pidfd.pidfd_test",
-            "outcome": "PASS",
-            "subtests": {
-              "PASS": 7,
-              "FAIL": 0,
-              "SKIP": 1
-            },
-            "cases": [
-              {
-                "number": 1,
-                "name": "pidfd_poll check for premature notification on child thread exec test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 2,
-                "name": "pidfd_poll check for premature notification on child thread exec test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 3,
-                "name": "pidfd_poll check for premature notification on non-emptygroup leader exit test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 4,
-                "name": "pidfd_poll check for premature notification on non-emptygroup leader exit test: Passed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 5,
-                "name": "pidfd_send_signal check for support test: pidfd_send_signal() syscall is supported. Tests can be executed",
-                "outcome": "PASS"
-              },
-              {
-                "number": 6,
-                "name": "pidfd_send_signal send SIGUSR1 test: Sent signal",
-                "outcome": "PASS"
-              },
-              {
-                "number": 7,
-                "name": "pidfd_send_signal signal exited process test: Failed to send signal as expected",
-                "outcome": "PASS"
-              },
-              {
-                "number": 8,
-                "name": "# SKIP pidfd_send_signal signal recycled pid test: Skipping test",
-                "outcome": "SKIP"
-              }
-            ],
-            "planned": 8,
-            "valid": true,
-            "nestedFailureSummaries": [],
-            "nestedSkipSummaries": [
-              {
-                "line": "# Totals: pass:7 fail:0 xfail:0 xpass:0 skip:1 error:0",
-                "passed": 7,
-                "skipped": 1
-              }
-            ],
-            "nestedSummaryErrors": [],
-            "bpfSummaries": [],
-            "fpuSummaries": [],
-            "exitCode": 0
-          }
-        ],
-        "outcomes": {
-          "PASS": 1
-        },
-        "subtests": {
-          "PASS": 7,
-          "SKIP": 1
-        }
-      }
-    }
-  }
+  "claimCeiling": "Every target C unit was built with one identified compiler in a fresh output tree, in one uninterrupted Kbuild run. Two boot lanes and nine paired upstream programs are checked. No full Linux acceptance or formal kernel-correctness claim."
 }

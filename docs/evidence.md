@@ -15,7 +15,15 @@ Linux 6.18.44 is the kernel target.
 For AArch64 Linux, the 0.2.0 compiler (`evocc 0.2.0 (ab9cca9ed518)`, `1793f811…` on macOS) ran the 15
 application lanes and Doom on 2026-11-04 and 2026-11-05 ([receipt](../tests/contracts/bench-receipt.json)).
 The application lanes have 9 PASS, 2 PROFILE_CLEAN and 4 INCOMPLETE, and no lane has a compiler
-failure. The kernel keeps the measurement of 2026-10-27 below.
+failure.
+
+On 2026-11-05 the same compiler source, built at commit `c8f36c48`, built the direct Kbuild kernel
+([receipt](../tests/contracts/kernel-direct-virt-receipt.json)): 2,799 of 2,799 target C files, 4
+boots PASS and 125 of 125 selected subtests. The machine code equals that of the kernel of
+2026-10-27 below. Of the 2,799 objects, 2,796 differ only in the digit of `EvoCC 0.x.0`, and 3 hold
+the version text or the kernel configuration. This run left out the original KVM and pidfd programs,
+the equal-work diagnostics and the repository gates. Their results below belong to the kernel of
+2026-10-27.
 
 For x86-64 and RISC-V64 Linux, the records are the `x86_64-ladder-*` and `riscv64-ladder-*` receipts
 in [`tests/contracts/`](../tests/contracts/) and

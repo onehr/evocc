@@ -209,7 +209,7 @@ byte-identical through x86-64 and RISC-V, apart from named fixes.
   - The `target` function attribute is E2952 on x86-64 (Zstandard, without `-DDYNAMIC_BMI2=0`).
   - Mbed TLS, TinyCC, musl, PolyBench and Doom have not run on these targets, and Csmith has not run on RISC-V64.
 - [ ] **L14 — A Linux kernel on x86-64 and RISC-V64** — `LATER`, P1. The backends are userspace only. Each kernel compile command has a flag that EvoCC refuses (0 of 2,887 and 0 of 2,334 C files), and the kernel ABI, its GNU C forms and its inline assembly are open (`tests/contracts/userspace-probe-20261105.json`).
-- [ ] **L15 — Compile time of `regexec.c`** — `LATER`, P2. jq's `vendor/oniguruma/src/regexec.c` takes 22% longer with 0.2.0 than with 0.1.0, under the same command.
+- [ ] **L15 — Compile time of `regexec.c`** — `LATER`, P2. One run per compiler under load: jq's `vendor/oniguruma/src/regexec.c` takes 193.5 s of CPU time with 0.2.0 and 159.0 s with 0.1.0. Alternating runs on three kernel files show no difference (`mm/memory.c` 14.03 s and 14.22 s). Repeat with alternating runs before a fix.
 - [x] **E01 — One rule registry for the producer, the checker and Lean** — `DONE`, P1. `ad2602dc`, `0e1cd3b4`, `dfd899a8`, `ce61c56f`, `d8d3ee86`, `28ad9c94`, `3c92c8f8`.
 - [x] **E02 — A generic certificate replay checker crate** — `DONE`, P1. `6d577970`, `06b24021`, `2db0c206`, `c736b3c1`.
 - [x] **E03 — An `egg` saturation search, measured: it adds nothing** — `DONE`, P2. `d7b0967c`.

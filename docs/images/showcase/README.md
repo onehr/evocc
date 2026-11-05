@@ -5,9 +5,9 @@ of program output or a verbatim excerpt of a recorded test log. A chart of the o
 command-line program does not mean that the program has a graphical interface. The captures change
 no benchmark verdict, and they need no kernel rebuild and no large disk image.
 
-The six demo captures, the Doom frame and the five log cards come from the builds and the logs of
-the release campaign and the kernel replay of 2026-10-27, with the compiler of commit
-`8177cff2`. The three game captures date from 2026-09-29
+The six demo captures and the Doom frame come from the builds of the release campaign of
+2026-10-27, with the compiler of commit `8177cff2`. The five log cards come from the runs of
+2026-11-04 and 2026-11-05, with the 0.2.0 compiler. The three game captures date from 2026-09-29
 ([Three native C games](#three-native-c-games)).
 
 | Demo | What actually executes | Scope / results |
@@ -159,9 +159,9 @@ also compares the excerpt with the log.
 - The cJSON card comes from `./cJSON_test`, which prints the examples of the cJSON README. Then 26
   Unity test programs run 216 tests: none fails, and upstream marks one as ignored. The Unity
   framework is GCC-built.
-- The Linux card comes from the serial log of the host boot lane on 2026-10-27, for the kernel that
-  Kbuild built with `make ARCH=arm64 HOSTCC=gcc-14 CC=evocc`, Image `6df1602bbb74eef5…`. Its
-  version banner names `evocc 0.1.0 (08bf09bd7631 2026-10-27)`. The console prints the earlier
+- The Linux card comes from the serial log of the host boot lane on 2026-11-05, for the kernel that
+  Kbuild built with `make ARCH=arm64 HOSTCC=gcc-14 CC=evocc`, Image `3a9d4c8432f8c109…`. Its
+  version banner names `evocc 0.2.0 (c8f36c4822f2 2026-11-05)`. The console prints the earlier
   kernel messages late, so the `EVO_*` lines of the test init program appear before `Run /init` in
   the log. The card leaves them out. [Linux boot, kselftest and KUnit](../../evidence.md#linux-boot-kselftest-and-kunit)
   gives the build, boot and test results of this kernel.
