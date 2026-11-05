@@ -279,7 +279,7 @@ def main():
     manifest["doom-headless.c"] = digest(fixture)
     record = {"status": "RUNNING", "commit": COMMIT, "compilerSha256": digest(args.evocc),
               "run": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-              "evidence": str(work.relative_to(ROOT)), "inputFiles": input_files,
+              "evidence": os.path.relpath(args.work, ROOT), "inputFiles": input_files,
               "sourceArchiveSha256": SOURCE_SHA, "dataArchiveSha256": DATA_SHA,
               "wadSha256": digest(work / "freedoom-0.13.0/freedoom1.wad"),
               "imageSha256": IMAGE_SHA, "sources": manifest, "flags": FLAGS,
