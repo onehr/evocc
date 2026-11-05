@@ -34,6 +34,8 @@ SOURCE_SHA = "1bd3f7f26220494159a38d71f2847ec81b58d6bbd7c7c8d81b08993018001148"
 DATA_SHA = "3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59"
 WAD_SHA = "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d"
 IMAGE_SHA = "2c23684c9cc5ef5899073b59844fa47cc3c1d894f2316e21f25d5d85be5a10e2"
+# The tag of IMAGE_SHA. The ladder tag evo-nexlab:sealed names a newer image.
+IMAGE = "evo-nexlab:sealed-20260810"
 FLAGS = ["-std=gnu11", "-O2", "-fwrapv", "-DNORMALUNIX", "-DLINUX", "-DSNDSERV",
          "-D_DEFAULT_SOURCE", "-DDOOMGENERIC_RESX=320", "-DDOOMGENERIC_RESY=200"]
 FRAME_BYTES = 320 * 200 * 4
@@ -269,7 +271,7 @@ def main():
     input_files = verify_tree(work, tree)
     if digest(work / "freedoom-0.13.0/freedoom1.wad") != WAD_SHA:
         raise ValueError("unpacked Freedoom data differs from the pinned release member")
-    image = json.loads(subprocess.check_output(["container", "image", "inspect", subject.IMAGE]))
+    image = json.loads(subprocess.check_output(["container", "image", "inspect", IMAGE]))
     if image[0]["id"] != IMAGE_SHA:
         raise RuntimeError("sealed image identity mismatch")
     names = sources(tree)
@@ -321,7 +323,7 @@ def main():
         return 1
     argv = ["container", "run", "--rm", "--platform", "linux/arm64", "--network", "none",
             "--cpus", "2", "--memory", "2G", "-v", f"{ROOT}:/repo:ro", "-v", f"{work}:/doom",
-            subject.IMAGE, "python3", "/repo/tools/ladder/doom.py", "--native", "--work", "/doom"]
+            IMAGE, "python3", "/repo/tools/ladder/doom.py", "--native", "--work", "/doom"]
     with (work / "native.log").open("wb") as log:
         done = subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
     record["nativeCommand"] = argv
@@ -330,7 +332,7 @@ def main():
     stable = (verify_tree(work, tree) == input_files and digest(args.evocc) == record["compilerSha256"]
               and digest(__file__) == record["adapterSha256"]
               and digest(work / "freedoom-0.13.0/freedoom1.wad") == WAD_SHA)
-    final_image = json.loads(subprocess.check_output(["container", "image", "inspect", subject.IMAGE]))
+    final_image = json.loads(subprocess.check_output(["container", "image", "inspect", IMAGE]))
     stable &= final_image[0]["id"] == IMAGE_SHA
     record["status"] = "PASS" if done.returncode == 0 and stable and valid_runtime(records) else "FAIL"
     record["inputAndCompilerStable"] = stable
