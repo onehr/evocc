@@ -1,8 +1,10 @@
 # Introduction
 
-EvoCC is an experimental C compiler for 64-bit Arm (AArch64), written from scratch by AI agents in
-Rust and Lean 4. It compiles a Linux kernel that boots. It also builds SQLite, Lua, zlib and
-Mbed TLS, which pass their own tests, and Doom, which replays its demos.
+EvoCC is an experimental C compiler for AArch64 Linux and macOS, x86-64 Linux and RISC-V64 Linux,
+written from scratch by AI agents in Rust and Lean 4. On AArch64 Linux it compiles a Linux kernel
+that boots. It also builds SQLite, Lua, zlib and Mbed TLS, which pass their own tests, and Doom,
+which replays its demos. On x86-64 and RISC-V64 Linux it builds userspace programs such as SQLite,
+Lua and zlib.
 
 This program divides by zero:
 

@@ -1,8 +1,9 @@
 # Work with EvoCC
 
-EvoCC is a C compiler for AArch64 macOS and Linux. EvoIR records execution
-obligations. The proof-required path checks its supported typed Core subset
-through final assembly text. This is not a proof of every accepted C program.
+EvoCC is a C compiler for AArch64 macOS and Linux, x86-64 Linux and RISC-V64
+Linux. EvoIR records execution obligations. On AArch64 Linux, the proof-required
+path checks its supported typed Core subset through final assembly text. This
+is not a proof of every accepted C program.
 
 ## Commands
 
