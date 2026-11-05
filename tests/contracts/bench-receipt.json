@@ -1,49 +1,22 @@
 {
   "schemaVersion": 1,
-  "run": "20261104T180123.172513Z",
-  "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+  "run": "20261105T040906.050961Z",
+  "subject": "a1e2608871afb287aefd574e344e7f872d422b31",
   "dirty": false,
   "driver": "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
   "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
   "invocation": [
-    "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
+    "/opt/homebrew/opt/python@3.13/bin/python3.13",
     "tools/bench.py",
-    "ctest",
-    "zlib",
-    "zstd",
-    "cjson",
-    "tinycc",
-    "toybox",
-    "musl",
-    "mbedtls",
-    "polybench",
-    "jq",
-    "lua",
-    "sqlite",
     "doom",
     "--evocc",
-    "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
-    "--no-build",
-    "--jobs",
-    "2"
+    "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
   ],
   "execution": "sequential lanes; original per-program watchdogs unchanged",
   "selected": [
-    "ctest",
-    "zlib",
-    "zstd",
-    "cjson",
-    "tinycc",
-    "toybox",
-    "musl",
-    "mbedtls",
-    "polybench",
-    "jq",
-    "lua",
-    "sqlite",
     "doom"
   ],
-  "status": "ERROR",
+  "status": "PASS",
   "benchmarks": {
     "ctest": {
       "rung": "E0b",
@@ -6267,27 +6240,44 @@
     },
     "doom": {
       "rung": "R06",
-      "status": "ERROR",
-      "error": "receipt unchanged; previous evidence is not a new measurement",
-      "errorTail": [
-        "Traceback (most recent call last):",
-        "  File \"/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py\", line 355, in <module>",
-        "    sys.exit(main())",
-        "  File \"/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py\", line 274, in main",
-        "    raise RuntimeError(\"sealed image identity mismatch\")",
-        "RuntimeError: sealed image identity mismatch"
+      "note": "pinned headless doomgeneric/Freedoom demos; explicit wrap profile and video-init port repair; not interactive/audio acceptance",
+      "outcomes": {},
+      "refusals": {},
+      "baselineFailures": 0,
+      "failingUnits": [],
+      "total": 81,
+      "passed": 81,
+      "compiled": 81,
+      "kind": "units",
+      "status": "PASS",
+      "executions": 12,
+      "framesPerExecution": 350,
+      "adjustments": [
+        "headless platform replaces Xlib; 320x200; sound disabled",
+        "explicit gnu11 O2 instead of upstream Os; no debug/Wall request",
+        "fwrapv required by signed ANG45 multiplication, not guard suppression"
       ],
+      "portRepair": {
+        "path": "doomgeneric/i_video.c",
+        "originalSha256": "8b9e1998f344f8af78d904a3e806817733fd0defcf6d54368b03f5c1f61a2eed",
+        "patchedSha256": "fcfc52cfe0c23145454ef75ce98cdf91f432c37db701acee1d5b33078d596131",
+        "patchSha256": "37ea8e0c3639c9b69f565074fea2ddcb49f6b5a6a48a8b439f187dfc866603cc",
+        "reason": "initial melt reads uninitialized prior screen; GCC self-repeats also differ"
+      },
+      "run": "20261105T040906Z",
+      "evidence": ".build/ladder/doom",
+      "receipt": "tests/contracts/ladder-doom-receipt.json",
       "command": [
-        "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
+        "/opt/homebrew/opt/python@3.13/bin/python3.13",
         "-u",
         "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py",
         "--evocc",
         "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--jobs",
-        "2"
+        "4"
       ],
-      "exitCode": 1,
-      "seconds": 0.3,
+      "exitCode": 0,
+      "seconds": 16.1,
       "previous": {
         "rung": "R06",
         "note": "pinned headless doomgeneric/Freedoom demos; explicit wrap profile and video-init port repair; not interactive/audio acceptance",
@@ -6318,8 +6308,8 @@
         "evidence": ".build/ladder/doom"
       },
       "measurement": {
-        "run": "20261104T180123.172513Z",
-        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "run": "20261105T040906.050961Z",
+        "subject": "a1e2608871afb287aefd574e344e7f872d422b31",
         "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     }
