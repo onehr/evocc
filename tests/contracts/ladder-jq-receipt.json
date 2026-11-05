@@ -3,7 +3,7 @@
  "rung": "E10",
  "subject": "jq",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261104T170139Z",
+ "run": "20261104T182104Z",
  "pin": "jq-1.8.2",
  "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz",
  "tarballSha256": "71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af",
@@ -64,8 +64,8 @@
   "vendor/oniguruma/src/koi8_r.o",
   "vendor/oniguruma/src/cp1251.o",
   "vendor/oniguruma/src/onig_init.o",
-  "src/lexer.o",
   "src/parser.o",
+  "src/lexer.o",
   "src/builtin.o",
   "src/bytecode.o",
   "src/compile.o",
@@ -302,6 +302,6 @@
    "shownBy": "compile the program with EvoCC and run it: it traps, where a GCC -O2 build prints -715827882. With -fwrapv, the EvoCC build prints the same number, and the build with every unit by EvoCC passes tests/jqtest."
   }
  ],
- "evidence": ".evidence/ladder/jq/20261104T170139Z",
+ "evidence": ".evidence/ladder/jq/20261104T182104Z",
  "summaryLine": "jq: 69 of 70 units by EvoCC in a passing build; refused by code {}"
 }

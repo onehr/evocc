@@ -3,12 +3,12 @@
  "rung": "E2",
  "subject": "zstd",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T114552Z",
+ "run": "20261104T180157Z",
  "pin": "v1.5.7 (2025-02-19, github.com/facebook/zstd)",
  "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
  "tarballSha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
  "tarball": "zstd-1.5.7.tar.gz",
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "unitsTotal": 44,
  "unmeasuredBuildUnits": [],
@@ -81,6 +81,7 @@
   "stage": "pass",
   "signature": "",
   "regeneratedInputs": [],
+  "staleArchiveMembers": 0,
   "command": "mkdir -p /tmp/shim && ln -sf /bin/echo /tmp/shim/file && rm -rf /tmp/zstd-check && cp -a /work/zstd/zstd-1.5.7 /tmp/zstd-check && cd /tmp/zstd-check && PATH=/tmp/shim:$PATH make check",
   "completedTrial": "attempt-1"
  },
@@ -219,6 +220,6 @@
    "shownBy": "compile the three lines with EvoCC, call get() and span() from a GCC-compiled main, link and run: it faults where the GCC-compiled unit prints 42"
   }
  ],
- "evidence": ".evidence/ladder/zstd/20261027T114552Z",
+ "evidence": ".evidence/ladder/zstd/20261104T180157Z",
  "summaryLine": "zstd: 44 of 44 units by EvoCC in a passing build; refused by code {}"
 }

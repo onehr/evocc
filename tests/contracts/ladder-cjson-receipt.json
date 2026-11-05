@@ -3,12 +3,12 @@
  "rung": "E3",
  "subject": "cjson",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T114729Z",
+ "run": "20261104T180339Z",
  "pin": "v1.7.19 (2025-09-09, github.com/DaveGamble/cJSON)",
  "url": "https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz",
  "tarballSha256": "7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562",
  "tarball": "v1.7.19.tar.gz",
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "unitsTotal": 23,
  "unmeasuredBuildUnits": [
@@ -75,6 +75,7 @@
   "stage": "pass",
   "signature": "",
   "regeneratedInputs": [],
+  "staleArchiveMembers": 0,
   "command": "(\nset -e\n./cJSON_test\nfor test in cjson_add compare_tests minify_tests old_utils_tests misc_utils_tests; do\n  ./tests/$test\ndone\ncd tests\nfor test in parse_examples parse_number parse_hex4 parse_string parse_array parse_object parse_value print_string print_number print_array print_object print_value misc_tests parse_with_opts compare_tests cjson_add readme_examples minify_tests json_patch_tests old_utils_tests misc_utils_tests; do\n  ./evocc-full/$test\ndone\n)\n",
   "completedTrial": "attempt-1",
   "objectFiles": [
@@ -137,6 +138,6 @@
  },
  "frontEndGaps": [],
  "defects": [],
- "evidence": ".evidence/ladder/cjson/20261027T114729Z",
+ "evidence": ".evidence/ladder/cjson/20261104T180339Z",
  "summaryLine": "cjson: 23 of 23 units by EvoCC in a passing build; refused by code {}"
 }

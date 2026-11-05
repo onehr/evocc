@@ -3,7 +3,7 @@
  "rung": "E5",
  "subject": "tinycc",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T114746Z",
+ "run": "20261104T180356Z",
  "pin": {
   "subject": "tinycc",
   "rung": "E5",
@@ -16,7 +16,7 @@
  "tarballSha256": {
   "tcc-0.9.27.tar.bz2": "not-fetched: savannah answered 504 during this run"
  },
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "baselineTest": "tests-passed",
  "units": 11,
@@ -40,17 +40,17 @@
     "tccrun.o"
    ],
    "expectedObjectHashes": {
-    "arm64-asm.o": "124d85894ae796c8ffbc74daa7d439fd3654642ad35c287be6aceaa789b3f636",
-    "arm64-gen.o": "537f560547eae6dddb5b1f65ecdef0f263e6538e5874d0d7bf43241d81d0211a",
-    "arm64-link.o": "d9be995038a0d81d94d442ef9595a7221347e3d930169abc74f01b686c5f958d",
-    "libtcc.o": "ae7fd13e9a69151d6cd2c1c2349c80107de99adbd1e742c21ce3a89f81a21961",
-    "tcc.o": "b9ab0f5f5d7cb1c4d351dd7fe8bc75cf3ae0410e3bf93f580d10ae2779875f31",
-    "tccasm.o": "ba02a36f44cdf18a8054bad8b4e22118fd633eec00ca1bc09e9ad8d53f9486ea",
-    "tccdbg.o": "495b2a16f1ee27241f1b1aff9c26e6770ded9072d1d7b7dedc2aeee8e77539f8",
-    "tccelf.o": "fc2d28b48851b3a1e7c8910ccba8d7db5d45a87a303bcf41bf199dcbd2456d9d",
-    "tccgen.o": "a41f76a3d3180490bff1cedfe019ddcebcce7610c6ff86c186346785ff2c08c5",
-    "tccpp.o": "aebaaeec4dfacfd1a3aba0e8c41007130eba4d6d17e3beece9576acd5e15cc93",
-    "tccrun.o": "c29c34f762dc43f54951a756759894930ce3fb958725da1fd9e4e6ea63465109"
+    "arm64-asm.o": "0e88d28ef567d97f8351a20c694dd710911567e96603eac6608001489b129236",
+    "arm64-gen.o": "a29d57fcc1d14f491146e6f1d1d02dda340bb4d851948ddf7874b9d422a811f8",
+    "arm64-link.o": "26f49b6517c0ceaa1e8a464f2cf814d6ce8e1798bb558ea096800b209d78042c",
+    "libtcc.o": "7ef195903854c40d36fa81b209f4ed1fcb3272f7d63449ccb167cef85affd0b7",
+    "tcc.o": "7ffa2dbd81fe19575b00c03db3f38ef91af74719c5bd3924176b56ba90def7fa",
+    "tccasm.o": "a9fc8caa6ac2dfacf20d75243c9355c6acb374f08f99b2d1317283e4c5e59088",
+    "tccdbg.o": "83b4306c019f12886279843485ea044f8cfef560497b42339163e88a4b949527",
+    "tccelf.o": "4c524bd9a5030d411107cf94d2a001753d0e2315b43e11b71c0cbbc2bb553e0a",
+    "tccgen.o": "1c3a90293e5a08360eb863e6cdbfdfb3008bbe939fdbdcab378a990935ad5219",
+    "tccpp.o": "5af0b0e2b98b7c611e8eac1944679f6bc57ef3bb08d454756d088d6385ef1ee3",
+    "tccrun.o": "ebf98e2e31187e248e308ecb247a628cf25e5dcb17c116ba34375b046ff6bb7e"
    },
    "changedObjects": [],
    "passed": true,
@@ -62,10 +62,10 @@
     },
     "test": {
      "file": "test-1.log",
-     "sha256": "0758ed74f3bd1093c05141764606b3aabc76d022072edf4fb9a9c06879d049c7"
+     "sha256": "238abb0dd5723d9a7421ee19a42736f584b706343bf3e693a637f0336cf29808"
     }
    },
-   "binarySha256": "7ae3ca4bfefe218e58767072ff8424c6684477bb9e116da4f6682bce2e38f3be"
+   "binarySha256": "6fa61546067a83b34ab521e25578b0edc5f99f6cdd946bb2dad28e4bfd2c9eac"
   }
  ],
  "failingUnits": [],
@@ -81,5 +81,5 @@
  "unconsumedGccOptions": {
   "-o": 11
  },
- "evidence": ".evidence/ladder/tinycc/20261027T114746Z"
+ "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/tinycc/20261104T180356Z"
 }

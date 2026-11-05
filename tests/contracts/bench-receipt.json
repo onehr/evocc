@@ -1,24 +1,49 @@
 {
   "schemaVersion": 1,
-  "run": "20261027T122636.393196Z",
-  "subject": "4975fc5818bb8fab39d7dd4ee54d76b610b4b8b3",
+  "run": "20261104T180123.172513Z",
+  "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
   "dirty": false,
-  "driver": "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
-  "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+  "driver": "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
+  "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
   "invocation": [
-    "/opt/homebrew/opt/python@3.13/bin/python3.13",
+    "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
     "tools/bench.py",
+    "ctest",
+    "zlib",
+    "zstd",
+    "cjson",
+    "tinycc",
+    "toybox",
+    "musl",
+    "mbedtls",
+    "polybench",
+    "jq",
+    "lua",
+    "sqlite",
     "doom",
     "--evocc",
-    "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+    "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
+    "--no-build",
     "--jobs",
     "2"
   ],
   "execution": "sequential lanes; original per-program watchdogs unchanged",
   "selected": [
+    "ctest",
+    "zlib",
+    "zstd",
+    "cjson",
+    "tinycc",
+    "toybox",
+    "musl",
+    "mbedtls",
+    "polybench",
+    "jq",
+    "lua",
+    "sqlite",
     "doom"
   ],
-  "status": "PASS",
+  "status": "ERROR",
   "benchmarks": {
     "ctest": {
       "rung": "E0b",
@@ -41,25 +66,25 @@
         "oracle-unusable": 0
       },
       "status": "PASS",
-      "run": "20261027T110816Z",
-      "evidence": ".evidence/ladder/e0/20261027T110816Z",
+      "run": "20261104T180123Z",
+      "evidence": ".evidence/ladder/e0/20261104T180123Z",
       "receipt": "tests/contracts/ladder-e0-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/e0.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/e0.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--suite",
         "ctest"
       ],
       "exitCode": 0,
-      "seconds": 25.2,
+      "seconds": 26.0,
       "previous": null,
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "torture": {
@@ -205,6 +230,7 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "make test CFLAGS='-O3 -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -no-pie'",
         "completedTrial": "attempt-1"
       },
@@ -229,15 +255,15 @@
         ]
       },
       "status": "PASS",
-      "run": "20261027T114544Z",
-      "evidence": ".evidence/ladder/zlib/20261027T114544Z",
+      "run": "20261104T180149Z",
+      "evidence": ".evidence/ladder/zlib/20261104T180149Z",
       "receipt": "tests/contracts/ladder-zlib-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/zlib.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/zlib.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
       "seconds": 8.0,
@@ -268,9 +294,9 @@
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "CC=gcc ./configure --static",
           "subject": [
@@ -284,13 +310,13 @@
           ]
         },
         "status": "PASS",
-        "run": "20261025T103039Z",
-        "evidence": ".evidence/ladder/zlib/20261025T103039Z"
+        "run": "20261027T114544Z",
+        "evidence": ".evidence/ladder/zlib/20261027T114544Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "zstd": {
@@ -312,6 +338,7 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "mkdir -p /tmp/shim && ln -sf /bin/echo /tmp/shim/file && rm -rf /tmp/zstd-check && cp -a /work/zstd/zstd-1.5.7 /tmp/zstd-check && cd /tmp/zstd-check && PATH=/tmp/shim:$PATH make check",
         "completedTrial": "attempt-1"
       },
@@ -430,18 +457,18 @@
         ]
       },
       "status": "PASS",
-      "run": "20261027T114552Z",
-      "evidence": ".evidence/ladder/zstd/20261027T114552Z",
+      "run": "20261104T180157Z",
+      "evidence": ".evidence/ladder/zstd/20261104T180157Z",
       "receipt": "tests/contracts/ladder-zstd-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/zstd.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/zstd.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 96.6,
+      "seconds": 102.1,
       "previous": {
         "rung": "E2",
         "note": "mixed-link program tests; see recorded source/build adjustments",
@@ -469,9 +496,9 @@
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "",
           "subject": [
@@ -579,13 +606,13 @@
           ]
         },
         "status": "PASS",
-        "run": "20261025T103048Z",
-        "evidence": ".evidence/ladder/zstd/20261025T103048Z"
+        "run": "20261027T114552Z",
+        "evidence": ".evidence/ladder/zstd/20261027T114552Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "cjson": {
@@ -607,6 +634,7 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "(\nset -e\n./cJSON_test\nfor test in cjson_add compare_tests minify_tests old_utils_tests misc_utils_tests; do\n  ./tests/$test\ndone\ncd tests\nfor test in parse_examples parse_number parse_hex4 parse_string parse_array parse_object parse_value print_string print_number print_array print_object print_value misc_tests parse_with_opts compare_tests cjson_add readme_examples minify_tests json_patch_tests old_utils_tests misc_utils_tests; do\n  ./evocc-full/$test\ndone\n)\n",
         "completedTrial": "attempt-1",
         "objectFiles": [
@@ -657,18 +685,18 @@
         "omittedFlags": []
       },
       "status": "PASS",
-      "run": "20261027T114729Z",
-      "evidence": ".evidence/ladder/cjson/20261027T114729Z",
+      "run": "20261104T180339Z",
+      "evidence": ".evidence/ladder/cjson/20261104T180339Z",
       "receipt": "tests/contracts/ladder-cjson-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/cjson.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/cjson.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 17.0,
+      "seconds": 17.5,
       "previous": {
         "rung": "E3",
         "note": "installed libraries plus all 21 upstream Unity test translation units",
@@ -721,9 +749,9 @@
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "",
           "subject": [
@@ -738,13 +766,13 @@
           "omittedFlags": []
         },
         "status": "PASS",
-        "run": "20261025T103237Z",
-        "evidence": ".evidence/ladder/cjson/20261025T103237Z"
+        "run": "20261027T114729Z",
+        "evidence": ".evidence/ladder/cjson/20261027T114729Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "tinycc": {
@@ -768,20 +796,20 @@
         "defines": []
       },
       "status": "PASS",
-      "run": "20261027T114746Z",
-      "evidence": ".evidence/ladder/tinycc/20261027T114746Z",
+      "run": "20261104T180356Z",
+      "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/tinycc/20261104T180356Z",
       "receipt": "tests/contracts/ladder-tinycc-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/tinycc.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/tinycc.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--jobs",
         "2"
       ],
       "exitCode": 0,
-      "seconds": 30.8,
+      "seconds": 31.4,
       "previous": {
         "rung": "E5",
         "note": "mixed-link compiler tests",
@@ -803,13 +831,13 @@
           "defines": []
         },
         "status": "PASS",
-        "run": "20261025T103255Z",
-        "evidence": ".evidence/ladder/tinycc/20261025T103255Z"
+        "run": "20261027T114746Z",
+        "evidence": ".evidence/ladder/tinycc/20261027T114746Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "toybox": {
@@ -848,22 +876,22 @@
         }
       },
       "status": "INCOMPLETE",
-      "run": "20261027T114817Z",
-      "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/toybox/20261027T114817Z",
+      "run": "20261104T180428Z",
+      "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/toybox/20261104T180428Z",
       "receipt": "tests/contracts/ladder-toybox-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/toybox.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/toybox.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--jobs",
         "2",
         "--budget",
         "40"
       ],
       "exitCode": 0,
-      "seconds": 81.5,
+      "seconds": 84.9,
       "previous": {
         "rung": "E6",
         "note": "mixed-link tests relative to baseline failures",
@@ -900,13 +928,13 @@
           }
         },
         "status": "INCOMPLETE",
-        "run": "20261025T103326Z",
-        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/toybox/20261025T103326Z"
+        "run": "20261027T114817Z",
+        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/toybox/20261027T114817Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "musl": {
@@ -949,8 +977,8 @@
       "sharedLoader": {
         "scope": "five original shared-loader subjects; not full musl",
         "status": "PASS",
-        "compilerSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
-        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261027T114938Z/shared-loader",
+        "compilerSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
+        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261104T180553Z/shared-loader",
         "subjects": [
           "functional/dlopen",
           "functional/tls_align",
@@ -970,7 +998,7 @@
               "-pipe",
               "-o"
             ],
-            "command": "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dlstart.c"
+            "command": "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dlstart.c"
           },
           {
             "unit": "obj/ldso/dynlink.lo",
@@ -982,36 +1010,36 @@
               "-pipe",
               "-o"
             ],
-            "command": "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dynlink.c"
+            "command": "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dynlink.c"
           }
         ],
         "objectCounts": {
           "evocc": 1338,
           "reference": 13
         },
-        "compositionSha256": "084ecb036850e5ea55da675c0c24124c109c2c783ede61177d2af604412c4267",
+        "compositionSha256": "8e8aa1c8520865dac80618ef1906cb398db8879c5f7cb4828d830409f61a29f3",
         "libraryHashes": {
           "reference": "d6f868e2370b902c1a27ec8fdca044f655f3bbb722ad9f813cab5844646ea305",
-          "candidate": "9377419287929d5f49d615877e14b01969caabf898d77dd733a802a151ed9db9"
+          "candidate": "6c8e8502f0cd5b97ebea984f1259fc360149ab32be9b206b06100bd11a21eec5"
         },
-        "executionsSha256": "d23219d352442bd0327add0bc363037a94317126a7c10cdba262cac8333c495f"
+        "executionsSha256": "471f4ef3167e3e61824e7d2d41b5857a1a082d659be2d6826a8362de6ad95a97"
       },
-      "run": "20261027T114938Z",
-      "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261027T114938Z",
+      "run": "20261104T180553Z",
+      "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261104T180553Z",
       "receipt": "tests/contracts/ladder-musl-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/musl.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/musl.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--jobs",
         "2",
         "--budget",
         "40"
       ],
       "exitCode": 0,
-      "seconds": 88.0,
+      "seconds": 88.6,
       "previous": {
         "rung": "E7",
         "note": "libc-test relative to baseline failures",
@@ -1052,8 +1080,8 @@
         "sharedLoader": {
           "scope": "five original shared-loader subjects; not full musl",
           "status": "PASS",
-          "compilerSha256": "978a3771912d7b2eafe89228ff2cb3d3c0c996826b2b2875c4cb74932a655ce4",
-          "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261025T112904Z/shared-loader",
+          "compilerSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+          "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261027T114938Z/shared-loader",
           "subjects": [
             "functional/dlopen",
             "functional/tls_align",
@@ -1073,7 +1101,7 @@
                 "-pipe",
                 "-o"
               ],
-              "command": "/Users/onehrxn/dev/30days/c30/target/frontend/release/evocc --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dlstart.c"
+              "command": "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dlstart.c"
             },
             {
               "unit": "obj/ldso/dynlink.lo",
@@ -1085,7 +1113,7 @@
                 "-pipe",
                 "-o"
               ],
-              "command": "/Users/onehrxn/dev/30days/c30/target/frontend/release/evocc --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dynlink.c"
+              "command": "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin --emit=asm --survey --target=aarch64-unknown-linux-gnu -std=c99 -nostdinc -ffreestanding -fexcess-precision=standard -frounding-math -fno-strict-aliasing -D_XOPEN_SOURCE=700 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/aarch64 -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/arch/generic -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/src/internal -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/obj/include -I/Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/include -O2 -fno-align-jumps -fno-align-functions -fno-align-loops -fno-align-labels -fira-region=one -fira-hoist-pressure -freorder-blocks-algorithm=simple -fno-prefetch-loop-arrays -fno-tree-ch -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Wno-pointer-to-int-cast -Werror=implicit-function-declaration -Werror=implicit-int -Werror=pointer-sign -Werror=pointer-arith -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=discarded-qualifiers -Werror=discarded-array-qualifiers -Waddress -Warray-bounds -Wchar-subscripts -Wduplicate-decl-specifier -Winit-self -Wreturn-type -Wsequence-point -Wstrict-aliasing -Wunused-function -Wunused-label -Wunused-variable -fno-stack-protector -fno-stack-protector -fPIC /Users/onehrxn/dev/30days/c30/.build/ladder/musl-work/ldso/dynlink.c"
             }
           ],
           "objectCounts": {
@@ -1099,13 +1127,13 @@
           },
           "executionsSha256": "d23219d352442bd0327add0bc363037a94317126a7c10cdba262cac8333c495f"
         },
-        "run": "20261025T112904Z",
-        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261025T112904Z"
+        "run": "20261027T114938Z",
+        "evidence": "/Users/onehrxn/dev/30days/c30/.evidence/ladder/musl/20261027T114938Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "kernel": {
@@ -1362,6 +1390,7 @@
           "build/tf-psa-crypto/tests/CMakeFiles/test_suite_sha512.dir/test_suite_sha512.c.o",
           "build/tf-psa-crypto/tests/CMakeFiles/test_suite_tf_psa_crypto_version.dir/test_suite_tf_psa_crypto_version.c.o"
         ],
+        "staleArchiveMembers": 0,
         "command": "(build/programs/test/selftest && /work/mbedtls/cmake-3.31.8-linux-aarch64/bin/ctest --test-dir build --output-on-failure --no-tests=error)",
         "completedTrial": "attempt-1"
       },
@@ -2183,18 +2212,18 @@
         ]
       },
       "status": "PASS",
-      "run": "20261027T115108Z",
-      "evidence": ".evidence/ladder/mbedtls/20261027T115108Z",
+      "run": "20261104T180723Z",
+      "evidence": ".evidence/ladder/mbedtls/20261104T180723Z",
       "receipt": "tests/contracts/ladder-mbedtls-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/mbedtls.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/mbedtls.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 781.2,
+      "seconds": 806.8,
       "previous": {
         "rung": "E4",
         "note": "default release selftest and CTest against installed objects; mixed-link ramp",
@@ -3184,13 +3213,13 @@
           ]
         },
         "status": "PASS",
-        "run": "20261025T171209Z",
-        "evidence": ".evidence/ladder/mbedtls/20261025T171209Z"
+        "run": "20261027T115108Z",
+        "evidence": ".evidence/ladder/mbedtls/20261027T115108Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "polybench": {
@@ -3227,18 +3256,18 @@
         "role": "upstream allocation/instrumentation harness; excluded from the 30-kernel denominator"
       },
       "status": "PASS",
-      "run": "20261027T120408Z",
-      "evidence": ".evidence/ladder/polybench/20261027T120408Z",
+      "run": "20261104T182048Z",
+      "evidence": ".evidence/ladder/polybench/20261104T182048Z",
       "receipt": "tests/contracts/ladder-polybench-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/polybench.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/polybench.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 16.6,
+      "seconds": 15.5,
       "previous": {
         "rung": "E8",
         "note": "30 original kernels, MINI_DATASET array-output correctness; reference-built allocation utility, not performance",
@@ -3273,13 +3302,13 @@
           "role": "upstream allocation/instrumentation harness; excluded from the 30-kernel denominator"
         },
         "status": "PASS",
-        "run": "20261025T114035Z",
-        "evidence": ".evidence/ladder/polybench/20261025T114035Z"
+        "run": "20261027T120408Z",
+        "evidence": ".evidence/ladder/polybench/20261027T120408Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "llvm-test-suite": {
@@ -4944,9 +4973,15 @@
       "outcomes": {},
       "refusals": {},
       "baselineFailures": 0,
-      "failingUnits": [],
+      "failingUnits": [
+        {
+          "unit": "vendor/decNumber/decNumber.o",
+          "stage": "test",
+          "signature": "make[2]: Leaving directory '/work/jq/jq-1.8.2' | make[1]: *** [Makefile:1191: check-recursive] Error 1 | make[1]: Leaving directory '/work/jq/jq-1.8.2' | make: *** [Makefile:1709: check] Error 2"
+        }
+      ],
       "total": 70,
-      "passed": 70,
+      "passed": 69,
       "kind": "units",
       "compiled": 70,
       "excluded": 0,
@@ -4957,8 +4992,9 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "make check V=1",
-        "completedTrial": "attempt-1"
+        "completedTrial": "final"
       },
       "adjustments": {
         "sysroot": {},
@@ -5125,28 +5161,34 @@
           "vendor/decNumber/decNumber.lo"
         ]
       },
-      "status": "PASS",
-      "run": "20261027T121424Z",
-      "evidence": ".evidence/ladder/jq/20261027T121424Z",
+      "status": "INCOMPLETE",
+      "run": "20261104T182104Z",
+      "evidence": ".evidence/ladder/jq/20261104T182104Z",
       "receipt": "tests/contracts/ladder-jq-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/jq.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/jq.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 195.4,
+      "seconds": 358.8,
       "previous": {
         "rung": "E10",
         "note": "original make check with bundled Oniguruma; mixed-object ramp",
         "outcomes": {},
         "refusals": {},
         "baselineFailures": 0,
-        "failingUnits": [],
+        "failingUnits": [
+          {
+            "unit": "vendor/decNumber/decNumber.o",
+            "stage": "test",
+            "signature": "make[2]: Leaving directory '/work/jq/jq-1.8.2' | make[1]: *** [Makefile:1191: check-recursive] Error 1 | make[1]: Leaving directory '/work/jq/jq-1.8.2' | make: *** [Makefile:1709: check] Error 2"
+          }
+        ],
         "total": 70,
-        "passed": 70,
+        "passed": 69,
         "kind": "units",
         "compiled": 70,
         "excluded": 0,
@@ -5157,17 +5199,18 @@
           "stage": "pass",
           "signature": "",
           "regeneratedInputs": [],
+          "staleArchiveMembers": 0,
           "command": "make check V=1",
-          "completedTrial": "attempt-1"
+          "completedTrial": "final"
         },
         "adjustments": {
           "sysroot": {},
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "./configure CC=gcc-14 --disable-shared --disable-docs --with-oniguruma=builtin LDFLAGS=-no-pie",
           "subject": [
@@ -5325,14 +5368,14 @@
             "vendor/decNumber/decNumber.lo"
           ]
         },
-        "status": "PASS",
-        "run": "20261025T115050Z",
-        "evidence": ".evidence/ladder/jq/20261025T115050Z"
+        "status": "INCOMPLETE",
+        "run": "20261104T170139Z",
+        "evidence": ".evidence/ladder/jq/20261104T170139Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "lua": {
@@ -5354,6 +5397,7 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "(mkdir -p /tmp/lua-readline && ln -sf /lib/aarch64-linux-gnu/libreadline.so.8 /tmp/lua-readline/libreadline.so && export LD_LIBRARY_PATH=/tmp/lua-readline; cd ../lua-5.5.1-tests && : | ../lua-5.5.1/src/lua all.lua > ../lua-tests.out 2>&1; s=$?; cat ../lua-tests.out; test \"$s\" = 0 && grep -q \"final OK\" ../lua-tests.out)",
         "completedTrial": "attempt-1"
       },
@@ -5379,18 +5423,18 @@
         "omittedFlags": []
       },
       "status": "PASS",
-      "run": "20261027T121740Z",
-      "evidence": ".evidence/ladder/lua/20261027T121740Z",
+      "run": "20261104T182703Z",
+      "evidence": ".evidence/ladder/lua/20261104T182703Z",
       "receipt": "tests/contracts/ladder-lua-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/lua.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/lua.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 52.3,
+      "seconds": 60.5,
       "previous": {
         "rung": "E11",
         "note": "matching official all.lua without soft skips; mixed-object ramp",
@@ -5418,9 +5462,9 @@
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "",
           "subject": [
@@ -5435,13 +5479,13 @@
           "omittedFlags": []
         },
         "status": "PASS",
-        "run": "20261025T115409Z",
-        "evidence": ".evidence/ladder/lua/20261025T115409Z"
+        "run": "20261027T121740Z",
+        "evidence": ".evidence/ladder/lua/20261027T121740Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "sqlite": {
@@ -5463,6 +5507,7 @@
         "stage": "pass",
         "signature": "",
         "regeneratedInputs": [],
+        "staleArchiveMembers": 0,
         "command": "(cp -a . /tmp/sqlite-test && chown -R nobody:nogroup /tmp/sqlite-test && cd /tmp/sqlite-test && runuser -u nobody -- ./testfixture test/testrunner.tcl --jobs 2 veryquick; runner_status=$?; python3 /work/sqlite/sqlite_fixture.py --test-verdict /tmp/sqlite-test/testrunner.db \"$runner_status\")",
         "completedTrial": "attempt-1",
         "objectFiles": [
@@ -5502,18 +5547,18 @@
         ]
       },
       "status": "PASS",
-      "run": "20261027T121832Z",
-      "evidence": ".evidence/ladder/sqlite/20261027T121832Z",
+      "run": "20261104T182803Z",
+      "evidence": ".evidence/ladder/sqlite/20261104T182803Z",
       "receipt": "tests/contracts/ladder-sqlite-receipt.json",
       "command": [
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/sqlite.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/sqlite.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin"
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc"
       ],
       "exitCode": 0,
-      "seconds": 221.7,
+      "seconds": 180.2,
       "previous": {
         "rung": "E12",
         "note": "public Tcl veryquick suite against installed fixture objects; mixed-object ramp",
@@ -5544,9 +5589,9 @@
           "portableBuildSymlinks": {},
           "sysrootAdjustmentMeaning": {},
           "includeOrder": [
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
-            "-I/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/lib/gcc/aarch64-linux-gnu/14/include",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include/aarch64-linux-gnu",
+            "-isystem/Users/onehrxn/dev/30days/c30/.build/case/ladder-sysroot/usr/include"
           ],
           "configure": "./configure CC=gcc-14 --with-tcl=/work/sqlite/tcl-install/lib --disable-shared LDFLAGS=-no-pie",
           "subject": [
@@ -5572,13 +5617,13 @@
           ]
         },
         "status": "PASS",
-        "run": "20261025T115838Z",
-        "evidence": ".evidence/ladder/sqlite/20261025T115838Z"
+        "run": "20261027T121832Z",
+        "evidence": ".evidence/ladder/sqlite/20261027T121832Z"
       },
       "measurement": {
-        "run": "20261027T110816.715722Z",
-        "subject": "c65f67235e16dc8fa480f6c99f883f7dbcc8e1b7",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     },
     "kernel-full": {
@@ -6222,44 +6267,27 @@
     },
     "doom": {
       "rung": "R06",
-      "note": "pinned headless doomgeneric/Freedoom demos; explicit wrap profile and video-init port repair; not interactive/audio acceptance",
-      "outcomes": {},
-      "refusals": {},
-      "baselineFailures": 0,
-      "failingUnits": [],
-      "total": 81,
-      "passed": 81,
-      "compiled": 81,
-      "kind": "units",
-      "status": "PASS",
-      "executions": 12,
-      "framesPerExecution": 350,
-      "adjustments": [
-        "headless platform replaces Xlib; 320x200; sound disabled",
-        "explicit gnu11 O2 instead of upstream Os; no debug/Wall request",
-        "fwrapv required by signed ANG45 multiplication, not guard suppression"
+      "status": "ERROR",
+      "error": "receipt unchanged; previous evidence is not a new measurement",
+      "errorTail": [
+        "Traceback (most recent call last):",
+        "  File \"/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py\", line 355, in <module>",
+        "    sys.exit(main())",
+        "  File \"/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py\", line 274, in main",
+        "    raise RuntimeError(\"sealed image identity mismatch\")",
+        "RuntimeError: sealed image identity mismatch"
       ],
-      "portRepair": {
-        "path": "doomgeneric/i_video.c",
-        "originalSha256": "8b9e1998f344f8af78d904a3e806817733fd0defcf6d54368b03f5c1f61a2eed",
-        "patchedSha256": "fcfc52cfe0c23145454ef75ce98cdf91f432c37db701acee1d5b33078d596131",
-        "patchSha256": "37ea8e0c3639c9b69f565074fea2ddcb49f6b5a6a48a8b439f187dfc866603cc",
-        "reason": "initial melt reads uninitialized prior screen; GCC self-repeats also differ"
-      },
-      "run": "20261027T122636Z",
-      "evidence": ".build/ladder/doom",
-      "receipt": "tests/contracts/ladder-doom-receipt.json",
       "command": [
-        "/opt/homebrew/opt/python@3.13/bin/python3.13",
+        "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "-u",
-        "/Users/onehrxn/dev/30days/c30/tools/ladder/doom.py",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/tools/ladder/doom.py",
         "--evocc",
-        "/Users/onehrxn/dev/30days/c30/.build/frozen/08bf09bd/evocc-darwin",
+        "/Users/onehrxn/dev/30days/evocc-wip-0.2.0/target/release/evocc",
         "--jobs",
         "2"
       ],
-      "exitCode": 0,
-      "seconds": 17.3,
+      "exitCode": 1,
+      "seconds": 0.3,
       "previous": {
         "rung": "R06",
         "note": "pinned headless doomgeneric/Freedoom demos; explicit wrap profile and video-init port repair; not interactive/audio acceptance",
@@ -6286,13 +6314,13 @@
           "patchSha256": "37ea8e0c3639c9b69f565074fea2ddcb49f6b5a6a48a8b439f187dfc866603cc",
           "reason": "initial melt reads uninitialized prior screen; GCC self-repeats also differ"
         },
-        "run": "20261025T120137Z",
+        "run": "20261027T122636Z",
         "evidence": ".build/ladder/doom"
       },
       "measurement": {
-        "run": "20261027T122636.393196Z",
-        "subject": "4975fc5818bb8fab39d7dd4ee54d76b610b4b8b3",
-        "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525"
+        "run": "20261104T180123.172513Z",
+        "subject": "5b8311cdff2434f85aa80006d43f419992df3afd",
+        "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46"
       }
     }
   }

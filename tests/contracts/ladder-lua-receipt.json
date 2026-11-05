@@ -3,12 +3,12 @@
  "rung": "E11",
  "subject": "lua",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T121740Z",
+ "run": "20261104T182703Z",
  "pin": "5.5.1",
  "url": "https://www.lua.org/ftp/lua-5.5.1.tar.gz",
  "tarballSha256": "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce",
  "tarball": "lua-5.5.1.tar.gz",
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "unitsTotal": 34,
  "unmeasuredBuildUnits": [],
@@ -71,6 +71,7 @@
   "stage": "pass",
   "signature": "",
   "regeneratedInputs": [],
+  "staleArchiveMembers": 0,
   "command": "(mkdir -p /tmp/lua-readline && ln -sf /lib/aarch64-linux-gnu/libreadline.so.8 /tmp/lua-readline/libreadline.so && export LD_LIBRARY_PATH=/tmp/lua-readline; cd ../lua-5.5.1-tests && : | ../lua-5.5.1/src/lua all.lua > ../lua-tests.out 2>&1; s=$?; cat ../lua-tests.out; test \"$s\" = 0 && grep -q \"final OK\" ../lua-tests.out)",
   "completedTrial": "attempt-1"
  },
@@ -108,6 +109,6 @@
  },
  "frontEndGaps": [],
  "defects": [],
- "evidence": ".evidence/ladder/lua/20261027T121740Z",
+ "evidence": ".evidence/ladder/lua/20261104T182703Z",
  "summaryLine": "lua: 34 of 34 units by EvoCC in a passing build; refused by code {}"
 }

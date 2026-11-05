@@ -3,12 +3,12 @@
  "rung": "E12",
  "subject": "sqlite",
  "authority": "docs/archive/roadmap.md, milestone ladder",
- "run": "20261027T121832Z",
+ "run": "20261104T182803Z",
  "pin": "3.53.4 public source + testfixture",
  "url": "https://www.sqlite.org/2026/sqlite-src-3530400.zip",
  "tarballSha256": "d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b",
  "tarball": "sqlite-src-3530400.zip",
- "driverSha256": "ab0c90437192d6824ce884c71d80a028e1d785ae89a11fe58ecb0145d76de525",
+ "driverSha256": "1793f8115d7a9261a6dad226bcb197a487417ddaf1af397afe570c92a99d9c46",
  "target": "aarch64-unknown-linux-gnu",
  "unitsTotal": 86,
  "unmeasuredBuildUnits": [],
@@ -123,6 +123,7 @@
   "stage": "pass",
   "signature": "",
   "regeneratedInputs": [],
+  "staleArchiveMembers": 0,
   "command": "(cp -a . /tmp/sqlite-test && chown -R nobody:nogroup /tmp/sqlite-test && cd /tmp/sqlite-test && runuser -u nobody -- ./testfixture test/testrunner.tcl --jobs 2 veryquick; runner_status=$?; python3 /work/sqlite/sqlite_fixture.py --test-verdict /tmp/sqlite-test/testrunner.db \"$runner_status\")",
   "completedTrial": "attempt-1",
   "objectFiles": [
@@ -174,6 +175,6 @@
  },
  "frontEndGaps": [],
  "defects": [],
- "evidence": ".evidence/ladder/sqlite/20261027T121832Z",
+ "evidence": ".evidence/ladder/sqlite/20261104T182803Z",
  "summaryLine": "sqlite: 86 of 86 units by EvoCC in a passing build; refused by code {}"
 }
