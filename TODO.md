@@ -140,7 +140,7 @@ was found in the read-only process check at this planning checkpoint.
 | AUDIT | D33 | D24 to D28 closed the follow-ups of D22, D23, L04 and L05; D33 changes the alignment model. D01-D15 are closed in their recorded scope. Keep the T03 audit boundary; kernel/application acceptance and deferred proof domains remain separate. |
 | ACCEPTANCE | T04, T02, K13, K14, R05, R05k | On 2026-10-27 the compiler of `8177cff2` passed the frozen acceptance (B10 and the direct Kbuild replay). On 2026-10-30 the release candidate `f0e5e01a` passed the final gate T05 and wrote the same bytes for the 792 identity objects, and both archives were built from it (R05a). Next: the owner's R05k: the tag of the dated commit, the archives built from it and the publication. |
 | RELEASE |  | Target backends are closed. |
-| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10b, V11, V12, V13, L12 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
+| LATER | R05m, R01, R02, R03, R03a, R03b, R03c, R03d, R03e, R03f, R03g, R03h, N06, N06a, N06b, N06c, N06d, N06e, V10b, V11, V12, V13, L12, L13, L14, L15 | S1–S5 and R02e first slice are closed; S6 stays with R01's two G2 builds. R03 V1 negative-admission study is frozen; positive Q3 remains unachieved and R03a/b/c/d NOT_ADMITTED, R03e deferred. No VM timing or audit expansion; x86-64 and release stay separate. The bounded N01–N05/N07 batch is dispositioned, not a complete optimizing compiler: N03b/N03e preflights are negative, N07 E3 has zero SMT proofs, and all five library size targets remain missed. N03d C5 has size/correctness evidence but three compile-cost misses; C2/C5 remain outside the admitted cumulative configuration, and T1's misses stay frozen. All new defaults remain OFF. Retain N02's 70 admitted/187 opaque inputs and source-bridge mismatch. Broader inlining, mid-level and allocator work need newly scoped designs; no paused R activity is automatically reopened. |
 <!-- closure-queues:end -->
 
 ## Release 0.2.0
@@ -151,8 +151,8 @@ userspace. The proof-required path stays AArch64 Linux only and refuses the othe
 exit status 6. The owner set the requirement of 0.2.0 on 2026-11-04: RISC-V64, x86-64 and the EqSat
 kit. The proof path of 0.2.0 is V09 to V10h, and its profile keeps the name `core-v1`. V11 moves to
 0.3.0. The foundation (Q01 to Q05) shipped in release 0.1.0. The x86-64 and RISC-V parts, the proof
-path and the EqSat kit are done. The release remains. AArch64 output stays byte-identical through
-x86-64 and RISC-V, apart from named fixes.
+path and the EqSat kit are done, and release 0.2.0 is dated 2026-11-05. AArch64 output stays
+byte-identical through x86-64 and RISC-V, apart from named fixes.
 
 - [x] **Q01 — Size limits with a ratchet** — `DONE`, P1. `f40be062`.
 - [x] **Q02 — Split the four largest source files** — `DONE`, P1. `d87152d5`, `1de19c93`, `b1f6490f`, `5fc8b241`.
@@ -202,6 +202,14 @@ x86-64 and RISC-V, apart from named fixes.
   - Darwin refuses a plain pair of vectors with the same size and another lane type (`v4si + v2di`, E2102). Apple clang converts it (`out/x86-64-0.2.0/m6c/probe/plain`).
   - Every target refuses three `asm goto` forms with E3021: a `double` output in `"=r"`, an `__int128` input in `"r"`, and `__label__` local labels. GCC 14 and Apple clang accept them (`out/x86-64-0.2.0/m6c/probe/goto/gen.py`, the forms `s_double_output`, `s_int128_operand` and `s_local_label`).
   - GCC 14 refuses `%c` in an `asm` template on RISC-V64. EvoCC leaves it as text (`out/x86-64-0.2.0/m6c/probe/goto/gen.py`).
+- [ ] **L13 — Gaps that real programs show on x86-64 and RISC-V64** — `LATER`, P1. Record: `tests/contracts/userspace-probe-20261105.json`.
+  - `||` and `&&` over the address of a string literal in a static initializer are E2208 on every target (toybox `main.c`). GCC folds them.
+  - `-E` prints the token stream on one line. toybox's `scripts/make.sh` needs the line structure of GCC.
+  - `-ffunction-sections` and `-fdata-sections` are E4009 on RISC-V64 (the default flags of toybox).
+  - The `target` function attribute is E2952 on x86-64 (Zstandard, without `-DDYNAMIC_BMI2=0`).
+  - Mbed TLS, TinyCC, musl, PolyBench and Doom have not run on these targets, and Csmith has not run on RISC-V64.
+- [ ] **L14 — A Linux kernel on x86-64 and RISC-V64** — `LATER`, P1. The backends are userspace only. Each kernel compile command has a flag that EvoCC refuses (0 of 2,887 and 0 of 2,334 C files), and the kernel ABI, its GNU C forms and its inline assembly are open (`tests/contracts/userspace-probe-20261105.json`).
+- [ ] **L15 — Compile time of `regexec.c`** — `LATER`, P2. jq's `vendor/oniguruma/src/regexec.c` takes 22% longer with 0.2.0 than with 0.1.0, under the same command.
 - [x] **E01 — One rule registry for the producer, the checker and Lean** — `DONE`, P1. `ad2602dc`, `0e1cd3b4`, `dfd899a8`, `ce61c56f`, `d8d3ee86`, `28ad9c94`, `3c92c8f8`.
 - [x] **E02 — A generic certificate replay checker crate** — `DONE`, P1. `6d577970`, `06b24021`, `2db0c206`, `c736b3c1`.
 - [x] **E03 — An `egg` saturation search, measured: it adds nothing** — `DONE`, P2. `d7b0967c`.
