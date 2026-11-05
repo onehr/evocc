@@ -95,6 +95,19 @@ class ScoreboardTests(unittest.TestCase):
             with patch.object(render, "ROOT", root):
                 self.assertEqual(render.scoreboard_data()["lanes"]["failures"], 3)
 
+    def test_a_failing_unit_needs_a_recorded_defect_of_the_program(self):
+        row = {"status": "INCOMPLETE", "testVerdict": {"passed": True}, "failingUnits": [{"unit": "a.o"}],
+               "receipt": "tests/contracts/ladder-jq-receipt.json"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipts(root, jq=row)
+            write(root, "tests/contracts/ladder-jq-receipt.json", {"defects": [{"unit": "a.o"}]})
+            with patch.object(render, "ROOT", root):
+                self.assertEqual(render.scoreboard_data()["lanes"]["failures"], 0)
+            write(root, "tests/contracts/ladder-jq-receipt.json", {"defects": [{"unit": "b.o"}]})
+            with patch.object(render, "ROOT", root), self.assertRaisesRegex(ValueError, "jq"):
+                render.scoreboard_data()
+
     def test_readme_names_the_numbers_date_and_compiler_of_the_scoreboard(self):
         data = render.scoreboard_data()
         readme = (ROOT / "README.md").read_text(encoding="utf-8")

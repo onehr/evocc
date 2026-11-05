@@ -1,7 +1,7 @@
 # Installation
 
-You can install EvoCC in two ways. You can download a release, or you can build EvoCC from source.
-A release is the faster way.
+You can install EvoCC in two ways. You can build EvoCC from source, or you can download a release.
+Version 0.2.0 is source only. Version 0.1.0 has prebuilt archives, and it compiles for AArch64 only.
 
 EvoCC runs on two hosts:
 
@@ -10,6 +10,9 @@ EvoCC runs on two hosts:
 | macOS on Apple silicon | `aarch64-apple-darwin` |
 | Linux on 64-bit Arm | `aarch64-unknown-linux-gnu` |
 
+From these hosts, a source build also compiles for `x86_64-unknown-linux-gnu` and
+`riscv64-unknown-linux-gnu` ([headers and tools](#linux-headers-for-a-source-build)).
+
 EvoCC writes its own assembly, but it uses the assembler, the linker and the C library of your
 system to make a program. On macOS, install the Xcode Command Line Tools with
 `xcode-select --install`. On Linux, install a C toolchain, for example the `gcc` package of your
@@ -17,7 +20,7 @@ distribution.
 
 ## Download a release
 
-Each release on the [GitHub Releases page](https://github.com/onehr/evocc/releases) has one
+Release 0.1.0 on the [GitHub Releases page](https://github.com/onehr/evocc/releases) has one
 archive for each host. The name of the archive is `evocc-<version>-<target>.tar.gz`. A file
 `SHA256SUMS` beside the archives lists their SHA-256 digests.
 
@@ -36,9 +39,8 @@ On Linux, use the name with `aarch64-unknown-linux-gnu`, and use `sha256sum -c -
 The archive holds one directory. The root holds the README, the files `LICENSE`, `NOTICE` and
 `THIRD-PARTY-NOTICES.md`, and its own `SHA256SUMS`. Its `licenses/runtime/` directory holds the
 license texts of the code from other projects inside the programs. Its `sysroot/` directory holds
-the Linux headers for `--target=aarch64-unknown-linux-gnu`, `--target=x86_64-unknown-linux-gnu` and
-`--target=riscv64-unknown-linux-gnu`, and `sysroot/licenses/` holds the license texts of the Debian
-packages that the headers come from. Its `bin/` directory holds the four programs of EvoCC:
+the Linux headers for `--target=aarch64-unknown-linux-gnu`, and `sysroot/licenses/` holds the
+license texts of the Debian packages that the headers come from. Its `bin/` directory holds the four programs of EvoCC:
 
 | Program | What it does |
 |---|---|
@@ -143,11 +145,11 @@ Lake writes `evoir-sem` to `lean/.lake/build/bin/`. Add both directories to your
 $ export PATH="$PWD/target/release:$PWD/lean/.lake/build/bin:$PATH"
 ```
 
-Now `evocc --version` works as in the release. A build of commit `f0e5e01a37b6` on macOS prints:
+Now `evocc --version` works as in the release. A build of commit `ab9cca9ed518` on macOS prints:
 
 ```console
 $ evocc --version
-evocc 0.1.0 (f0e5e01a37b6 2026-10-30)
+evocc 0.2.0 (ab9cca9ed518 2026-11-04)
 Target: aarch64-apple-darwin
 ```
 
@@ -168,13 +170,21 @@ pins:
 $ tools/export-sysroot.sh
 ```
 
-Without that image, copy the headers from a release archive of the same version: unpack the
-archive and move its `sysroot/` directory into the checkout.
+Without that image, give another root with `--sysroot=DIR`. The file `DIR/usr/include/stdio.h` must
+exist. The root file system of a Debian 13 system for the target is such a root. The Dockerfiles of
+the images are in `.toolchain/`, and `EVOCC_SYSROOT_IMAGE` makes the script use another image.
 
 For `--target=x86_64-unknown-linux-gnu` the directory is `sysroot/x86_64-unknown-linux-gnu/`.
 `tools/export-sysroot.sh --target x86_64-unknown-linux-gnu` writes it from the image
 `evo-nexlab-amd64:sealed`. On macOS the driver assembles and links in that image, which runs under
-Rosetta or QEMU. The 0.1.0 archives do not hold this target.
+Rosetta or QEMU. On another host, name a GCC for x86-64 Linux with `--assembler=COMMAND` and
+`--linker=COMMAND`. The 0.1.0 archives do not hold this target.
+
+For `--target=riscv64-unknown-linux-gnu` the directory is `sysroot/riscv64-unknown-linux-gnu/`.
+`tools/export-sysroot.sh --target riscv64-unknown-linux-gnu` writes it from the image
+`evo-riscv64-probe:20261028`. On Linux the driver assembles and links with `riscv64-linux-gnu-gcc`,
+and on macOS with the GCC of that image. `EVOCC_SYSROOT` does not apply to this target. The 0.1.0
+archives do not hold this target.
 
 The rest of this book calls the four programs by their names, `evo`, `evocc`, `evocc-checker` and
 `evoir-sem`, and expects them on your `PATH`.

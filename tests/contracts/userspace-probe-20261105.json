@@ -1,0 +1,99 @@
+{
+  "schema": "evocc-userspace-probe-v1",
+  "date": "2026-11-05",
+  "claim": "EvoCC and GCC 14 built each subject below for x86-64 and RISC-V64 Linux, and the subject's own tests ran on each build. It covers these builds only.",
+  "compiler": {
+    "version": "evocc 0.1.0 (93efa292dc91 2026-11-04)",
+    "sha256": "f501112912f0ee7b7472379912c6324110d8eceeeada29637569f9e6ef0d200b",
+    "build": "static aarch64-unknown-linux-musl",
+    "later_changes": "From 93efa292 to release 0.2.0 the compiler changes the version text and the proof path (exact_joins); ordinary code generation is the same"
+  },
+  "images": {
+    "x86_64": "evo-nexlab-amd64:sealed, GCC 14.2.0, programs under Rosetta",
+    "riscv64": "evo-riscv64-probe:20261028, riscv64-linux-gnu-gcc-14 14.2.0, programs under qemu-riscv64 10.0.11"
+  },
+  "toybox": {
+    "version": "0.8.14",
+    "sha256_prefix": "082df8cf",
+    "build": "defconfig, static; EvoCC compiles every unit",
+    "workarounds": [
+      "The initializer of NEED_OPTIONS in main.c becomes 1: EvoCC refuses || over string literals in a static initializer (E2208).",
+      "GCC runs the two -E calls of scripts/make.sh: EvoCC -E does not keep the line structure.",
+      "RISC-V64 only: the build drops -ffunction-sections and -fdata-sections for GCC and EvoCC (E4009).",
+      "RISC-V64 only: the configuration disables login, su and mkpasswd for GCC and EvoCC, because the image has no libcrypt."
+    ],
+    "x86_64": {
+      "tests": 1669,
+      "pass_with_both": 1648,
+      "fail_with_both": 1,
+      "fail_only_with_evocc": 0,
+      "fail_only_with_gcc": 0,
+      "skip_with_both": 20
+    },
+    "riscv64": {
+      "tests": 1665,
+      "pass_with_both": 1639,
+      "fail_with_both": 5,
+      "fail_only_with_evocc": 0,
+      "fail_only_with_gcc": 0,
+      "skip_with_both": 21
+    }
+  },
+  "jq": {
+    "version": "1.8.2",
+    "test": "make check, 9 scripts",
+    "objects_from_evocc": 91,
+    "x86_64": {
+      "gcc": 9,
+      "evocc": 8,
+      "evocc_with_fwrapv_on_decNumber": 9
+    },
+    "riscv64": {
+      "gcc": 9,
+      "evocc": 8,
+      "evocc_with_fwrapv_on_decNumber": 9
+    },
+    "cause": "tests/jqtest calls decUnitCompare with exp = 2147483646, and D2U(exp) overflows int in vendor/decNumber/decNumber.c. GCC wraps. EvoCC traps on the undefined behavior."
+  },
+  "zstd": {
+    "version": "1.5.7",
+    "test": "make check",
+    "objects_from_evocc": 45,
+    "x86_64": {
+      "gcc": "pass",
+      "evocc": "6 units refused (E2952, target attribute)",
+      "evocc_with_DYNAMIC_BMI2_0": "pass"
+    },
+    "riscv64": {
+      "gcc": "pass",
+      "evocc": "pass"
+    }
+  },
+  "kernel": {
+    "version": "6.18.44",
+    "configuration": "defconfig, make vmlinux, GCC 14 reference build",
+    "meaning": "strict compiles each C object with the kernel's flags; relaxed removes the flags that EvoCC refuses. A relaxed object is not correct kernel code.",
+    "x86_64": {
+      "c_objects": 2887,
+      "strict": 0,
+      "relaxed": 47,
+      "refused_flags": [
+        "-mstack-protector-guard-reg=gs",
+        "-Werror (with the warnings for ignored flags)"
+      ]
+    },
+    "riscv64": {
+      "c_objects": 2334,
+      "strict": 0,
+      "relaxed": 464,
+      "refused_flags": [
+        "-mabi=lp64",
+        "-march=rv64imac_zicsr_zifencei",
+        "-mstrict-align",
+        "-mstack-protector-guard=tls",
+        "-mstack-protector-guard-reg=tp",
+        "-mstack-protector-guard-offset=1216"
+      ]
+    }
+  }
+}

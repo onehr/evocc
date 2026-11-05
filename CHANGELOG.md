@@ -3,7 +3,7 @@
 All notable changes to EvoCC are listed in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-11-05
 
 This version is a prototype. It adds two targets and the EqSat kit, and it widens the proof path.
 
@@ -39,7 +39,8 @@ This version is a prototype. It adds two targets and the EqSat kit, and it widen
 
 These items are open in this version. Each line names its entry in [TODO.md](TODO.md) or its specification.
 
-- x86-64 and RISC-V64 compile Linux userspace only. There is no kernel build and no other operating system (R04, R07).
+- x86-64 and RISC-V64 compile Linux userspace only. There is no kernel build and no other operating system (R04, R07). With the kernel's flags, EvoCC compiles 0 of 2,887 x86-64 C files and 0 of 2,334 RISC-V64 C files; with the refused flags removed, 47 and 464 (`tests/contracts/userspace-probe-20261105.json`).
+- Four gaps stop an unchanged build of toybox or Zstandard on these targets (R04, R07, same record): `||` over string literals in a static initializer (E2208), the line structure of `-E`, `-ffunction-sections` and `-fdata-sections` on RISC-V64 (E4009), and the `target` attribute on x86-64 (E2952). With workarounds, toybox gives the test results of GCC on both targets, and Zstandard passes its tests.
 - `evo prove` and `--proof-required` cover AArch64 Linux only. They refuse x86-64 and RISC-V64 with exit status 6 (`x86_64_driver.rs`, `riscv64_driver.rs`).
 - `evo prove` refuses some forms of `core-v1`: a function that ends in a `switch`, a `switch` on `x & MASK` whose `case` constants cover every value, a loop that the lowering removes and a signed left shift. Some generated programs fail for causes outside the narrow types, and the checker timeout depends on the load (V10b).
 - Frame objects, `&local` and local arrays on the proof path are in 0.3.0 (V11). Recursion (V12) and EvoIR as a standalone Lean library (V13) come later.

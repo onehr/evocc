@@ -22,7 +22,8 @@ AI agents wrote it from scratch
 in Rust and Lean 4, in under three months, under the direction of one engineer: about 2,400
 commits, 350,000 lines of Rust and 69,000 lines of Lean by release 0.1.0. It has its own
 preprocessor, parser, three intermediate representations, optimizer, register allocator and
-assembly emitter. It builds a Linux kernel that boots, SQLite, Doom and other real C programs.
+assembly emitter. On AArch64 Linux it builds a Linux kernel that boots, SQLite, Doom and other real
+C programs. On x86-64 and RISC-V64 Linux it builds userspace programs such as SQLite, Lua and toybox.
 
 One rule runs through the whole compiler: an untrusted part proposes, and a small checker
 decides.
@@ -54,8 +55,8 @@ it ([undefined behavior](book/src/undefined-behavior.md)). Use `evocc` in place 
   each pointer may point to. EvoIR is typed SSA: each rule of C is a predicate and an obligation
   that no pass may delete, and memory and I/O travel on explicit tokens.
 - Lean 4 proves each rewrite rule of the EqSat optimizer (`-Oeq-scalar`) for every bit width. For
-  the `core-v1` subset, `evo prove` has Lean 4 check each stage, from typed Core source to the
-  final assembly text ([checked optimization](book/src/optimization.md),
+  the `core-v1` subset on AArch64 Linux, `evo prove` has Lean 4 check each stage, from typed Core
+  source to the final assembly text ([checked optimization](book/src/optimization.md),
   [compiling with proof](book/src/proof.md)).
 - In registered experiments, agents needed fewer steps or tokens with EvoCC on the bugs that GCC's
   warnings and UBSan miss ([Built for agents](#built-for-agents)).
@@ -80,14 +81,34 @@ Line 7 of [`mean.c`](examples/mean.c) at four stages of the release compiler:
   </picture>
 </p>
 
-The compiler of commit `8177cff2` measured these results on 2026-10-27. The release compiler writes
-the same bytes for 792 test objects ([record](tests/contracts/object-identity-0.1.0.json)). Records:
+These results are for AArch64 Linux. The 0.2.0 compiler measured 12 of the 15 application lanes on
+2026-11-04 and Doom on 2026-11-05. The compiler of commit `8177cff2` measured the kernel, Csmith, the
+GCC torture tests and the LLVM test suite on 2026-10-27. Records:
 [Linux kernel](tests/contracts/kernel-direct-virt-receipt.json),
 [SQLite test log](docs/images/showcase/captures.json),
 [application lanes, Doom and c-testsuite](tests/contracts/bench-receipt.json),
 [Csmith](tests/contracts/ladder-csmith-receipt.json) and
 [Lean 4 rules](tests/contracts/lean-p0-receipt.json). The [status page](docs/status.md) and the
 [evidence](docs/evidence.md) give each count with its limits.
+
+### On each target
+
+| Subject | AArch64 Linux | x86-64 Linux | RISC-V64 Linux |
+| --- | --- | --- | --- |
+| Linux kernel | builds and boots | no kernel build | no kernel build |
+| c-testsuite | 220 of 220 | 220 of 220 | 220 of 220 |
+| SQLite, Lua, zlib, cJSON | tests pass | tests pass | tests pass |
+| toybox | same results as GCC | same results as GCC | same results as GCC |
+| Zstandard | tests pass | tests pass with `-DDYNAMIC_BMI2=0` | tests pass |
+| jq | tests pass, 69 of 70 files by EvoCC | 8 of 9 test scripts | 8 of 9 test scripts |
+| Csmith | 0 mismatches in 1,000 programs | 0 mismatches in 800 programs | not run |
+| Mbed TLS, TinyCC, musl, PolyBench, Doom | 0 EvoCC failures | not run | not run |
+
+jq's vendored `decNumber.c` overflows `int` in one of its tests, and EvoCC traps on that undefined
+behavior. With `-fwrapv` on that file, all 9 scripts pass on x86-64 and RISC-V64. On AArch64, GCC
+compiles that file. Records for x86-64 and RISC-V64: the `x86_64-ladder-*` and `riscv64-ladder-*`
+files in [`tests/contracts/`](tests/contracts/), and the
+[toybox, jq, Zstandard and kernel measurements](tests/contracts/userspace-probe-20261105.json).
 
 ## Built for agents
 
@@ -174,21 +195,21 @@ call.
 
 ### Install
 
-On macOS with Apple silicon, download the archive and the checksum file, check the archive and
-unpack it:
+Build 0.2.0 from source. You need Git, [Rust](https://rustup.rs) and 25 GiB of free disk space:
 
 ```sh
-curl -LO https://github.com/onehr/evocc/releases/download/v0.1.0/evocc-0.1.0-aarch64-apple-darwin.tar.gz
-curl -LO https://github.com/onehr/evocc/releases/download/v0.1.0/SHA256SUMS
-grep evocc-0.1.0-aarch64-apple-darwin.tar.gz SHA256SUMS | shasum -a 256 -c -
-tar xzf evocc-0.1.0-aarch64-apple-darwin.tar.gz
-export PATH="$PWD/evocc-0.1.0-aarch64-apple-darwin/bin:$PATH"
+git clone --branch v0.2.0 https://github.com/onehr/evocc.git
+cd evocc
+cargo build --release --offline --locked -p evocc -p evocc-proofcheck
+export PATH="$PWD/target/release:$PATH"
 ```
 
-On Linux (AArch64), use `aarch64-unknown-linux-gnu` in the file name and `sha256sum -c -`. The
-`bin/` directory of each archive holds `evo` (the commands), `evocc` (the compiler),
-`evocc-checker` (the certificate checker) and `evoir-sem` (the Lean checker).
-[Installation](book/src/install.md) shows the source build and the macOS quarantine attribute.
+This gives `evo` (the commands), `evocc` (the compiler) and `evocc-checker` (the certificate
+checker). `evo prove` also needs `evoir-sem` (the Lean checker). [Installation](book/src/install.md)
+shows its build and the headers of each target. We build and test EvoCC on macOS on Apple silicon
+and on AArch64 Linux. Version 0.1.0 has
+[prebuilt archives](https://github.com/onehr/evocc/releases/tag/v0.1.0) for these two hosts; it
+compiles for AArch64 only.
 
 The example programs below are in [`examples/`](examples/).
 
@@ -199,6 +220,20 @@ $ evocc hello.c -o hello && ./hello
 Hello, world!
 $ make CC=evocc
 ```
+
+### Compile for x86-64 or RISC-V64
+
+Each target needs its Linux headers and a GCC for that target, which assembles and links:
+
+```console
+$ evocc --target=x86_64-unknown-linux-gnu --sysroot=DIR --assembler=GCC --linker=GCC hello.c -o hello
+$ evocc --target=riscv64-unknown-linux-gnu --sysroot=DIR hello.c -o hello
+```
+
+`DIR` holds the headers in `usr/include`, and `GCC` is a GCC for x86-64 Linux. On Linux, the RISC-V64
+command finds `riscv64-linux-gnu-gcc` itself. `qemu-riscv64 -L /usr/riscv64-linux-gnu ./hello` runs
+the RISC-V64 program on another machine. [Installation](book/src/install.md) shows where the headers
+come from.
 
 ### Find a famous bug
 
@@ -254,9 +289,9 @@ $ evo prove abs.c -o abs.s
 checked from typed Core source to final assembly text: …/checked/record.json
 ```
 
-Lean 4 checks each stage of this compilation, from typed Core source to assembly text. If a check
-fails, `evo prove` writes no output. `abs(INT_MIN)` has no valid result in C, so the checked
-assembly traps instead of returning a wrong value:
+Lean 4 checks each stage of this compilation, from typed Core source to AArch64 Linux assembly text.
+If a check fails, `evo prove` writes no output. `abs(INT_MIN)` has no valid result in C, so the
+checked assembly traps instead of returning a wrong value:
 
 ```asm
     subs w0, w1, w0
@@ -307,16 +342,17 @@ Claude Code and Codex.
   </tr>
 </table>
 
-Each image is program output, a plot of it or an excerpt of a recorded test log
+Each image is program output, a plot of it or an excerpt of a recorded test log on AArch64
 ([capture notes and credits](docs/images/showcase/README.md),
-[compatibility table](book/src/compatibility.md)).
+[compatibility table](book/src/compatibility.md)). [On each target](#on-each-target) gives the
+results on x86-64 and RISC-V64.
 
 ## How it works
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/pipeline-dark.svg">
-    <img src="docs/images/readme/pipeline-light.svg" alt="C source, C-HIR, EvoIR, EvoMIR and AArch64 assembly; evo check runs on EvoIR, where the proved rewrite rules also apply; Lean 4 checks every stage for evo prove" width="860">
+    <img src="docs/images/readme/pipeline-light.svg" alt="C source, C-HIR, EvoIR, EvoMIR and assembly for AArch64, x86-64 or RISC-V64; evo check runs on EvoIR, where the proved rewrite rules also apply; on AArch64 Linux, Lean 4 checks every stage for evo prove" width="860">
   </picture>
 </p>
 
@@ -325,7 +361,7 @@ Each image is program output, a plot of it or an excerpt of a recorded test log
 - **EvoIR** turns the undefined-behavior rules of C into explicit checks. `evo check` executes
   this level. An optimization can remove work, but never a check.
 - **EvoMIR** treats the machine as data. Registers, calling conventions and instruction encodings
-  are tables in [`targets/aarch64/`](targets/aarch64/).
+  are tables in [`targets/`](targets/), with one directory for each architecture.
 - **Lean 4** proves the 62 rewrite rules of the optimizer. For `core-v1` on AArch64 Linux, five
   Lean checkers compare the input and output of each stage, and one theorem covers that chain.
 
@@ -375,6 +411,12 @@ EvoCC 0.2.0 is a prototype.
 
   The tests run x86-64 programs under Rosetta and QEMU, and RISC-V64 programs under QEMU. The
   proof-required path refuses both targets with exit status 6.
+- x86-64 and RISC-V64 have no kernel build. Each compile command of the kernel has a flag that EvoCC
+  refuses on these targets, and its headers and inline assembly need more forms
+  ([measurements](tests/contracts/userspace-probe-20261105.json)).
+- toybox needs workarounds on x86-64 and RISC-V64, and Zstandard on x86-64, because EvoCC refuses
+  some forms and flags that they use. The [measurements](tests/contracts/userspace-probe-20261105.json)
+  list them.
 - Its AArch64 code is 1.8 to 2.3 times the size of GCC `-O2` output on five library files, and it
   is not tuned for speed ([evaluation](book/src/evaluate.md)).
 - `evo check` checks the path that a run takes, not all inputs. It runs programs that do not call
@@ -389,16 +431,14 @@ EvoCC 0.2.0 is a prototype.
   coding agent at low reasoning effort with two repetitions, and three chat models with three.
   They do not rank models or toolchains ([limits](book/src/evaluation-agents.md#limits)).
 
-## x86-64 and RISC-V64 Linux, unreleased
+## x86-64 and RISC-V64 Linux
 
-The 0.2.0 branch compiles C for x86-64 Linux userspace with `--target=x86_64-unknown-linux-gnu`. In
-the amd64 image, all 220 programs of c-testsuite give the output that the suite expects, and cJSON,
-zlib, Lua and SQLite pass their own tests with `CC=evocc`. Of 800 Csmith programs, 739 give the same
-checksum from EvoCC at `-O0`, from EvoCC at `-O2`, and from GCC 14 and Clang 19; no checksum
-differs. The receipts are the `x86_64-ladder-*` files in [`tests/contracts/`](tests/contracts/). The
-target compiles thread-local storage for a static executable, a PIE and a shared object, inline
-assembly with operands in the subset of GCC's x86 constraints, with clobbers and register variables
-by register name, and an over-aligned object next to a variable-length array; the tests
+`--target=x86_64-unknown-linux-gnu` compiles C for x86-64 Linux userspace. Of 800 Csmith programs,
+739 give the same checksum from EvoCC at `-O0`, from EvoCC at `-O2`, and from GCC 14 and Clang 19;
+no checksum differs. The target compiles thread-local storage for a static executable, a PIE and a
+shared object, inline assembly with operands in the subset of GCC's x86 constraints, with clobbers
+and register variables by register name, and an over-aligned object next to a variable-length array;
+the tests
 [`x86_64_tls.rs`](crates/evocc/tests/x86_64_tls.rs),
 [`x86_64_asm.rs`](crates/evocc/tests/x86_64_asm.rs),
 [`x86_64_register_variables.rs`](crates/evocc/tests/x86_64_register_variables.rs) and
@@ -409,19 +449,14 @@ Rosetta and under QEMU. The target also compiles GNU vectors and `_Float16`.
 [`x86_64_half_boundary.rs`](crates/evocc/tests/x86_64_half_boundary.rs) cross each call in both
 directions between builds of GCC 14, Clang 19 and EvoCC. `vector_abi.rs` leaves Clang 19 out
 for the vectors that it passes another way than GCC 14.
-`aarch64-apple-darwin` compiles thread-local variables as Apple clang does
-([`darwin_tls.rs`](crates/evocc/tests/darwin_tls.rs)). The proof-required path refuses the x86-64
-target.
 
-The 0.2.0 branch also compiles C for RISC-V64 Linux userspace (RV64GC, LP64D) with
-`--target=riscv64-unknown-linux-gnu`. In the arm64 probe image under QEMU, all 220 programs of
-c-testsuite give the output that the suite expects in static, PIE and shared builds, and cJSON,
-zlib, Lua and SQLite pass their own tests with `CC=evocc`. The receipts are the `riscv64-ladder-*`
-files in [`tests/contracts/`](tests/contracts/). The target compiles thread-local storage, inline
-assembly with operands, `asm goto`, `_Complex long double`, `_Float16` and GNU vectors.
+`--target=riscv64-unknown-linux-gnu` compiles C for RISC-V64 Linux userspace (RV64GC, LP64D). All
+220 programs of c-testsuite give the output that the suite expects in static, PIE and shared builds.
+The target compiles thread-local storage, inline assembly with operands, `asm goto`,
+`_Complex long double`, `_Float16` and GNU vectors.
 [`riscv64_half_records.rs`](crates/evocc/tests/riscv64_half_records.rs) and
 [`vector_abi.rs`](crates/evocc/tests/vector_abi.rs) cross each call in both directions between
-builds of GCC 14, Clang 19 and EvoCC. The proof-required path refuses the RISC-V64 target.
+builds of GCC 14, Clang 19 and EvoCC.
 
 ## Learn more
 

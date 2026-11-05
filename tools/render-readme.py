@@ -224,7 +224,7 @@ THEMES = {
 }
 STAGES = [("C source", "your .c files"), ("C-HIR", "checked C semantics"),
           ("EvoIR", "explicit UB checks"), ("EvoMIR", "registers and ABI"),
-          ("AArch64", "assembly text")]
+          ("Assembly", "AArch64, x86, RISC-V")]
 LEFT, BOX, STEP = 16, 152, 176
 
 
@@ -257,7 +257,7 @@ def pipeline(theme):
     out.append(f'<path d="M{start} 154 v12 H{end} v-12" fill="none" stroke="{t["prove"]}" '
                f'stroke-width="2"/>')
     out.append(f'<text x="{(start + end) // 2}" y="194" fill="{t["prove"]}" font-family="{SANS}" '
-               f'font-size="14" font-weight="600" text-anchor="middle">evo prove: Lean 4 checks '
+               f'font-size="14" font-weight="600" text-anchor="middle">evo prove on AArch64 Linux: Lean 4 checks '
                f'every stage, or EvoCC writes nothing</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -577,6 +577,12 @@ def compiler_failures(name, row):
         return sum(n for outcome, n in outcomes.items() if outcome not in NOT_FAILURES)
     if row.get("testVerdict") in ("no-regression", "libc-test-clean") and row.get("failingUnits") == []:
         return 0
+    # The lane receipt traces such a unit to undefined behavior in the program, and EvoCC traps on it.
+    verdict = row.get("testVerdict")
+    if isinstance(verdict, dict) and verdict.get("passed") and row.get("receipt"):
+        recorded = {defect["unit"] for defect in receipt(Path(row["receipt"]).name).get("defects", [])}
+        if {unit["unit"] for unit in row.get("failingUnits", [])} <= recorded:
+            return 0
     raise ValueError(f"the receipt gives no compiler-failure count for {name}")
 
 

@@ -13,7 +13,7 @@ which agent changes land. A separate checker replays each optimization certifica
 that Lean proves for every bit width. For a subset of integer C, five Lean checkers and one theorem
 cover each compilation from typed source to assembly text. The IRs keep each undefined-behavior rule
 of C as an obligation. The compiler of the release campaign compiles all 2,799 target C files of a
-Linux 6.18 kernel that boots, and 10 of 15 application test lanes pass. Its code is 1.8 to 2.3 times
+Linux 6.18 kernel that boots, and 9 of 15 application test lanes pass. Its code is 1.8 to 2.3 times
 the size of GCC `-O2` code, and the proved rewrites save 0.03% of it. With EvoCC's diagnostics, a
 coding agent repaired bugs that GCC's warnings and UBSan miss in 37% fewer steps (p < 0.001). We
 report the agents' failures and the checks that caught them.
@@ -374,7 +374,8 @@ not be judged. The campaign changed no population, budget, timeout, flag or disp
 | GCC torture | PROFILE_CLEAN | 1,543 of 1,692; 146 inapplicable, 3 unusable references |
 | LLVM test-suite | PROFILE_CLEAN | 1,066 of 1,735; 665 inapplicable, 2 deferred, 2 unusable references |
 | Csmith | INCOMPLETE | 932 of 1,000 agree; 68 unusable references; 0 mismatches |
-| zlib, Zstandard, cJSON, TinyCC, Mbed TLS, jq, Lua, PolyBench/C | PASS | 19, 44, 23, 11, 382, 70 and 34 units and 30 kernels; their own tests pass |
+| zlib, Zstandard, cJSON, TinyCC, Mbed TLS, Lua, PolyBench/C | PASS | 19, 44, 23, 11, 382 and 34 units and 30 kernels; their own tests pass |
+| jq | INCOMPLETE | 69 of 70 units on 2026-11-04, after a repair of the lane: the run of 2026-10-27 relinked GCC's objects from the libtool archives. EvoCC traps on a signed overflow in `decNumber.c`, which stays GCC's. Its own tests pass |
 | SQLite | PASS | 86 units; Tcl `veryquick`: 0 errors in 329,803 tests |
 | Toybox; musl with libc-test | INCOMPLETE | 203 and 1,339 units; the test results of the GCC builds, with no added failure |
 | Doom | PASS | 81 units; two demos, twice under each of EvoCC, GCC 14 and Clang 19: 12 runs of 350 frames with matching hashes |
@@ -382,7 +383,7 @@ not be judged. The campaign changed no population, budget, timeout, flag or disp
 *Table 4. Lanes, 2026-10-27, compiler `8177cff2`. Sources: [benchmark receipt](../tests/contracts/bench-receipt.json)
 and the `ladder-*-receipt.json` files in [`tests/contracts/`](../tests/contracts/).*
 
-Ten of the fifteen application lanes pass, and none of the other five has a compiler failure. The
+Nine of the fifteen application lanes pass, and none of the other six has a compiler failure. The
 Doom lane builds with `-fwrapv` for all three compilers; §7.2 gives the reason.
 
 ### 7.2 RQ2: What supports output that carries no proof?

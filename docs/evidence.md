@@ -10,6 +10,17 @@ stage checkers, proof-required mode and the trusted base.
 GCC 14.2 and Clang 19.1 in the sealed image `evo-nexlab:sealed` are the reference compilers.
 Linux 6.18.44 is the kernel target.
 
+## Status of 0.2.0 — 2026-11-05
+
+For AArch64 Linux, the 0.2.0 compiler (`evocc 0.2.0 (ab9cca9ed518)`, `1793f811…` on macOS) ran 12 of
+the 15 application lanes on 2026-11-04 and Doom on 2026-11-05 ([receipt](../tests/contracts/bench-receipt.json)).
+These lanes have 9 PASS and 3 INCOMPLETE, and no lane has a compiler failure. GCC torture, Csmith,
+the LLVM test suite and the kernel keep the measurements of 2026-10-27 below.
+
+For x86-64 and RISC-V64 Linux, the records are the `x86_64-ladder-*` and `riscv64-ladder-*` receipts
+in [`tests/contracts/`](../tests/contracts/) and
+[the toybox, jq, Zstandard and kernel measurements](../tests/contracts/userspace-probe-20261105.json).
+
 <a id="status--2026-09-28"></a>
 
 ## Status — 2026-10-27
